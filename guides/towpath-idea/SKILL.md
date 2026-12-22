@@ -3,6 +3,18 @@ name: towpath-idea
 description: Towpath, phase 1. Take an idea to a plan that the person approves.
 argument-hint: "[an idea in your own words, or the name of a thread]"
 disable-model-invocation: true
+hooks:
+  PreToolUse:
+    - matcher: "Bash|Monitor|Agent"
+      hooks:
+        - type: command
+          command: '"SKILLS_FOLDER/towpath-guards/keep-work.sh"'
+          timeout: 20
+    - matcher: "Bash|Monitor|mcp__.*merge_pull_request"
+      hooks:
+        - type: command
+          command: '"SKILLS_FOLDER/towpath-guards/leave-to-person.py"'
+          timeout: 20
 ---
 
 # Idea

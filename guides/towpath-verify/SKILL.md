@@ -3,6 +3,18 @@ name: towpath-verify
 description: Towpath, phase 3. Find out whether the finished work does what the plan says.
 argument-hint: "[the name of a thread]"
 disable-model-invocation: true
+hooks:
+  PreToolUse:
+    - matcher: "Bash|Monitor|Agent"
+      hooks:
+        - type: command
+          command: '"SKILLS_FOLDER/towpath-guards/keep-work.sh"'
+          timeout: 20
+    - matcher: "Bash|Monitor|mcp__.*merge_pull_request"
+      hooks:
+        - type: command
+          command: '"SKILLS_FOLDER/towpath-guards/leave-to-person.py"'
+          timeout: 20
 ---
 
 # Verify

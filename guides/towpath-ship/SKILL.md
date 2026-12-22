@@ -3,6 +3,18 @@ name: towpath-ship
 description: Towpath, phase 4. Get the finished work approved, bring it out, and keep what was learned.
 argument-hint: "[the name of a thread]"
 disable-model-invocation: true
+hooks:
+  PreToolUse:
+    - matcher: "Bash|Monitor|Agent"
+      hooks:
+        - type: command
+          command: '"SKILLS_FOLDER/towpath-guards/keep-work.sh"'
+          timeout: 20
+    - matcher: "Bash|Monitor|mcp__.*merge_pull_request"
+      hooks:
+        - type: command
+          command: '"SKILLS_FOLDER/towpath-guards/leave-to-person.py"'
+          timeout: 20
 ---
 
 # Ship

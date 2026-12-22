@@ -2,7 +2,7 @@
 
 Towpath takes a piece of work from an idea to a finished result. An agent does the work, and a person decides.
 
-> A first version of the guides can be tried. It has no guards yet, and no document is approved.
+> A first version of the guides and guards can be tried. No document is approved yet.
 
 ![One thread, with its four phases and its two gates](diagrams/one-thread.png)
 
@@ -11,19 +11,22 @@ Start with [What Towpath is](docs/what-towpath-is.md), then read [the architectu
 ## Try it
 
 ```sh
-./install.sh            # copies the guides and forms to ~/.claude/skills
+./install.sh            # copies the guides, forms and guards to ~/.claude/skills
 ./install.sh --remove   # takes them away again
 ```
 
 Then start Claude Code in a project and type `/towpath-idea` with your idea. The other phases follow by themselves after your yes. To go on with a thread in a new session, type the command of its phase with the name of the thread: `/towpath-build swap-a-booking`. Threads are kept in `~/.towpath/threads/`.
 
+In such a session, [two small programs](docs/guards.md) save work that git does not hold yet, and leave merges and pushes to the main branch to you.
+
 ## Layout
 
 | Folder | What it holds |
 | --- | --- |
-| `guides/` | What the agent reads: one folder for each phase, and `towpath-forms/`. They are installed as they stand here. |
+| `guides/` | What the agent reads: one folder for each phase, `towpath-forms/`, and the two programs in `towpath-guards/`. All of it gets installed. |
 | `examples/` | Small projects with a recorded thread, to try the guides on. Whoever writes guides does not open an `answers/` folder in it. |
 | `evals/` | The script that runs a phase on an example. |
+| `tests/` | The tests of the programs. |
 | `docs/` | Design documents, one file for each subject. |
 | `diagrams/` | `towpath.html` holds the diagrams, and `export.sh` writes the pictures from it. |
 | `research/` | What was found about a subject. [`topics.md`](research/topics.md) is the running list of what to look into. |

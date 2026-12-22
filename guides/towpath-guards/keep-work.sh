@@ -1,9 +1,11 @@
 #!/bin/sh
 # Before a command that can throw work away, saves everything that git does not hold yet.
-# Claude Code calls it before each Bash command (PreToolUse). It never blocks and never changes the project's files, index or branches.
+# Claude Code calls it before each command, and before a helper agent starts, because the commands of a helper do not pass here.
+# It never blocks and never changes the project's files, index or branches.
 input=$(cat)
 command=$(printf %s "$input" | jq -r '.tool_input.command // empty')
-printf %s "$command" | grep -Eq '(^|[^[:alnum:]_-])(reset|checkout|restore|clean|stash|switch|worktree|rm|mv|find|truncate|rsync)([^[:alnum:]_-]|$)' || exit 0
+if [ "$(printf %s "$input" | jq -r .tool_name)" = Agent ]; then command="a helper agent"
+else printf %s "$command" | grep -Eq '(^|[^[:alnum:]_-])(reset|checkout|restore|clean|stash|switch|worktree|rm|mv|find|truncate|rsync)([^[:alnum:]_-]|$)' || exit 0; fi
 cd "$(printf %s "$input" | jq -r '.cwd // empty')" 2>/dev/null || exit 0
 top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 cd "$top"

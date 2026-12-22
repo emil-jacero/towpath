@@ -3,6 +3,18 @@ name: towpath-build
 description: Towpath, phase 2. Do the work of an approved plan, piece by piece.
 argument-hint: "[the name of a thread]"
 disable-model-invocation: true
+hooks:
+  PreToolUse:
+    - matcher: "Bash|Monitor|Agent"
+      hooks:
+        - type: command
+          command: '"SKILLS_FOLDER/towpath-guards/keep-work.sh"'
+          timeout: 20
+    - matcher: "Bash|Monitor|mcp__.*merge_pull_request"
+      hooks:
+        - type: command
+          command: '"SKILLS_FOLDER/towpath-guards/leave-to-person.py"'
+          timeout: 20
 ---
 
 # Build
