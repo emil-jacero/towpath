@@ -73,6 +73,11 @@ class Home:
     def install(self, *argv, repo=REPO):
         return self.run(repo / "install.sh", *argv)
 
+    def press(self, *argv):
+        """Runs a command as the Run button of Plannotator does: in a unit with the name that its way out gives"""
+        unit = ["systemd-run", "--user", "--pipe", "--wait", "--collect", "--quiet", f"--unit=plannotator-1-ends-{os.getpid()}-{time.time_ns()}"]
+        return self.run(*unit, *(f"--setenv={k}={v}" for k, v in self.env.items()), f"--working-directory={self.at}", *argv)
+
     def answer(self, word, repo=REPO):
         """Runs the installer in a terminal and answers its question"""
         ours, theirs = pty.openpty()
@@ -374,7 +379,9 @@ def moved_and_removed():
         box = home.at / ".local/share/plannotator-container"
         running = lambda: [m for m in subprocess.run(["docker", "ps", "--no-trunc", "--format", "{{.Mounts}}"], capture_output=True, text=True).stdout.splitlines() if str(home.at) in m]
         assert WANT in home.run(home.called / ".local/share/plannotator-container/plannotator", "--version")[1] and len(running()) == 1, running()
-        code, said = home.run("docker", "exec", container_of(home), "bash", "-c", f"{REPO}/install.sh --yes")
+        # From the button, by its real way out of the container: a Towpath with another Plannotator would end itself half way.
+        other = copy_of_repo("moved/other", **EARLIER)
+        code, said = home.run("docker", "exec", container_of(home), "bash", "-c", f"PATH='{home.env['PATH']}' {other}/install.sh --yes")
         assert code == 2 and "Run it in a terminal" in said and len(running()) == 1, said
         config = home.at / ".config/gh/config.yml"
         cases = [(home.at / ".claude/plugins/installed_plugins.json", lambda t: t.replace(f'"version": "{WANT}"', '"version": "0.30.2"'),
@@ -445,7 +452,8 @@ def moved_and_removed():
 
 
 def updated():
-    """`towpath update` goes to the newest main and its versions, refuses over own changes, and an older commit goes back"""
+    """`towpath update` goes to the newest main and its versions, refuses over own changes, and an older commit goes back.
+    From the Run button it refuses what would restart Plannotator, and does the rest"""
     home, was = Home("updated"), EARLIER["plannotator"]
     git = lambda *argv, at: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *argv], cwd=at, check=True, capture_output=True, text=True).stdout
     origin = copy_of_repo("origin", **EARLIER)
@@ -480,10 +488,20 @@ def updated():
         git("checkout", "README.md", at=clone)
         code, said = home.run("towpath", "update")
         assert code == 2 and f"{was} -> {WANT}" in said and git("rev-parse", "HEAD", at=clone).strip() == older, said
+        code, said = home.press(home.bin / "towpath", "update", "--yes")
+        assert code == 2 and "Run it in a terminal" in said and "Nothing was changed" in said and versions()[0] == was, said
+        assert git("rev-parse", "HEAD", at=clone).strip() == older, "refused, and the clone was changed"
         code, said = home.run("towpath", "update", "--yes")
         assert code == 0 and versions() == (WANT, [("user", WANT)]), said
         code, said = home.run("towpath", "update")
         assert code == 0 and "is the newest" in said and "Everything is as Towpath" in said, said
+
+        guide, runs = "guides/towpath-idea/SKILL.md", home.inbox()["pid"]
+        (origin / guide).write_text((origin / guide).read_text() + "\nA new sentence.\n")
+        git("commit", "-qam", "a guide", at=origin)
+        code, said = home.press(home.bin / "towpath", "update", "--yes")
+        assert code == 0 and "A new sentence." in (home.at / ".claude/skills/towpath-idea/SKILL.md").read_text(), said
+        assert home.inbox()["pid"] == runs and Path(f"/proc/{runs}").exists(), "the Inbox did not run on"
 
         git("checkout", "-q", older, at=clone)
         code, said = home.install("--yes", repo=clone)

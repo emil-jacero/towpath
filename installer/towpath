@@ -318,8 +318,6 @@ too_old() {
 # Everything that the computer has to bring. Says all that is missing at once.
 need() {
   bad=$(
-    # It would end the command that it runs in, half way.
-    if grep -qsE 'plannotator-[0-9]+-ends-' /proc/self/cgroup; then echo "This restarts Plannotator, and so ends itself when Plannotator runs it. Run it in a terminal."; fi
     [ "$(uname -sm)" = "Linux x86_64" ] || echo "This is $(uname -sm). Towpath's Plannotator was only tried on Linux with an Intel or AMD processor."
     too_old
     for p in curl flock systemd-run bash; do command -v $p > /dev/null || echo "$p is missing."; done
@@ -336,6 +334,12 @@ need() {
   )
   [ -z "$bad" ] || { echo "$bad" >&2; echo "Nothing was changed." >&2; exit 2; }
 }
+# A restart of Plannotator ends every command that Plannotator runs, this one half way. $1: what there is to do
+not_from_plannotator() {
+  case $1 in *plannotator*|*inbox*) ;; *) return 0;; esac
+  grep -qsE 'plannotator-[0-9]+-ends-' /proc/self/cgroup || return 0
+  echo "This restarts Plannotator, and so ends itself when Plannotator runs it. Run it in a terminal." >&2; echo "Nothing was changed." >&2; exit 2
+}
 confirm() {
   [ "${1:-}" != --yes ] || return 0
   if [ ! -t 0 ]; then echo "Nothing was changed. Without a terminal, call it with --yes." >&2; exit 2; fi
@@ -351,6 +355,7 @@ install() {
   if [ -z "$todo" ]; then echo "Everything is as Towpath $(name) wants it"; return; fi
   # A new Plannotator restarts the Inbox, and no run that did something ends without one.
   case $todo in *inbox*) ;; *plannotator*) todo="${todo}inbox ";; *) inbox_pid > /dev/null || todo="${todo}inbox ";; esac
+  not_from_plannotator "$todo"
   list "$todo"
   confirm "${1:-}"
   for part in $todo; do "do_$part"; done
@@ -440,7 +445,7 @@ remove() {
 case ${1:-} in
   install) install "${2:-}";;
   check) if [ "${2:-}" = --short ]; then check_short 2> /dev/null; exit 0; else check; fi;;
-  list) need; todo=$(todo); if [ -n "$todo" ]; then list "$todo"; else echo "Everything is as Towpath $(name) wants it"; fi;;
+  list) need; todo=$(todo); not_from_plannotator "$todo"; if [ -n "$todo" ]; then list "$todo"; else echo "Everything is as Towpath $(name) wants it"; fi;;
   update) update "${2:-}";;
   remove) remove "${2:-}";;
   *) sed -n '2,5s/^# //p' "$0" >&2; exit 2;;
