@@ -20,7 +20,7 @@ It brings Plannotator along, in a container and in a fixed version, and switches
 
 Then start Claude Code in a project and type `/towpath-idea` with your idea. The other phases follow by themselves after your yes. To go on with a thread in a new session, type the command of its phase with the name of the thread: `/towpath-build swap-a-booking`. Threads are kept in `~/.towpath/threads/`.
 
-In such a session, [small programs](docs/guards.md) save work that git does not hold yet, and leave merges, releases and pushes to the main branch to you.
+In such a session, [small programs](docs/guards.md) save work that git does not hold yet, and leave merges, releases and pushes to the main branch to you, unless the repo's own file [`towpath.toml`](docs/guards.md#what-the-agent-may-bring-out) says that the agent does them.
 
 ## Layout
 

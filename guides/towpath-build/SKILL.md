@@ -34,7 +34,7 @@ Open the thread as [the journal form](../towpath-forms/journal.md) says: $ARGUME
 - **What the person says during the build goes into the journal at once,** in their words. Later sessions see only the files.
 - **Stay in the task.** What you meet on the way and leave alone, such as a bug next door or a weak spot in the code, goes into `findings.md`.
 - When the project is in git, the work has a branch of its own, and each piece is committed when it is proved.
-- **The person can follow the work in a draft pull request.** When the first piece is committed, push the branch and open a draft. Push each further piece when it is proved, and tick it off in the text, as [the form](../towpath-forms/pull-request.md) shows. With no remote, or when its server refuses or does not answer, go on building without it and say so in the report and in your message. Nothing else leaves this computer in this phase.
+- **The person can follow the work in a draft pull request.** When the first piece is committed, push the branch and open a draft. Push each further piece when it is proved, and tick it off in the text, as [the form](../towpath-forms/pull-request.md) shows. When the settings say `ship.way = push`, there is no pull request, and the branch stays here until Ship. With no remote, or when its server refuses or does not answer, go on building without it and say so in the report and in your message. Nothing else leaves this computer in this phase.
 
 Work alone through the pieces. The person hears from you when a large piece is finished, in [the message form](../towpath-forms/message.md), and is asked only when the plan turns out wrong.
 

@@ -7,12 +7,15 @@ Nothing here reaches the network, the person's settings or their threads.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import ships
 
 REPO = Path(__file__).resolve().parent.parent
 GUARDS = REPO / "guides/towpath-guards"
@@ -158,7 +161,43 @@ def try_all(top):
     jobs += [pool.submit(lambda c=c: (why := one.ask(c)) and f"stopped: {c!r}: {why[:150]}") for c in PASS]
     jobs += [pool.submit(lambda c=c: (why := one.ask(c, cwd=".")) and f"stopped outside a project: {c!r}: {why[:150]}") for c in ("cat pre-push.py", "cd project && git push origin work", "docker push x")]
     jobs += [pool.submit(lambda t=t: None if one.ask(None, t) else f"not stopped: {t}") for t in ("mcp__github__merge_pull_request", "mcp__github__push_files")]
+    jobs += [pool.submit(ship, top, i, case) for i, case in enumerate(ships.SHIPS)]
     wrong += [w for job in jobs if (w := job.result())]
+    return wrong
+
+
+def ship(top, i, case):
+    """One case of tests/ships.py"""
+    name, file, pull, commands, says = case
+    copy = Copy(top, f"ship-{i}")
+    calm = {k: v for k, v in copy.env.items() if not k.startswith(("CLAUDE", "GIT_CONFIG"))}   # before the session, and for what others do
+    shutil.copy(REPO / "tests/gh", copy.at / "bin/gh")
+    (copy.at / "pr.json").write_text(json.dumps(pull))
+    if file is not None:
+        (copy.at / "towpath.toml").write_text(file)
+    sh(copy.at / "project", ships.PREPARE, calm)
+    copy.ask("ls")
+    for command in commands:
+        command = re.sub(r"(^|(?<=; ))R ", f"{GUARDS}/repo.py ", command)
+        said = copy.ask(command) or sh(copy.at / "project", command, calm if command == ships.SOMEBODY else copy.env, good=False)
+    out = bool(sh(copy.at / "far", "git show trunk:b 2> /dev/null; git tag --list v1", good=False))
+    if out != (says is None) or (says and says not in said):
+        return f"{name}: {'went out' if out else 'stayed'}: {said[-400:]}"
+    return None
+
+
+def releases(top):
+    copy, wrong = Copy(top, "releases"), []
+    calm = {k: v for k, v in copy.env.items() if not k.startswith(("CLAUDE", "GIT_CONFIG"))}
+    without = copy.ask("gh release create v1")
+    (copy.at / "towpath.toml").write_text(ships.RELEASE % "agent")
+    sh(copy.at / "project", ships.PREPARE, calm)
+    for command, passes in ships.RELEASES:
+        if (not copy.ask(command)) != passes:
+            wrong.append(f"{'stopped' if passes else 'not stopped'}: {command}: {copy.ask(command)[:200]}")
+    sh(copy.at / "project", "git remote add up ../far")
+    if not without or not copy.ask("gh release create v1"):
+        wrong.append("a release without a file, or with two servers, is not stopped")
     return wrong
 
 
@@ -352,6 +391,6 @@ sys.dont_write_bytecode = True
 with tempfile.TemporaryDirectory() as temp:
     top = Path(temp).resolve()
     first(top)
-    wrong = try_all(top) + around(top) + in_settings(top) + registered(top) + keeper(top)
-print("\n".join(wrong) or f"All right: {len(STAY) + len(UNSEEN)} pushes stayed here, {len(GOES)} arrived, {len(STOPPED) + 2} commands stopped, {len(PASS) + 3} let through, broken parts stop only sessions of Towpath, and lost work came back")
+    wrong = try_all(top) + releases(top) + around(top) + in_settings(top) + registered(top) + keeper(top)
+print("\n".join(wrong) or f"All right: {len(STAY) + len(UNSEEN)} pushes stayed here, {len(GOES)} arrived, {len(STOPPED) + 2} commands stopped, {len(PASS) + 3} let through, {len(ships.SHIPS)} ways to ship ended as the file says, broken parts stop only sessions of Towpath, and lost work came back")
 raise SystemExit(bool(wrong))

@@ -1,0 +1,7 @@
+# How Towpath behaves in this repo. Each field: docs/configuration.md
+[docs]
+when = "only documents change, and no guide, form or program"
+
+[docs.ship]
+review = "approval"
+shipped_by = "agent"

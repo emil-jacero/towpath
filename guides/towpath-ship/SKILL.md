@@ -49,7 +49,12 @@ The yes holds for the result as it was shown, so write it into the journal with 
 
 ## Bring it out
 
-Prepare everything up to the last act, and leave that act to the person's own hand, as the message form shows. What can be undone in a minute is yours. Then look at the real place to see that the result arrived and works there, and keep the output in `evidence/`.
+Prepare everything up to the last act. What can be undone in a minute is yours. Who does the last act stands in the settings of the repo:
+
+- **`ship.shipped_by = person`:** leave it to the person's own hand, as the message form shows.
+- **`ship.shipped_by = agent`:** it is yours once the person said yes to this version. Note it with `../towpath-guards/repo.py note approved --thread <name> --kind <kind> <commit>`. It lists every commit that goes out: when one stands there that the person did not hear of, ask again. Then `repo.py ship <commit>` pushes it, or `repo.py ship <number>` merges the pull request, as `ship.way` says. When it refuses, it says why. Put that right, or give the person the button when it calls the act theirs. Nothing else brings the work out.
+
+Then look at the real place to see that the result arrived and works there, and keep the output in `evidence/`.
 
 ## Close the thread
 

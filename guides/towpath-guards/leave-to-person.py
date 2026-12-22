@@ -307,6 +307,27 @@ def wrong_with_web(words, whole):
     return wrong_with_query(text) if address.startswith("/graphql") else wrong_with_path(address, method[1] if method else "", text)
 
 
+def may_release(words, whole_command):
+    """Whether this is a plain `gh release create` of what the main branch has, in a repo that leaves releases to the agent"""
+    if not whole_command or words[:3] != ["gh", "release", "create"] or not all(seen(w) for w in words):
+        return False
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    sys.dont_write_bytecode = True
+    import repo
+    here = call.get("cwd") or "."
+    options = {w.split("=")[0] for w in words[3:] if w.startswith("-")}
+    # The same words can name another repo or another commit. gh takes the repo from the remotes, so there may be only one.
+    if options & {"--target", "-R", "--repo"} or any(re.match(r"-[a-zA-Z]*R", w) for w in words):
+        return False
+    try:
+        if len(repo.git(here, "remote").split()) != 1:
+            return False
+        now = repo.server(here, repo.the_remote(here))[1]
+        return repo.is_here(here, now) and repo.settings_in(here, now).of()["ship.release.dedicated"] == "agent"
+    except repo.Stop:
+        return False
+
+
 def git_asks():
     """Whether git will ask pre-push.py before a push"""
     here = call.get("cwd") or ""
@@ -328,7 +349,7 @@ def wrong_with(text):
             found = "a merge"
         if not found and CALLS_WEB & names:
             found = wrong_with_web(words, whole)
-        if found:
+        if found and not (found == "a release" and may_release(words, len(all_words) == 1)):
             return found
         rest, before = after(words, "git")
         act = acts(rest or [], {"-C", "-c", "--git-dir", "--work-tree", "--namespace"})[:1]
@@ -380,7 +401,8 @@ if found:
         "hookEventName": "PreToolUse",
         "permissionDecision": "deny",
         "permissionDecisionReason": f"Towpath stopped this command before any of it ran, because it holds {found}. "
-        "A merge, a release and a push to the main branch are the person's own act. Give them the exact command on a button, "
+        "A merge, a release and a push to the main branch are the person's own act, unless the repo leaves it to you: then "
+        f"`{os.path.join(os.path.dirname(os.path.realpath(__file__)), 'repo.py')} ship` does it. Else give them the exact command on a button, "
         f"as {form} shows under the two gates, and go on with what does not need it."
         + (" Your own branch is not meant: a plain `git push origin <branch>`, in a command of its own, goes out." if found == "a push that git does not check" else ""),
     }}))
