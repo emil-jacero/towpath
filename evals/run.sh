@@ -21,7 +21,7 @@ print(json.dumps({
     },
     "permissions": {
         "blockReadsOutsideWorkingDirectories": True,
-        "allow": ["Agent"] + [f"{tool}(/{state}/**)" for tool in ("Read", "Edit", "Write")],
+        "allow": ["Agent", "Bash"] + [f"{tool}(/{state}/**)" for tool in ("Read", "Edit", "Write")],
         "deny": ["WebFetch", "WebSearch", "SendMessage", "PushNotification", "RemoteTrigger", "CronCreate", "SavePlugin", "EnterWorktree"],
     },
 }, indent=1))
