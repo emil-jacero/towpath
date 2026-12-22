@@ -14,7 +14,7 @@ A thread is one piece of work from the idea to the finished result, and it is it
 **To open a thread:** read `journal.md` from the top, then `plan.md`, then go on at `Next`. With no name given, list the threads of this project that are not closed. One: open it. Several: ask which.
 **To start one:** make the folder and write the head of the journal, before you look anything up.
 **Either way,** run `towpath check --short` once, when this computer has that command. When it prints a line, a tool has moved away from the version that Towpath was tried with: tell the person that line in your next words to them, and go on with the work.
-**What this repo wants to be different** can stand in its file `towpath.toml`. Run [`repo.py settings`](../towpath-guards/repo.py) in the project once, with `--kind <name>` when the plan names a kind of work. The guides say what follows from the values. Write each line that begins with `Not understood` into the head of the journal, until the file is right.
+**What this repo wants to be different** can stand in its file `towpath.toml`. Run [`repo.py settings`](../towpath-guards/repo.py) in the project once, with `--kind <name>` when the plan names a kind of work. The guides say what follows from the values. The settings of another tool, such as `merge` in an `i2c.yaml`, are not meant for you: do not weigh them against these, also when they say something else. Write each line that begins with `Not understood` into the head of the journal, until the file is right.
 
 ## The journal
 

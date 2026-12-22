@@ -17,4 +17,5 @@ All pieces of the plan stand there from the start. The title says what the whole
 
 - **Open it** when the first piece is committed: push the branch, then `gh pr create --draft --title "<title>" --body-file <file>`. A thread has one pull request, so look into the head of the journal first, and write its number there at once.
 - **After each piece:** push, then `gh pr edit <number> --body-file <file>` with the piece ticked off.
+- **For the review of the result:** push the final version, replace the whole text by the summary of Ship, without what the first lines of this form rule out, then `gh pr ready <number>`. A draft cannot be merged.
 - The file for the text lies in the thread folder or a temporary one, never in the project.

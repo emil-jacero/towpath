@@ -40,8 +40,9 @@ head = yaml.safe_load(head)
 print(json.dumps({head.pop("name"): head | {"prompt": body}}))
 PY
 own=$(realpath "$HOME")/.claude
-# Plannotator is hidden too, so that a session under test cannot write to the person.
-talk=$(command -v plannotator || true)
+# Plannotator is hidden too, so that a session under test cannot write to the person. One in the state folder is a
+# stand-in of the trial, and stays.
+talk=$(IFS=:; for d in $PATH; do case $d in "$state"/*) ;; *) if [ -x "$d/plannotator" ]; then echo "$d/plannotator"; break; fi;; esac; done)
 # Runs side by side must not share a temp folder, and a long path breaks the sandbox.
 TMPDIR=$(mktemp -d "${TMPDIR:-/tmp}/tp.XXXXXX"); export TMPDIR CLAUDE_CODE_TMPDIR="$TMPDIR"
 start=$(date +%s)

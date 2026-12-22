@@ -15,7 +15,10 @@ Send one when the person must decide, when a phase or a large piece ends, and wh
 
 **Gate 1, the plan.** Attach `plan.md` and name it in `approval`. The person reads it there, writes comments on its lines, and approves it or asks for changes. An approval covers that version only, so a changed plan is sent again.
 
-**Gate 2, the result.** What cannot be taken back is done by the person's own hand, not by yours: the last act goes into the message as a button. The command stands there exactly as it will run, and names the version that they saw. Their press is the yes. When the repo leaves the last act to you, the message ends with a question instead: bring it out, or not yet. A button has no terminal, and neither has a command typed after `!` in Claude Code, so choose a form of the command that asks nothing.
+**Gate 2, the result.** The message is the summary, and it names the version that would go out. How the person says yes depends on who does the last act:
+
+- **They do:** the act stands in the message as a button, because what cannot be taken back is done by their own hand. The command stands there exactly as it will run, with that version in it. Their press is the yes. A button has no terminal, and neither has a command typed after `!` in Claude Code, so choose a form of the command that asks nothing.
+- **You do:** the message ends with a question: bring it out, or not yet. With a guided review it has no question, because the review asks for the verdict.
 
 ````markdown
 :::run
@@ -31,3 +34,10 @@ gh pr merge 12 --squash --match-head-commit 3f2a9c1e5b7d4860a1c2e3f4a5b6c7d8e9f0
 A push to the main branch, or of a tag, needs another form, because the button can carry the settings of your session, and git would stop it there too: `env -u GIT_CONFIG_COUNT git push origin <commit>:<main branch>`.
 
 What it printed comes back as a reply. An act that no command can do, such as sending a letter, is a `:::action` instead: what to do in the first line, then why. With no Plannotator, write the command in the chat for the person to run.
+
+**A guided review** goes with the summary in one message: `plannotator inbox call submit_guide` instead of `send_message`, with the summary as `body` and `review: true`. `plannotator inbox call get_guide_brief '{}'` says how the guide is written. Its `patch` is `git diff <main branch>...<version>`, with the main branch as the server has it, and never the files as they lie on the disk. The verdict and the comments come back as a reply.
+
+- **After a change** the second review may show only what changed since the first one. Its message names the new version, because the yes holds for all of it.
+- **When `review` is refused,** the person has "Code review" switched off in the settings of the Inbox. Send the guide without it, and end the message with the question or the button.
+- When the last act is theirs, the button stands in the same message, and an approval without a press does nothing yet: say so there.
+- With no Plannotator, the summary alone goes to the chat.
