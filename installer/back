@@ -5,12 +5,21 @@ set -eu
 before=$(dirname "$(realpath "$0")")
 box=$(dirname "$before")
 start=$HOME/.local/bin/plannotator skills=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills
-[ -x "$before/plannotator" ] || { echo "There is no former Plannotator beside this file." >&2; exit 1; }
-grep -qs 'Put in place by Towpath' "$start" || { echo "$start is not Towpath's, so there is nothing to bring back." >&2; exit 1; }
-"$start" inbox stop || true
-"$start" --end-container
-rm -f "${box:?}/image"  # so that no call starts the container again
-cp -p "$before/plannotator" "$start.new" && mv "$start.new" "$start"
+former=$before/$(cat "$before/last" 2> /dev/null || echo plannotator)
+if grep -qsE 'plannotator-[0-9]+-ends-' /proc/self/cgroup; then echo "This ends Plannotator, and so itself when Plannotator runs it. Run it in a terminal." >&2; exit 2; fi
+[ -x "$former" ] || { echo "There is no former Plannotator beside this file." >&2; exit 1; }
+# A run that was cut off, or could not reach the plugin's source, is finished by the next one.
+[ -e "$before/unfinished" ] || grep -qs 'Put in place by Towpath' "$start" || { echo "$start is not Towpath's, so there is nothing to bring back." >&2; exit 1; }
+touch "$before/unfinished"
+if grep -qs 'Put in place by Towpath' "$start"; then
+  "$start" inbox stop || true
+  "$start" --end-container
+  rm -f "${box:?}/image"  # so that no call starts the container again
+  cp -p "$former" "$start.new" && mv "$start.new" "$start"
+fi
+# Agents that were connected in the meantime call Plannotator by this path.
+printf '#!/bin/sh\nexec "$HOME/.local/bin/plannotator" "$@"\n' > "$box/plannotator.new"
+chmod 755 "$box/plannotator.new" && mv "$box/plannotator.new" "$box/plannotator"
 
 aside=$(mktemp -d "$before/replaced.XXXXXX")
 for c in "$box"/commands-*/*; do
@@ -22,12 +31,16 @@ for c in "$before"/commands/*; do
 done
 
 cd "$HOME"
-claude plugin marketplace remove plannotator < /dev/null  # takes the plugin along, in all projects
+claude plugin marketplace remove plannotator < /dev/null || true  # takes the plugin along, in all projects
 if [ -s "$before/source" ]; then
-  claude plugin marketplace add "$(cat "$before/source")" < /dev/null
+  source=$(cat "$before/source")
+  claude plugin marketplace add "$source" < /dev/null || {
+    echo "The program and its commands are back, and the plugin of Claude Code is missing: $source could not be reached." >&2
+    echo "Run this again when it can be, or add another source with: claude plugin marketplace add <source>" >&2; exit 1; }
   while read -r _ scope project; do
     (cd "${project:-$HOME}" && claude plugin install plannotator@plannotator --scope "$scope" < /dev/null)
   done < "$before/plugins"
 fi
+rm "$before/unfinished"
 echo "$("$start" --version) is back. Start its Inbox with: plannotator inbox --open"
 echo "It updates itself and sends its reports again, unless PLANNOTATOR_UPDATE_CHECK=0 and NO_ANON_PING=1 are set for your whole login."

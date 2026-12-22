@@ -180,6 +180,7 @@ do_plannotator() {
       mkdir -p "$box/before"
       cp "$here/back" "$box/before/back"
       cp -p "$start" "$box/before/plannotator.part" && mv "$box/before/plannotator.part" "$former" || fail "Your former Plannotator could not be kept. Nothing was changed."
+      basename "$former" > "$box/before/last"
     fi
   fi
   cp "$here/plannotator" "$start.new" && chmod 755 "$start.new" && mv "$start.new" "$start" || fail "$start could not be written. Your former Plannotator is still there."
@@ -317,6 +318,8 @@ too_old() {
 # Everything that the computer has to bring. Says all that is missing at once.
 need() {
   bad=$(
+    # It would end the command that it runs in, half way.
+    if grep -qsE 'plannotator-[0-9]+-ends-' /proc/self/cgroup; then echo "This restarts Plannotator, and so ends itself when Plannotator runs it. Run it in a terminal."; fi
     [ "$(uname -sm)" = "Linux x86_64" ] || echo "This is $(uname -sm). Towpath's Plannotator was only tried on Linux with an Intel or AMD processor."
     too_old
     for p in curl flock systemd-run bash; do command -v $p > /dev/null || echo "$p is missing."; done

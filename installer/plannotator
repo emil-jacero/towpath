@@ -8,6 +8,7 @@ here=${PLANNOTATOR_CONTAINER_HOME:-$HOME/.local/share/plannotator-container}
 [ ! -e "$(dirname "$me")/program" ] || here=$(dirname "$me")  # this is the copy, see below
 # The program runs under the path of a copy of this script, because Plannotator tells agents its own path, and the
 # computer must have it too. Under ~/.local/bin/plannotator it would take itself for a copy that may update itself.
+here=$(realpath "$here") || fail "$here is missing. Run the installer of Towpath again."  # one name, also where the home folder is a link
 own=$here/plannotator
 home=$(realpath "$HOME") session=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 name=plannotator-$(printf %s "$here" | cksum | cut -d' ' -f1)

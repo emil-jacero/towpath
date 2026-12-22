@@ -34,12 +34,16 @@ REAL = Path.home()
 class Home:
     """A home folder with programs of its own"""
 
-    def __init__(self, name, without=(), settings=None):
+    def __init__(self, name, without=(), settings=None, linked=False):
         self.at = TRY / name / "home"
         self.bin = self.at / ".local/bin"
         self.tools = TRY / name / "tools"
         for folder in (self.bin, self.tools, self.at / ".claude", self.at / "a project"):
             folder.mkdir(parents=True)
+        self.called = self.at  # the home folder as the environment names it: on some computers that is a link
+        if linked:
+            self.called = TRY / name / "link"
+            self.called.symlink_to(self.at)
         path = os.environ["PATH"]
         for tool in ("claude", "gh", "docker", "git", "jq", "python3", "curl", "flock", "systemd-run"):
             if tool not in without:
@@ -53,9 +57,9 @@ class Home:
                     (links / tool.name).symlink_to(tool)
             rest = str(links)
         keep = {k: v for k, v in os.environ.items() if k in ("USER", "LANG", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")}
-        self.env = keep | {"HOME": str(self.at), "TERM": "dumb", "SHELL": "/bin/bash", "PLANNOTATOR_BROWSER": "none", "DISABLE_AUTOUPDATER": "1",
+        self.env = keep | {"HOME": str(self.called), "TERM": "dumb", "SHELL": "/bin/bash", "PLANNOTATOR_BROWSER": "none", "DISABLE_AUTOUPDATER": "1",
                            "NO_ANON_PING": "1", "PLANNOTATOR_UPDATE_CHECK": "0",  # for the older one, which has no lock
-                           "PATH": f"{self.bin}:{self.tools}:{rest}"}
+                           "PATH": f"{self.called}/.local/bin:{self.tools}:{rest}"}
         self.settings = self.at / ".claude/settings.json"
         self.settings.write_text(json.dumps(settings or {"theme": "dark", "env": {"KEEP": "ä 1"}, "last": [1, 2.50]}, indent=4, ensure_ascii=False))
         self.settings.chmod(0o600)
@@ -198,7 +202,7 @@ def older():
     if not program.exists():
         subprocess.run(["curl", "-fsSL", "-o", program, f"https://github.com/backnotprop/plannotator/releases/download/v{OLD[0]}/plannotator-linux-x64"], check=True)
     assert hashlib.sha256(program.read_bytes()).hexdigest() == OLD[1]
-    home = Home("older")
+    home = Home("older", linked=True)
     try:
         shutil.copy(program, home.bin / "plannotator")
         (home.bin / "plannotator").chmod(0o755)
@@ -230,10 +234,15 @@ def older():
         assert len(kept) == 1 and "The words of Before" in "".join(p.read_text(errors="ignore") for p in kept[0].rglob("*.jsonl")), kept
 
         back = documented("**To the Plannotator that you had before Towpath:**").replace("plannotator inbox --open", "true")  # opens a browser
+        folder.rename(home.at / "away")
+        code, said = home.run("sh", "-ec", back)
+        assert code == 1 and "could not be reached" in said and not home.plugins(), said
+        (home.at / "away").rename(folder)
         code, said = home.run("sh", "-ec", back)
         assert code == 0 and OLD[0] in home.run("plannotator", "--version")[1], said
         assert home.plugins() == [("user", OLD[0]), ("project", OLD[0])], f"{home.plugins()} {said}"
         assert (home.at / ".claude/skills/plannotator-review/SKILL.md").read_text() == "mine\n"
+        assert OLD[0] in home.run(home.called / ".local/share/plannotator-container/plannotator", "--version")[1], "an agent connected meanwhile finds nothing"
         message(home, "Back")
         threads = home.run("plannotator", "inbox", "threads", "list")[1]
         assert all(w in threads for w in ("Before", "After", "Back")) and home.inbox()["version"] == OLD[0], threads
@@ -355,7 +364,7 @@ def cut_off():
 
 def moved_and_removed():
     """What has moved is one line at once, nothing is none. After a removal the messages and Plannotator are still there"""
-    home = Home("moved")
+    home = Home("moved", linked=True)
     try:
         code, said = home.install("--yes")
         assert code == 0, said
@@ -363,6 +372,10 @@ def moved_and_removed():
         assert short() == (0, ""), short()
         assert home.run("towpath", "check")[0] == 0, home.run("towpath", "check")[1]
         box = home.at / ".local/share/plannotator-container"
+        running = lambda: [m for m in subprocess.run(["docker", "ps", "--no-trunc", "--format", "{{.Mounts}}"], capture_output=True, text=True).stdout.splitlines() if str(home.at) in m]
+        assert WANT in home.run(home.called / ".local/share/plannotator-container/plannotator", "--version")[1] and len(running()) == 1, running()
+        code, said = home.run("docker", "exec", container_of(home), "bash", "-c", f"{REPO}/install.sh --yes")
+        assert code == 2 and "Run it in a terminal" in said and len(running()) == 1, said
         config = home.at / ".config/gh/config.yml"
         cases = [(home.at / ".claude/plugins/installed_plugins.json", lambda t: t.replace(f'"version": "{WANT}"', '"version": "0.30.2"'),
                   f"Plannotator's plugin is 0.30.2, Towpath was tried with {WANT}. To put it back: towpath install"),

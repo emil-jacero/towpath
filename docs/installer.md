@@ -22,7 +22,7 @@ Linux with systemd on an Intel or AMD processor, Docker that you may use without
 | `towpath update` | Brings the clone to the branch main in its newest state, and installs that. Refuses when the clone has changes of its own | as `install` |
 | `towpath remove` | Takes away the guides and the command. Plannotator, your messages and your threads stay | as `install` |
 
-`install`, `update` and `remove` take `--yes`, for a run without a terminal. The command uses the clone that you installed from, so keep it where it is. `./install.sh <folder>` copies only the guides into a folder, and `./install.sh --remove <folder>` takes them out again.
+Run `install` and `update` in a terminal: they restart Plannotator, and refuse when its Run button starts them. `install`, `update` and `remove` take `--yes`, for a run without a terminal. The command uses the clone that you installed from, so keep it where it is. `./install.sh <folder>` copies only the guides into a folder, and `./install.sh --remove <folder>` takes them out again.
 
 **Open sessions of Claude Code** keep the old plugin until you restart them. **Open reviews end** when an installed Plannotator gets a new version or is repaired.
 
@@ -118,7 +118,7 @@ python3 tests/install.py                         # the installer, in throwaway h
 plannotator inbox --open
 ```
 
-It brings back the program, its commands and its plugin from where you had it. Out of the container Plannotator updates itself and sends its reports again, unless you set `PLANNOTATOR_UPDATE_CHECK=0` and `NO_ANON_PING=1` for your whole login. Your messages from before lie in `~/.local/share/plannotator-container/messages/`. Copy them back only when the older version cannot read the present ones.
+It brings back the program, its commands and its plugin from where you had it. Out of the container Plannotator updates itself and sends its reports again, unless you set `PLANNOTATOR_UPDATE_CHECK=0` and `NO_ANON_PING=1` for your whole login. When the source of your plugin cannot be reached, it says so, and a second run finishes the work. Your messages from before lie in `~/.local/share/plannotator-container/messages/`. Copy them back only when the older version cannot read the present ones.
 
 **To remove Plannotator as well,** after `towpath remove`. This also deletes the copies of your messages and what was there before Towpath. The messages themselves stay, in `~/.plannotator`.
 
