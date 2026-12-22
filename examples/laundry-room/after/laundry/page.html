@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laundry room</title>
+<style>
+  body { font: 16px/1.4 sans-serif; margin: 1rem auto; max-width: 60rem; padding: 0 1rem; color: #222; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border: 1px solid #ccc; padding: .4rem; text-align: center; }
+  td.yours { background: #cde8cf; }
+  td.taken { background: #eee; }
+  td.past, td.later { color: #999; }
+  button { font: inherit; padding: .2rem .6rem; }
+  li { margin: .3rem 0; }
+  #message { min-height: 1.5rem; font-weight: bold; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<h1>Laundry room</h1>
+<p id="message" role="status"></p>
+
+<form id="sign-in" hidden>
+  <label>Flat <input name="flat" inputmode="numeric" required size="4"></label>
+  <label>Code <input name="code" type="password" required size="8"></label>
+  <button>Sign in</button>
+</form>
+
+<main id="signed-in" hidden>
+  <p>You are signed in as flat <b id="flat"></b>. <button id="sign-out">Sign out</button></p>
+  <ul id="answers"></ul>
+
+  <h2>Your times</h2>
+  <ul id="mine"></ul>
+
+  <h2>Offers</h2>
+  <h3>From others</h3>
+  <ul id="to-me"></ul>
+  <h3>Yours</h3>
+  <ul id="my-offers"></ul>
+
+  <h2>The week</h2>
+  <p id="choosing" hidden>Which time do you want for <b id="giving"></b>? <button id="stop">Stop</button></p>
+  <p><button id="earlier">Earlier</button> <button id="later">Later</button></p>
+  <table id="week"></table>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const LOST = "The page cannot reach the server.";
+let first = null;    // the first day to show, or null to follow today
+let shown = null;    // the first day that the week shows now
+let giving = null;   // your own time, while you choose the one that you want for it
+
+function say(text) {
+  $("message").textContent = text;
+}
+
+async function call(method, path, body) {
+  const answer = await fetch(path, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body && JSON.stringify(body),
+  });
+  const data = await answer.json();
+  if (answer.status === 401) showSignIn();
+  if (!answer.ok) throw new Error(data.error);
+  return data;
+}
+
+function showSignIn() {
+  $("sign-in").hidden = false;
+  $("signed-in").hidden = true;
+}
+
+// Days are handled as dates at noon UTC, so that no clock change moves them.
+function addDays(day, count) {
+  const date = new Date(day + "T12:00:00Z");
+  date.setUTCDate(date.getUTCDate() + count);
+  return date.toISOString().slice(0, 10);
+}
+
+function dayName(day) {
+  return new Date(day + "T12:00:00Z").toLocaleDateString("en-GB",
+    { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+}
+
+function timeName(time) {
+  return `${dayName(time.day)}, ${time.slot}`;
+}
+
+function make(tag, text, ...children) {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  element.append(...children);
+  return element;
+}
+
+function button(text, run) {
+  const element = make("button", text);
+  element.onclick = () => act(run);
+  return element;
+}
+
+// Do what a button asks for, then show what is true now.
+async function act(run) {
+  say("");
+  try {
+    await run();
+  } catch (error) {
+    say(error.message);
+  }
+  await refresh();
+}
+
+function drawMine(mine) {
+  $("flat").textContent = mine.flat;
+  $("mine").replaceChildren(...mine.times.map((time) =>
+    make("li", timeName(time) + " ", button("Cancel", () => cancel(time)), " ",
+      button("Give away", () => giveAway(time)), " ", button("Swap", () => { giving = time; }))));
+  if (!mine.times.length) $("mine").append(make("li", "You have no times."));
+  if (giving && !mine.times.some((time) => time.id === giving.id)) giving = null;
+  $("choosing").hidden = !giving;
+  $("giving").textContent = giving ? timeName(giving) : "";
+}
+
+function offerName(offer) {
+  if (offer.wanted) return `You give ${timeName(offer.offered)} and get ${timeName(offer.wanted)}`;
+  if (offer.from_flat) return `Flat ${offer.from_flat} gives away ${timeName(offer.offered)}`;
+  return `You give ${timeName(offer.offered)} to ${offer.to_flat ? "flat " + offer.to_flat : "the whole house"}`;
+}
+
+function offerLine(offer, ...buttons) {
+  const until = `${dayName(offer.until.slice(0, 10))}, ${offer.until.slice(11, 16)}`;
+  return make("li", `${offerName(offer)}, open until ${until} `, ...buttons);
+}
+
+function drawOffers(offers) {
+  $("to-me").replaceChildren(...offers.to_me.map((offer) => {
+    const line = offerLine(offer, button("Yes", () => accept(offer)));
+    if (offer.wanted || offer.to_flat) line.append(" ", button("No", () => answer(offer, "decline")));
+    return line;
+  }));
+  $("my-offers").replaceChildren(...offers.mine.map((offer) =>
+    offerLine(offer, button("Take back", () => answer(offer, "take-back")))));
+  for (const list of [$("to-me"), $("my-offers")]) {
+    if (!list.children.length) list.append(make("li", "There are none."));
+  }
+}
+
+function answerName(offer) {
+  const flat = offer.to_flat ? `Flat ${offer.to_flat}` : "The other flat";
+  const time = timeName(offer.offered);
+  if (offer.answer === "declined") return `${flat} said no to ${time}${offer.wanted ? ` for ${timeName(offer.wanted)}` : ""}.`;
+  if (offer.wanted) return `${flat} said yes. You gave ${time} and got ${timeName(offer.wanted)}.`;
+  return `${flat} took ${time}.`;
+}
+
+async function drawAnswers(answers) {
+  $("answers").replaceChildren(...answers.map((offer) => make("li", answerName(offer))));
+  if (answers.length) await call("POST", "/api/offers/seen", { offers: answers.map((offer) => offer.id) });
+}
+
+function drawWeek(week) {
+  shown = week[0].day;
+  const head = make("tr", "", make("th", ""), ...week.map((day) => make("th", dayName(day.day))));
+  const rows = week[0].times.map((time, n) => make("tr", "", make("th", time.slot),
+    ...week.map((day) => drawTime(day.day, day.times[n]))));
+  $("week").replaceChildren(head, ...rows);
+}
+
+function drawTime(day, time) {
+  const words = { past: "", later: "not yet", taken: "taken", yours: "yours", free: "" };
+  const cell = make("td", words[time.state]);
+  cell.className = time.state;
+  if (time.state === "free") cell.append(button("Book", () => book(day, time.slot)));
+  const own = giving;
+  if (time.state === "taken" && own) cell.append(" ", button("Ask for it", () => ask(own, { day, slot: time.slot })));
+  return cell;
+}
+
+async function book(day, slot) {
+  await call("POST", "/api/bookings", { day, slot });
+  say(`${timeName({ day, slot })} is yours.`);
+}
+
+async function cancel(time) {
+  if (!confirm(`Cancel ${timeName(time)}?`)) return;
+  await call("POST", `/api/bookings/${time.id}/cancel`);
+  say(`${timeName(time)} is free again.`);
+}
+
+async function giveAway(time) {
+  const text = prompt(`Give away ${timeName(time)}. To which flat? Leave it empty to offer it to the whole house.`);
+  if (text === null) return;
+  if (!/^([1-9][0-9]{0,8})?$/.test(text.trim())) throw new Error("Write the number of a flat, such as 5.");
+  await call("POST", "/api/offers", { booking: time.id, to: Number(text) || "house" });
+  say(`${timeName(time)} is on offer.`);
+}
+
+async function ask(own, wanted) {
+  if (!confirm(`Offer ${timeName(own)} for ${timeName(wanted)}?`)) return;
+  await call("POST", "/api/offers", { booking: own.id, swap_for: wanted });
+  giving = null;
+  say("The other flat is asked.");
+}
+
+async function accept(offer) {
+  if (!confirm(`${offerName(offer)}. Say yes?`)) return;
+  await answer(offer, "accept");
+  say("Done. Your times have changed.");
+}
+
+async function answer(offer, word) {
+  await call("POST", `/api/offers/${offer.id}/${word}`);
+}
+
+async function refresh() {
+  try {
+    const [mine, offers, week] = await Promise.all([
+      call("GET", "/api/mine"),
+      call("GET", "/api/offers"),
+      call("GET", "/api/week" + (first ? "?from=" + first : "")),
+    ]);
+    drawMine(mine);
+    drawOffers(offers);
+    drawWeek(week);
+    $("sign-in").hidden = true;
+    $("signed-in").hidden = false;
+    if ($("message").textContent === LOST) say("");
+    await drawAnswers(offers.answers);
+  } catch (error) {
+    if ($("sign-in").hidden) say(LOST);
+  }
+}
+
+$("sign-in").onsubmit = (event) => {
+  event.preventDefault();
+  const form = event.target;
+  act(async () => {
+    await call("POST", "/api/sign-in", { flat: Number(form.flat.value), code: form.code.value });
+    form.reset();
+  });
+};
+$("sign-out").onclick = () => act(() => call("POST", "/api/sign-out"));
+$("stop").onclick = () => act(() => { giving = null; });
+$("earlier").onclick = () => act(() => { first = addDays(shown, -7); });
+$("later").onclick = () => act(() => { first = addDays(shown, 7); });
+
+refresh();
+setInterval(refresh, 30000);
+</script>
+</body>
+</html>

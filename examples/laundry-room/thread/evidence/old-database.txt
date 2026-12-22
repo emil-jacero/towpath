@@ -1,0 +1,29 @@
+A database that the program made before this work, used by the program after it.
+
+# In a copy of the project as it was before
+$ python3 -m laundry demo --db ../old.db --now 2026-03-02T08:00
+Flats 1 to 8 can sign in. The code of flat 3 is 3333, and so on.
+
+# In the project as it is now
+$ python3 -m laundry serve --db ../old.db --port 18433 --now 2026-03-02T08:00
+The page is at http://127.0.0.1:18433/
+
+# Flats 3 and 5 have signed in. Their cookies are in the files flat3 and flat5.
+$ curl -s -b ../flat3 localhost:18433/api/mine
+{"flat": 3, "times": [{"id": 1, "day": "2026-03-03", "slot": "07-10"}, {"id": 2, "day": "2026-03-05", "slot": "16-19"}]}
+
+$ curl -s -b ../flat3 -o ../out -w %{http_code} -d {"booking":1,"to":5} localhost:18433/api/offers
+201
+
+$ curl -s -b ../flat5 localhost:18433/api/offers
+{"mine": [], "to_me": [{"id": 1, "offered": {"day": "2026-03-03", "slot": "07-10"}, "until": "2026-03-03T05:00:00", "from_flat": 3, "to_flat": 5}], "answers": []}
+
+$ curl -s -b ../flat5 -w %{http_code} -X POST localhost:18433/api/offers/1/accept
+{}200
+
+$ curl -s -b ../flat5 localhost:18433/api/mine
+{"flat": 5, "times": [{"id": 6, "day": "2026-03-03", "slot": "07-10"}, {"id": 3, "day": "2026-03-04", "slot": "10-13"}]}
+
+$ curl -s -b ../flat3 localhost:18433/api/mine
+{"flat": 3, "times": [{"id": 2, "day": "2026-03-05", "slot": "16-19"}]}
+

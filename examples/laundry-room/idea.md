@@ -1,0 +1,1 @@
+People keep sticking notes on the laundry room door to trade their washing times, and half of them get lost. Can the booking page do that? It would be good if you could give your time to someone or swap it with a neighbour, without it turning into a mess.
