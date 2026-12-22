@@ -6,7 +6,7 @@ The running list of subjects to look into before they are designed. What Towpath
 
 | Subject | What to find out | Note or source | Added |
 | --- | --- | --- | --- |
-| A harder example for Verify | Every try finds all 8 faults in the laundry room, so it cannot show whether a change to the guide helps. Make one whose faults are missed half of the time. | [The first guides](experiments/first-guides/README.md) | 2026-12-22 |
+| A harder example for Verify | Every try finds all 8 faults in the laundry room, so it cannot show whether a change to the guide helps. Find one whose faults are missed half of the time. A candidate is the installer as it stood after Build, commit `6e80d49`: ten real faults are known. Most need Docker to be seen, and a session under test has none. | [The first guides](experiments/first-guides/README.md), [the first real thread](experiments/first-real-thread/README.md) | 2026-12-22 |
 | A fair test of the Idea guide | It was changed after seeing the laundry room. Try it on a project that it was not written against, and up to the finished plan. | [The first guides](experiments/first-guides/README.md) | 2026-12-22 |
 | The plan: OpenSpec or a form of our own | Write the plan of the same two tasks both ways, a small one and a large one, and compare what the person must read and what the agent uses. | [First sketch](first-sketch-2026-12-21.md) | 2026-12-22 |
 | The second example | Which work that is not software makes a good recorded thread. The owner wants one of each, and the software one first. | | 2026-12-22 |
@@ -24,6 +24,7 @@ The running list of subjects to look into before they are designed. What Towpath
 | Subject | Result | Where it is written | Settled |
 | --- | --- | --- | --- |
 | Verify in one session or two | Two jobs. On a hard case each finds real faults that the other misses | [The first guides](experiments/first-guides/README.md#one-job-or-two) | 2026-12-22 |
+| The four phases on real work | They work. Five gaps in the guides were closed | [The first real thread](experiments/first-real-thread/README.md) | 2026-12-22 |
 | All four phases from files alone | They can | [The first guides](experiments/first-guides/README.md) | 2026-12-22 |
 | A tool to run the recordings | Harbor, when a pretend person is needed. A short script until then | [Eval tools](eval-tools.md) | 2026-12-22 |
 | Starting Verify from files alone | It works. What is found depends on the job that the guide gives | [The experiment](experiments/start-from-files/README.md) | 2026-12-22 |

@@ -19,8 +19,11 @@ Two people read it: the person, who approves it in a few minutes, and a session 
 ## Left out
 - <What somebody could expect and will not get, and why.>
 
-## How it is made
-<The parts and what each may know about the others, with a drawing when there are more than two. What is used that exists already. What is kept where. What happens when a part fails. The names and forms that others will see.>
+## Architecture design
+<The parts and what each may know about the others, with a drawing when there are more than two. What is used that exists already. What is kept where. What happens when a part fails.>
+
+## Program design
+<Each new part as the others see it: names, what goes in and comes out, what it refuses.>
 
 ## The pieces
 | | What is there afterwards | Proof |

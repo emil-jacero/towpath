@@ -12,7 +12,7 @@ A thread is one piece of work from the idea to the finished result, and it is it
 | `saved/` | the messages and the sessions, copied at the end |
 
 **To open a thread:** read `journal.md` from the top, then `plan.md`, then go on at `Next`. With no name given, list the threads of this project that are not closed. One: open it. Several: ask which.
-**To start one:** make the folder and write the head of the journal.
+**To start one:** make the folder and write the head of the journal, before you look anything up.
 **Either way,** run `towpath check --short` once, when this computer has that command. When it prints a line, a tool has moved away from the version that Towpath was tried with: tell the person that line in your next words to them, and go on with the work.
 
 ## The journal
@@ -26,14 +26,16 @@ A thread is one piece of work from the idea to the finished result, and it is it
 ## Idea
 <the idea in the person's own words>
 
-### 1. <the question, as it was asked>
+### 1. <level>: <the question, as it was asked>
 **Answer:** <the choice>. "<their words, when they said more>"
 
-### 2. <what was to be decided>
+### 2. <level>: <what was to be decided>
 **Decided by the agent:** <the choice>, because <the reason>. Instead of <what else was possible>.
 
 ## Build
 ...
 ```
+
+The level is Product design, Architecture design, Program design or Order of the work. It tells a later session how far the decision reaches, and Ship which of them the project must remember.
 
 Write each entry when it happens, because a session that is cut short keeps only what is on the disk. Keep `Next` true at every stop. An entry that a later one replaces stays, with `Replaced by <n>` at its end. What a program would print anyway, such as a list of commits, stays out.
