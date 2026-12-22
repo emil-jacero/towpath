@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -308,7 +309,8 @@ def judge(check):
     try:
         said, good = check(), True
     except Exception as e:  # noqa: BLE001  a failed check must not stop the others
-        said, good = f"{type(e).__name__}: {str(e)[:1200]}", False
+        where = [f.lineno for f in traceback.extract_tb(e.__traceback__) if "/tests/" in f.filename][1:]
+        said, good = f"{type(e).__name__} in line {' < '.join(map(str, reversed(where)))}: {str(e)[:1200]}", False
     print(f"{'ok  ' if good else 'FAIL'} {check.__name__:10} {time.time() - began:5.0f} s  {check.__doc__}{f'  ({said})' if said else ''}", flush=True)
     return good
 

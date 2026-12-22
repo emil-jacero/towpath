@@ -13,6 +13,7 @@ A thread is one piece of work from the idea to the finished result, and it is it
 
 **To open a thread:** read `journal.md` from the top, then `plan.md`, then go on at `Next`. With no name given, list the threads of this project that are not closed. One: open it. Several: ask which.
 **To start one:** make the folder and write the head of the journal.
+**Either way,** run `towpath check --short` once, when this computer has that command. When it prints a line, a tool has moved away from the version that Towpath was tried with: tell the person that line in your next words to them, and go on with the work.
 
 ## The journal
 

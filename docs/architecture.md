@@ -45,7 +45,7 @@ The question to ask is: *if the agent gets this wrong once, can you take it back
 
 | Part | What it does | What it is made of |
 | --- | --- | --- |
-| **Installer** | Puts Towpath and the tools it needs on the computer, each in a fixed version. Checks them, updates them, removes them | A program |
+| **Installer** | Puts Towpath and its Plannotator on the computer, in a fixed version. Checks them, updates them, removes them. Asks for a lowest version of what the computer brings itself | A program |
 | **Guides** | One short text for each phase: what to reach, what must hold, and why | Text |
 | **Forms** | One short pattern each for a question, a message, a plan and a report | Text |
 | **Guards** | Stop an act that cannot be taken back | Small programs that Claude Code calls before an act |
@@ -63,7 +63,8 @@ Three things in the picture are not part of Towpath: Claude Code, Plannotator, a
 These limits keep a change in one place from spreading. The first one answers the problem that started this project: Plannotator changes often, and each change cost work in Idea to Code.
 
 - **Only the forms know how Plannotator writes a question.** A guide says "ask", and never how. When Plannotator changes its format, one form changes. When Plannotator is off, the same question goes to the chat.
-- **Only the installer knows versions.**
+- **Only the installer knows versions.** The journal form knows one command of it, `towpath check --short`, and passes on what it says.
+- **Only the installer knows that Plannotator runs in a container.** For everything else it is the command `plannotator`.
 - **Project knowledge knows nothing of Towpath.** It is plain text that a person or another tool can read, and it stays useful if Towpath is removed.
 - **A guide does not name another guide's inside.** What one phase hands to the next is in the thread folder, and nowhere else.
 - **The eval suite uses Towpath as a person's computer would.** It has no back door, so what it measures is what people get.
@@ -152,7 +153,7 @@ This uses a real thread, so its files stay on one computer. The result and the s
 
 **4. The eval suite,** with a second example that is not software, and a pretend person who answers the questions of Idea. [Which tool runs it](../research/eval-tools.md) is looked into.
 
-**5. The installer,** which also brings the other tools in fixed versions.
+**5. The installer.** It is in: [the installer](installer.md).
 
 ## Open points
 
@@ -161,7 +162,7 @@ This uses a real thread, so its files stay on one computer. The result and the s
 | **The plan: OpenSpec, or a form of our own?** OpenSpec is made for software. In two measured threads of Idea to Code its folder had 954 and 2,275 lines, for 515 and 1,551 lines of product | A plan of our own that fits every kind of work. A software project may still keep its specs with OpenSpec | A comparison of both on the same two tasks |
 | **One set of guides, or one for each kind of work?** | One set, in which the kind of work says what counts as proof | The first thread that is not software |
 | **How the commands are named.** A command named just `ship` is not loaded, because Claude Code has [one of its own](https://code.claude.com/docs/en/skills) | `/towpath-idea`, `/towpath-build`, `/towpath-verify`, `/towpath-ship` | The design of the interfaces |
-| **The language of the programs** | None yet | What the installer and the eval suite must do |
+| **The language of the programs** | `sh`, and Python where a file with structure is read or changed. The installer and the guards are made so | What the eval suite must do |
 | **`/goal` of Claude Code** keeps the agent going until something is true. A person has to type it | Try it for Build, where "done" can be stated | An experiment |
 | **Whether the guards must also reach helper agents** | No: [only hooks in the person's settings do](guards.md#what-they-do-not-reach), and in the guides a helper only checks | A thread in which a helper does harm |
 | **How much one thread reads of the project knowledge** | Little: an index first, and the rest when it is needed | The recordings of the eval suite |

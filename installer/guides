@@ -1,0 +1,33 @@
+#!/bin/sh
+# Puts the guides, forms and guards of Towpath where Claude Code finds them, or takes them away again.
+#   guides [--remove | --check] [folder]
+# The folder is ~/.claude/skills when none is named. Only the folders of Towpath in it are touched.
+# --check says by its exit code whether they are there as this Towpath has them.
+set -eu
+from=$(cd "$(dirname "$0")/../guides" && pwd)
+does=put
+case ${1:-} in --remove) does=remove; shift;; --check) does=check; shift;; esac
+to=${1:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills}
+if [ $does = put ]; then
+  for tool in git jq python3; do command -v $tool > /dev/null || { echo "The guards need $tool, and it is not on this computer" >&2; exit 1; }; done
+  mkdir -p "$to"
+fi
+[ -d "$to" ] || { [ $does = remove ] && exit 0; exit 1; }
+to=$(cd "$to" && pwd)
+
+# copy <guide> <place>: a hook of a guide has to name the full path of its guard
+copy() {
+  cp -r "$1" "$2"
+  [ ! -f "$2/SKILL.md" ] || TO=$to python3 -c 'import os, sys; p = sys.argv[1]; s = open(p).read(); open(p, "w").write(s.replace("SKILLS_FOLDER", os.environ["TO"]))' "$2/SKILL.md"
+}
+if [ $does = check ]; then work=$(mktemp -d); trap 'rm -r "${work:?}"' EXIT; fi
+for d in "$from"/towpath-*; do
+  name=$(basename "$d")
+  if [ $does = check ]; then
+    copy "$d" "$work/$name"; diff -rq -x __pycache__ "$work/$name" "$to/$name" > /dev/null 2>&1 || exit 1
+    continue
+  fi
+  if [ -L "$to/$name" ]; then echo "$to/$name is a link that this script did not make" >&2; exit 1; fi
+  if [ -d "$to/$name" ]; then rm -r "${to:?}/${name:?}"; fi
+  [ $does = remove ] || copy "$d" "$to/$name"
+done

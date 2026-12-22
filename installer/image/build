@@ -1,0 +1,5 @@
+#!/bin/sh
+# Builds the image, from the files beside this one:  build [target]
+# A release can use it as it is. The installer leaves it in the recipe folder, for a day when the image is gone.
+cd "$(dirname "$0")" || exit 1
+exec docker build -q --build-arg "BASE=$(cat base)" --target "${1:-on-a-computer}" -t "$(cat name)" . > /dev/null

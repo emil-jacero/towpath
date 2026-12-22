@@ -1,0 +1,128 @@
+# The installer
+
+One command puts Towpath and its Plannotator on a computer, in the versions that were tried together. Plannotator runs in a container, stays at its version, and sends nothing to its makers.
+
+```sh
+git clone git@github.com:emil-jacero/towpath.git && cd towpath && ./install.sh
+```
+
+It lists what it will do and waits for your yes. It asks for no administrator password.
+
+## What it needs
+
+Linux on an Intel or AMD processor, Docker that you may use without a password, and Claude Code, git, jq, python3 and gh. The lowest versions stand in [`installer/versions`](../installer/versions). It names what is missing or too old, and changes nothing then.
+
+## The commands
+
+| Command | What it does | It ends with |
+| --- | --- | --- |
+| `./install.sh`, or `towpath install` | Makes everything as the file of versions says. A second run changes nothing, and a run that was cut off is finished by the next one | 0 done, 1 failed, 2 refused: something is missing, or no yes |
+| `towpath check` | One line for each part: wanted and found | 0 all as wanted, 1 something differs |
+| `towpath check --short` | One line when a version or a switch has moved, else nothing. Each phase runs it when it opens a thread | always 0 |
+| `towpath update` | Brings the clone to the newest main and installs that. Refuses when the clone has changes of its own | as `install` |
+| `towpath remove` | Takes away the guides and the command. Plannotator, your messages and your threads stay | as `install` |
+
+`install`, `update` and `remove` take `--yes`, for a run without a terminal. `./install.sh <folder>` copies only the guides into a folder, and `./install.sh --remove <folder>` takes them out again.
+
+**Open sessions of Claude Code** keep the old plugin until you restart them.
+
+## What it changes for you
+
+| Where | What |
+| --- | --- |
+| `~/.local/bin/plannotator` | A short script that hands each call into the container |
+| `~/.local/bin/towpath` | The command |
+| `~/.claude/skills/` | The guides, and Plannotator's own commands |
+| `~/.claude/settings.json` | Three switches under `env`: `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`. The source of Plannotator's plugin, fixed to the version |
+| `~/.plannotator/config.json` | The question whether you star Plannotator on GitHub counts as answered |
+| gh | `telemetry` is `disabled` |
+
+Your messages stay in `~/.plannotator`. Before Plannotator changes its version they are copied, and the last two copies are kept.
+
+**The price of `DISABLE_TELEMETRY`:** Claude Code then also loses the features that it switches on from outside. These are `/ship`, `/steward`, `/import`, the large cloud review, and others in [its documentation](https://code.claude.com/docs/en/env-vars).
+
+## How it is made
+
+```mermaid
+flowchart LR
+  subgraph computer [Your computer]
+    CC[Claude Code and its plugin] -->|calls| SS[start script]
+    CC <-->|messages, 127.0.0.1| IN
+    BR[browser, also over the tailnet] --> IN
+    OUT[bash, claude, gh, the browser]
+  end
+  subgraph container [Container]
+    IN[Plannotator and its Inbox] -->|Run, start an agent| WO[way out]
+  end
+  SS -->|docker exec| IN
+  WO -->|your own systemd| OUT
+```
+
+| Part | File | What it knows |
+| --- | --- | --- |
+| **File of versions** | `installer/versions` | The versions and checksums. No other file names one |
+| **The command** | `installer/towpath` | Where each thing lies. Each part has a question, "is it as wanted?", and an action that runs only when the answer is no |
+| **Image** | `installer/image/Dockerfile` | Nothing of Towpath, and not the version: that is handed in |
+| **Way out** | `installer/image/outside` | It stands in for `bash`, `claude`, `gh`, `xdg-open` and others, and runs them on the computer |
+| **Start script** | `installer/plannotator` | The container and how to start it |
+
+- **The container is no wall.** It holds the version still. It shares your home folder, `/tmp`, the network, the process numbers and your session, because Plannotator's work is out there.
+- **It starts with the first call,** never at boot, because your session does not exist then. Each login gives a new session, and the container is then made anew.
+- **It sees only your home folder and `/tmp`.** A project on another disk cannot be reviewed or attached.
+- **The lock** is Plannotator's own file for administrators, with `offline`, inside the image. The installer tries it before it changes anything, because a version that does not know the lock goes on with a mere warning. Plannotator knows it from 0.29.50 on.
+- **A stopped call stops inside too.** Docker does not pass that on, so a small loop in the container looks once a second whether the caller is still there.
+
+## What is still sent
+
+Plannotator has no switch for these. All but the last serve something that you see on the page.
+
+| Request | Where to |
+| --- | --- |
+| Cards and icons for links in messages | The linked site |
+| State of pull requests, pictures of authors | GitHub, or your own git host. GitLab gets the email addresses of the authors |
+| Whether your base branch is behind, in a review | Your git host |
+| Whether a git host that it does not know is a Forgejo | That host |
+| Pictures inside a document that you open | The address in the document |
+| How much of your plan is used, every 15 minutes while the window is in front | It starts `claude` and `codex`, which ask their makers |
+
+Claude Code and gh still look for new versions of themselves.
+
+## To a new version of Plannotator
+
+1. Change the four lines at the top of `installer/versions`.
+2. Run the tests. Each says at its top what it needs, and the first one starts short sessions on your account.
+
+```sh
+PLAYWRIGHT=<folder> python3 tests/container.py   # everything works from the container
+python3 tests/quiet.py 3500                      # nothing is sent, also after the hour that the usage totals take
+python3 tests/install.py                         # the installer, in throwaway home folders
+```
+
+3. Look whether Plannotator calls a program that the way out does not know. The list stands in `installer/plannotator`, at `has=`.
+
+## The way back
+
+**To an older Towpath:** check out the older commit in the clone, and run `./install.sh`. It says when that brings an older Plannotator. An older one may not be able to read newer messages.
+
+**To the Plannotator that you had before Towpath:**
+
+```sh
+plannotator inbox stop && plannotator --end-container
+cp ~/.local/share/plannotator-container/before/plannotator ~/.local/bin/plannotator
+claude plugin marketplace remove plannotator     # then add the source that you had
+plannotator inbox --open
+```
+
+Your messages from before lie in `~/.local/share/plannotator-container/messages/`. Copy them back only when the older version cannot read the present ones.
+
+**To remove Plannotator as well:** after `towpath remove`, run the first line above. Then delete `~/.local/bin/plannotator` and `~/.local/share/plannotator-container/`, and run `claude plugin uninstall plannotator@plannotator`. `~/.plannotator` holds your messages.
+
+**To switch the reports on again:** take the three switches out of `~/.claude/settings.json`, and run `gh config set telemetry enabled`.
+
+## Open points
+
+| Point | What I lean to | What it waits for |
+| --- | --- | --- |
+| **Where the image is built** | On release, instead of on each computer. The recipe takes everything from outside, so that a release can use it as it is | Towpath's first release |
+| **Kubernetes** | Containers of one pod share 127.0.0.1, so Plannotator can sit beside Claude Code. The image without the way out is a stage of its own, `plannotator` | The first try of Towpath there |
+| **Mac, and Linux on ARM** | Later | A computer to try it on |

@@ -11,9 +11,12 @@ Start with [What Towpath is](docs/what-towpath-is.md), then read [the architectu
 ## Try it
 
 ```sh
-./install.sh            # copies the guides, forms and guards to ~/.claude/skills
-./install.sh --remove   # takes them away again
+./install.sh     # lists what it will do, and waits for your yes
+towpath check    # what differs from the versions that were tried together
+towpath remove   # takes the guides away again
 ```
+
+It brings Plannotator along, in a container and in a fixed version, and switches off the reports that Claude Code, gh and Plannotator send. [The installer](docs/installer.md) says what it needs, what it changes and what that costs.
 
 Then start Claude Code in a project and type `/towpath-idea` with your idea. The other phases follow by themselves after your yes. To go on with a thread in a new session, type the command of its phase with the name of the thread: `/towpath-build swap-a-booking`. Threads are kept in `~/.towpath/threads/`.
 
@@ -24,6 +27,7 @@ In such a session, [two small programs](docs/guards.md) save work that git does 
 | Folder | What it holds |
 | --- | --- |
 | `guides/` | What the agent reads: one folder for each phase, `towpath-forms/`, and the two programs in `towpath-guards/`. All of it gets installed. |
+| `installer/` | The command `towpath`, the versions, and the image of Plannotator. |
 | `examples/` | Small projects with a recorded thread, to try the guides on. Whoever writes guides does not open an `answers/` folder in it. |
 | `evals/` | The script that runs a phase on an example. |
 | `tests/` | The tests of the programs. |

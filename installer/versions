@@ -3,3 +3,10 @@ plannotator=0.29.51
 plannotator_sha256=67cbddb9a008d8b9ef64667630d527d488154f45a96edf9364f7c73d26457150
 plannotator_commit=148120819c641cff3468b248cc57d082e78d33e4
 base_image=debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+# The lowest version of what the computer brings itself.
+claude_min=2.1.355
+docker_min=23.0
+git_min=2.47
+jq_min=1.7
+python3_min=3.13
+gh_min=2.46
