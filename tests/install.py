@@ -130,6 +130,8 @@ class Home:
         asks = subprocess.run(["git", "config", "--get", "hook.towpath.command"], env=self.env | env, capture_output=True, text=True).stdout
         program = Path(shlex.split(asks)[-1])
         assert str(self.called / ".towpath/sessions") in asks and program.name == "pre-push.py" and os.access(program, os.X_OK), asks
+        calls = json.loads(self.settings.read_text())["hooks"]["PreToolUse"][-1]["hooks"][0]["command"]
+        assert os.access(shlex.split(calls)[-1], os.X_OK) and calls.endswith("/leave-to-person.py"), calls
         assert self.run("gh", "config", "get", "telemetry")[1].strip() == "disabled"
         seen = json.loads((self.at / ".plannotator/config.json").read_text())
         assert seen["starAsk"]["answer"] == "not-now" and seen["inboxReveals"]["personal_agents"]["shownAt"], seen  # what it is for: `pictures` in container.py
@@ -295,7 +297,7 @@ def refused():
 # Killed right before the command of the installer that holds these words. Most are in the takeover, where it matters.
 MOMENTS = ["recipe/build", "cp -a --reflink=auto", "flock 9", "echo .*plannotator:.*-", "mv .*before/plannotator.part", "chmod 755 .*bin/plannotator.new",
            "mv .*bin/plannotator.new", "before/plannotator inbox stop", "mv .*messages/20.*-first", "rm -rf .*-first", "mv .*/messages/part .* twice", "find .*/messages", "mv .*before/commands",
-           "settings.json set .*env.DISABLE", "plugin marketplace add", "plugin install", "gh config set", "mv .*bin/towpath.new", "push-check put", "inbox --background"]
+           "settings.json set .*env.DISABLE", "plugin marketplace add", "plugin install", "gh config set", "mv .*bin/towpath.new", "guards put", "inbox --background"]
 
 
 def cut_off():
@@ -394,7 +396,7 @@ def moved_and_removed():
                  (home.bin / "plannotator", lambda t: "#!/bin/sh\necho plannotator 0.31.0\n", f"Plannotator is 0.31.0, Towpath was tried with {WANT}. To put it back: towpath install"),
                  (home.settings, lambda t: t.replace("DISABLE_ERROR_REPORTING", "OTHER"), "Some reports of Claude Code or Plannotator are on. To put it back: towpath install"),
                  (config, lambda t: t.replace("telemetry: disabled", "telemetry: enabled"), "The reports of gh are on. To put it back: towpath install"),
-                 (home.settings, lambda t: t.replace("hook.towpath.event", "hook.other.event"), "Git does not ask Towpath before a push. To put it back: towpath install")]
+                 (home.settings, lambda t: t.replace("hook.towpath.event", "hook.other.event"), "The guards of Towpath are not switched on. To put it back: towpath install")]
         slowest = 0
         for file, change, line in cases:
             was = file.read_text()
@@ -443,7 +445,9 @@ def moved_and_removed():
         assert code == 0 and "gh config set telemetry enabled" in said, said
         assert documented("**To remove Plannotator as well").splitlines()[0] in said, said
         after = home.files(without=(".plannotator/", ".local/share/plannotator-container/lock", ".claude/settings.json"))
-        assert json.loads(home.settings.read_text()) == held | {"env": {k: v for k, v in held["env"].items() if not k.startswith("GIT_CONFIG")}}, "git's question stayed, or more went"
+        held["env"] = {k: v for k, v in held["env"].items() if not k.startswith("GIT_CONFIG")}
+        del held["hooks"]  # this home had none of its own
+        assert json.loads(home.settings.read_text()) == held, "a guard stayed in the settings, or more went"
         assert after == before, set(after.items()) ^ set(before.items())
         message(home, "Later")
         threads = home.run("plannotator", "inbox", "threads", "list")[1]

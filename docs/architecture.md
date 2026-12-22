@@ -164,5 +164,5 @@ This uses a real thread, so its files stay on one computer. The result and the s
 | **How the commands are named.** A command named just `ship` is not loaded, because Claude Code has [one of its own](https://code.claude.com/docs/en/skills) | `/towpath-idea`, `/towpath-build`, `/towpath-verify`, `/towpath-ship` | The design of the interfaces |
 | **The language of the programs** | `sh`, and Python where a file with structure is read or changed. The installer and the guards are made so | What the eval suite must do |
 | **`/goal` of Claude Code** keeps the agent going until something is true. A person has to type it | Try it for Build, where "done" can be stated | An experiment |
-| **Whether the guards must also reach helper agents** | A push of a helper is checked by git. [The rest does not reach it](guards.md#what-they-do-not-reach), and in the guides a helper only checks | A helper that builds |
+| **Whether the guards must also reach helper agents** | The guards do, through the settings of Claude Code. [The keeper does not](guards.md#what-they-do-not-reach), and in the guides a helper only checks | A helper that builds |
 | **How much one thread reads of the project knowledge** | Little: an index first, and the rest when it is needed | The recordings of the eval suite |

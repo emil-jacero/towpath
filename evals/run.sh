@@ -30,7 +30,7 @@ print(json.dumps({
     },
 }, indent=1))
 PY
-"$here/installer/settings" "$out/settings.json" push-check put "$state/.claude/skills/towpath-guards/pre-push.py" "$state/.claude/sessions"
+"$here/installer/settings" "$out/settings.json" guards put "$state/.claude/skills/towpath-guards" "$state/.claude/sessions"
 own=$(realpath "$HOME")/.claude
 # Plannotator is hidden too, so that a session under test cannot write to the person.
 talk=$(command -v plannotator || true)

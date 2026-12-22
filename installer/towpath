@@ -275,17 +275,21 @@ echo "Towpath's clone $clone is gone, or stands on a commit without the installe
 [ "$*" = "check --short" ]
 END
 }
-# Git asks the guard before a push of a session of Towpath. It stands in the settings of Claude Code, so nothing else sees it.
-pushes() { does=$1; shift; setting "$claude/settings.json" push-check "$does" "$@" 2> /dev/null; }
+# In a session of Towpath git asks a guard before a push, and Claude Code asks one before a command. Both stand in the
+# settings of Claude Code, so nothing else sees them.
+guards() { does=$1; shift; setting "$claude/settings.json" guards "$does" "$@" 2> /dev/null; }
 sessions=$HOME/.towpath/sessions
-ok_pushes() { pushes has "$claude/skills/towpath-guards/pre-push.py" "$sessions"; }
-say_pushes() {
-  echo "  Pushes        git asks Towpath first, in sessions in which a guide was opened. In sessions that you start from now on"
+# The first git that can ask. Not in installer/versions: a new line there gives Plannotator's image a new name, and so restarts it.
+git_asks=2.54
+ok_guards() { guards has "$claude/skills/towpath-guards" "$sessions"; }
+say_guards() {
+  echo "  Guards        watch pushes, merges and releases, in sessions in which a guide was opened. Your other sessions notice nothing."
+  echo "                Restart the sessions of Towpath that are open"
   git_knows || echo "                Your git is $(number git). Before $git_asks it cannot ask, and such sessions cannot push"
 }
-do_pushes() {
-  step "Git asks Towpath before a push of its sessions"
-  pushes put "$claude/skills/towpath-guards/pre-push.py" "$sessions" || fail "$claude/settings.json could not be changed"
+do_guards() {
+  step "The guards are switched on for sessions of Towpath"
+  guards put "$claude/skills/towpath-guards" "$sessions" || fail "$claude/settings.json could not be changed"
 }
 git_knows() { at_least "$git_asks" "$(number git)"; }
 
@@ -317,7 +321,7 @@ do_inbox() {
   (cd "$HOME" && "$start" inbox --background < /dev/null) || fail "The Inbox did not start. See $data/inbox/inbox.log"
 }
 
-parts='plannotator claude plugin gh guides pushes inbox'
+parts='plannotator claude plugin gh guides guards inbox'
 
 # ---- the commands
 
@@ -392,7 +396,7 @@ check() {
   row ok_claude 'Claude Code' 'reports off' "$(if ok_claude; then echo off; else echo 'some are on'; fi)"
   row ok_gh gh 'reports off' "$(if ok_gh; then echo off; else echo on; fi)"
   row ok_guides Guides "$(name)" "$(if ok_guides; then name; else cat "$own/installed" 2> /dev/null; fi)"
-  row ok_pushes Pushes 'git asks Towpath' "$(if ok_pushes; then echo 'it does'; else echo 'it does not'; fi)"
+  row ok_guards Guards 'on in its sessions' "$(if ok_guards; then echo 'they are'; else echo 'they are not'; fi)"
   git_knows || { echo "git is $(number git). Before $git_asks it cannot ask Towpath, and a session of Towpath cannot push."; bad=1; }
   row ok_inbox Inbox "$plannotator, or stopped" "$(if inbox_pid > /dev/null; then setting "$data/inbox/inbox.json" get version; else echo stopped; fi)"
   old=$(too_old)
@@ -413,7 +417,7 @@ moved() {
   [ "$now" = "$plannotator" ] || echo "Plannotator's plugin is ${now:-missing}, Towpath was tried with $plannotator"
   ok_claude || echo "Some reports of Claude Code or Plannotator are on"
   ok_gh || echo "The reports of gh are on"
-  ok_pushes || echo "Git does not ask Towpath before a push"
+  ok_guards || echo "The guards of Towpath are not switched on"
 }
 check_short() {
   said=$(moved & too_old | sed 's/^/old: /' & wait)
@@ -449,11 +453,12 @@ remove() {
   echo "Plannotator, its container, your messages, your threads and this clone stay."
   confirm "${1:-}"
   # First the settings: they name a program that goes away with the guides.
-  pushes drop || fail "$claude/settings.json could not be changed"
+  guards drop || fail "$claude/settings.json could not be changed"
   "$here/guides" --remove || exit 1
   if grep -qs 'Put in place by Towpath' "$command"; then rm "${command:?}"; fi
   rm -f "${own:?}/clone" "${own:?}/installed"
   rmdir "$own" 2> /dev/null
+  echo "Sessions of Towpath that are still open stop at every command now. Restart them."
   echo "Towpath is gone. Plannotator stays. To remove it as well, with the copies of your messages and what was here before:"
   sed -n '/^\*\*To remove Plannotator/,/^```$/p' "$top/docs/installer.md" | sed '1,/^```sh/d; /^```/d; s/^/  /'
   echo "The reports stay off. To switch them on again:"

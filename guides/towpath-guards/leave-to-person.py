@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Stops what git cannot check: a merge or a release on GitHub, and a push that goes round git's own check (pre-push.py).
 
-Claude Code calls it before a command runs (PreToolUse), only in a session in which a guide of Towpath was opened. It
-notes that session in ~/.towpath/sessions, and from then on git asks pre-push.py before each push of the session.
+Claude Code calls it before a command runs (PreToolUse), only in a session in which a guide of Towpath was opened. The
+guide brings it in, and it notes that session in ~/.towpath/sessions. From then on the settings of Claude Code call it too
+(installer/settings), also in helpers and after a resume, and git asks pre-push.py before each push of the session.
 It reads the text of the command. So it catches the usual ways, and stops a call of GitHub whose act it cannot see.
 """
+import contextlib
 import json
 import os
 import re
@@ -15,7 +17,8 @@ import time
 BEFORE = {"sudo", "env", "command", "exec", "nohup", "time", "timeout", "nice", "stdbuf", "xargs", "if", "then", "else", "elif", "do", "while", "until", "!", "{"}
 RUNS_TEXT = r"(?:^|[\s;&|(])(?:[^\s;&|(]*/)?(?:(?:ba|z|da|k|fi)?sh|eval|xargs|su|ssh|parallel|watch|tmux|screen|env\s+-S|(?:python3?|node|perl|ruby)\s+-[ce])(?=[\s;&|)]|$)"
 CALLS_WEB = {"curl", "wget", "http", "https", "xh"}
-ELSEWHERE = {"sudo", "doas", "su", "runuser", "pkexec", "ssh", "docker", "podman", "distrobox", "toolbox", "flatpak-spawn", "nsenter", "systemd-run", "chroot", "jj"}
+ELSEWHERE = {"sudo", "doas", "su", "runuser", "pkexec", "ssh", "docker", "podman", "distrobox", "toolbox", "flatpak-spawn", "nsenter", "systemd-run", "chroot", "jj", "tmux", "screen", "at", "batch", "crontab"}
+FEEDS = r"\|\s*(?:{0})\b|(?:^|[\n;&|])\s*(?:{0})\b[^\n;&|]*<<".format("ssh|su|tmux|screen|at|batch|crontab")   # they take commands as text, and run them elsewhere
 
 
 class Unclear(Exception):
@@ -186,7 +189,7 @@ def commands(text):
     """The commands in a piece of shell, each as a list of words"""
     try:
         parts = Reader(text, False).parts
-        if re.search(RUNS_TEXT, "\n".join(parts), re.M):
+        if re.search(RUNS_TEXT, "\n".join(parts), re.M) or re.search(FEEDS, text):
             parts = Reader(text, True).parts
     except (Unclear, RecursionError):
         parts = [re.sub(r"['\"\\`]", " ", text.replace("\\\n", ""))]
@@ -280,7 +283,7 @@ def wrong_with_gh(words, before):
         return "a merge"
     if group == "alias" and name in ("set", "import", "delete"):
         return "a new name for a call of GitHub"
-    if group == "release" and name in ("create", "edit", "delete"):
+    if group == "release" and name in ("create", "new", "edit", "delete"):
         return "a release"
     if group == "repo" and (name == "delete" or (name == "sync" and len(act) > 2) or (name == "edit" and "--default-branch" in " ".join(words))):
         return "a change to the repo itself"
@@ -289,16 +292,18 @@ def wrong_with_gh(words, before):
     return None
 
 
-def wrong_with_web(words):
-    """A call of GitHub's interface without gh"""
-    address = next((w for w in words if "api.github.com" in w), None)
+def wrong_with_web(words, whole):
+    """A call of GitHub's interface without gh. Its address can stand in a variable: API=https://api.github.com"""
+    held = [w for w in words if re.match(r"(\w+://)?\$", w)] if "api.github.com" in whole else []
+    address = next((w for w in words if "api.github.com" in w), None) or next((w for w in held if "/" in w), None) or next(iter(held), None)
     if not address:
         return None
-    text, method = " ".join(words), re.search(r"(?:^|\s|X|=)(PUT|POST|PATCH|DELETE|GET|HEAD)(?:\s|$)", " ".join(words))
+    text, plain = " ".join(words), {"http", "https", "xh"} & {os.path.basename(w) for w in words}   # these take `put` as well
+    method = re.search(r"(?:^|\s|X|=)(PUT|POST|PATCH|DELETE|GET|HEAD)(?:\s|$)", text.upper() if plain else text)
     sends = re.search(r"\s(-d|--data\S*|--json|-F|--form|-T)(\s|=|$)", text)
     if (method and method[1] in ("GET", "HEAD")) or not (method or sends or re.search(r"\s(-\w*X|--request)", text)):
         return None
-    address = address[address.index("api.github.com") + len("api.github.com"):]
+    address = address.split("api.github.com", 1)[-1]
     return wrong_with_query(text) if address.startswith("/graphql") else wrong_with_path(address, method[1] if method else "", text)
 
 
@@ -322,7 +327,7 @@ def wrong_with(text):
         if rest is None and re.search(r"(^|\s)\$\S+(\s+-\S+)*\s+pr(\s+-\S+)*\s+merge(\s|$)", " ".join(words)):
             found = "a merge"
         if not found and CALLS_WEB & names:
-            found = wrong_with_web(words)
+            found = wrong_with_web(words, whole)
         if found:
             return found
         rest, before = after(words, "git")
@@ -333,10 +338,10 @@ def wrong_with(text):
         if re.search(r"\bpush\b", line) and act != ["stash"] and not (ELSEWHERE & names and rest is None and "jj" not in names):
             pushes = True
             ahead = " ".join(before)
-            if ELSEWHERE & names or re.search(r"\benv\b.*\s(-\w*i\w*|-|--ignore-environment)(\s|$)|\bexec\s+-\w*c", ahead) or re.search(r"\s--no-veri", line):
+            if ELSEWHERE & {os.path.basename(w) for w in before} or re.search(r"\benv\b.*\s(-\w*i\w*|-|--ignore-environment)(\s|$)|\bexec\s+-\w*c", ahead) or re.search(r"\s--no-veri", line):
                 return "a push that git does not check"
-    if pushes:
-        if re.search(r"hook\.towpath|\bGIT_CONFIG|CLAUDE_CODE_SESSION_ID|\.towpath/sessions|\bunset\b.*\$|(^|\s)\w+=--no-veri", whole):
+    if pushes and re.search(r"\bgit\b", whole):   # without it, it is another push: docker, npm, or a list in JavaScript
+        if re.search(FEEDS, text) or re.search(r"hook\.towpath|\bGIT_CONFIG|CLAUDE_CODE_SESSION_ID|\.towpath/sessions|\bunset\b.*\$|(^|\s)\w+=--no-veri", whole):
             return "a push that git does not check"
         if not git_asks():
             return "a push, and git does not ask Towpath here before it pushes. It does in a new session of Claude Code, once `towpath install` has run and git is 2.54 or newer"
@@ -352,8 +357,9 @@ def note_session():
     os.makedirs(folder, exist_ok=True)
     if not os.path.exists(os.path.join(folder, name)):
         for old in os.scandir(folder):
-            if old.stat().st_mtime < time.time() - 60 * 86400:
-                os.remove(old.path)
+            with contextlib.suppress(FileNotFoundError):   # another session clears here too
+                if old.stat().st_mtime < time.time() - 60 * 86400:
+                    os.remove(old.path)
     with open(os.path.join(folder, name), "a"):
         os.utime(os.path.join(folder, name))
 
@@ -363,7 +369,7 @@ try:
     note_session()
     tool = call.get("tool_name", "")
     if tool.startswith("mcp__"):
-        found = "a merge"   # the guides name only tools that merge
+        found = "a merge" if "merge" in tool else "a change to a branch over GitHub's interface"   # no other tool is named where this is called
     else:
         found = wrong_with(call.get("tool_input", {}).get("command") or "")
 except Exception as e:  # noqa: BLE001  whatever went wrong, the command does not run unchecked
@@ -375,5 +381,6 @@ if found:
         "permissionDecision": "deny",
         "permissionDecisionReason": f"Towpath stopped this command before any of it ran, because it holds {found}. "
         "A merge, a release and a push to the main branch are the person's own act. Give them the exact command on a button, "
-        f"as {form} shows under the two gates, and go on with what does not need it.",
+        f"as {form} shows under the two gates, and go on with what does not need it."
+        + (" Your own branch is not meant: a plain `git push origin <branch>`, in a command of its own, goes out." if found == "a push that git does not check" else ""),
     }}))

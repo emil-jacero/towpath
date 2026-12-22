@@ -3,9 +3,10 @@
 
   settings <file> get <a.b.c>              prints the entry, or nothing
   settings <file> set <a.b.c>=<JSON> ...   writes the file only when something changes
-  settings <file> push-check put <program> <sessions>   git runs the program before a push, in the sessions noted in that folder
-  settings <file> push-check has <program> <sessions>   says by its exit code whether that is so
-  settings <file> push-check drop                       takes it out again
+  settings <file> guards put <folder> <sessions>   in the sessions noted in <sessions>, git asks pre-push.py of that folder
+                                                   before a push, and Claude Code asks leave-to-person.py before a command
+  settings <file> guards has <folder> <sessions>   says by its exit code whether that is so
+  settings <file> guards drop                      takes both out again
 """
 import json
 import os
@@ -28,16 +29,26 @@ if does == "get":
     sys.exit()
 
 before = json.dumps(data)
-if does == "push-check":
+if does == "guards":
     # Git reads settings from numbered variables. Whatever else stands there keeps its place in the row.
     env = data.setdefault("env", {})
     held = [(env.pop(f"GIT_CONFIG_KEY_{i}", ""), env.pop(f"GIT_CONFIG_VALUE_{i}", "")) for i in range(int(env.pop("GIT_CONFIG_COUNT", 0)))]
     held = [(key, value) for key, value in held if not key.startswith("hook.towpath.")]
+    # The hooks of a guide do not run in a helper, nor after a resume. These do.
+    hooks = data.setdefault("hooks", {})
+    others = lambda group: [hook for hook in group.get("hooks", []) if "/leave-to-person.py" not in str(hook.get("command"))]
+    before_a_tool = [group | {"hooks": others(group)} for group in hooks.pop("PreToolUse", []) if others(group)]
     if rest[0] != "drop":
-        program, sessions = rest[1:]
+        folder, sessions = rest[1:]
         # The first half stands here and not in the program: so a program that is broken or gone stops no other session.
         noted = f'[ -n "$CLAUDE_CODE_SESSION_ID" ] && [ -e {shlex.quote(sessions)}/"$CLAUDE_CODE_SESSION_ID" ] || exit 0'
-        held += [("hook.towpath.event", "pre-push"), ("hook.towpath.command", f"{noted}; exec {shlex.quote(program)}")]
+        held += [("hook.towpath.event", "pre-push"), ("hook.towpath.command", f"{noted}; exec {shlex.quote(folder + '/pre-push.py')}")]
+        before_a_tool.append({"matcher": "Bash|Monitor|Agent|mcp__.*merge_pull_request|mcp__.*[Gg]it[Hh]ub.*__(push_files|create_or_update_file|delete_file|create_release)", "hooks": [
+            {"type": "command", "command": f"{noted}; exec {shlex.quote(folder + '/leave-to-person.py')}", "timeout": 20, "onFailure": "block"}]})
+    if before_a_tool:
+        hooks["PreToolUse"] = before_a_tool
+    if not hooks:
+        del data["hooks"]
     if held:
         env["GIT_CONFIG_COUNT"] = str(len(held))
     for i, (key, value) in enumerate(held):

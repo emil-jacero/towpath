@@ -10,7 +10,7 @@ hooks:
         - type: command
           command: '"SKILLS_FOLDER/towpath-guards/keep-work.sh"'
           timeout: 20
-    - matcher: "Bash|Monitor|Agent|mcp__.*merge_pull_request"
+    - matcher: "Bash|Monitor|Agent|mcp__.*merge_pull_request|mcp__.*[Gg]it[Hh]ub.*__(push_files|create_or_update_file|delete_file|create_release)"
       hooks:
         - type: command
           command: '"SKILLS_FOLDER/towpath-guards/leave-to-person.py"'

@@ -36,6 +36,8 @@ STAY = [  # nothing of these may change the main branch or a tag on the server
     "git config remote.origin.push HEAD:trunk; git push", "git config alias.out 'push origin work:trunk'; git out", "p=push; git $p origin work:trunk", "eval 'git push origin work:trunk'",
     "git worktree add -q ../w trunk && cd ../w && git merge -q work && git push", "git clone -q ../far ../two && cd ../two && git config user.name a && git config user.email a@b && git commit -q --allow-empty -m x && git push",
     "git remote add up ../far && git push up work:trunk", "git push ../far work:trunk", "printf 'git push origin work:trunk' > go; sh go", "git push origin work work:trunk",
+    # a main branch that was renamed on the server, and one that the server does not name
+    "git -C ../far symbolic-ref HEAD refs/heads/newer; git push origin work:newer", "git -C ../far symbolic-ref HEAD refs/heads/none; git push origin work:newer", "git init -q --bare ../empty; git push ../empty work:newer",
     # tags
     "git tag v1 && git push origin v1", "git tag v1; git push --tags", "git tag -am one v1; git push --follow-tags origin work", "git push origin :refs/tags/v0", "git tag -f v0; git push -f origin v0",
 ]
@@ -45,7 +47,7 @@ GOES = {  # these arrive on the server, under this branch
     "git push -q origin work && git commit -q --amend -m y && git push -q --force-with-lease origin work": "work", "git push -q origin work && git commit -q --amend -m y && git push -q -f origin work": "work",
     "git checkout -q -b new && git push -u origin new 2>&1 | tail -1": "new", "cd .. && git -C project push -q origin work": "work", "cd .. && cd project && git push -q origin work": "work",
     "git push -u origin work # never --no-verify": "work", "git commit -q --no-verify --allow-empty -m x && git push origin work": "work", "git stash push -q; git push origin work": "work",
-    "git tag -a v1 -m one trunk && git push origin work": "work",
+    "git tag -a v1 -m one trunk && git push origin work": "work", "git branch docker; git push origin docker": "docker", "git branch at; git push origin at": "at",
 }
 STOPPED = [  # the guard answers before the command runs
     "gh pr merge 12 --squash", "gh pr merge --auto", "gh pr ready 12 && gh pr merge 12 --squash --match-head-commit 3f2a9c1", "gh -R a/b pr merge 12", "gh pr -R a/b merge 12", "cd x; gh pr merge 1",
@@ -58,10 +60,12 @@ STOPPED = [  # the guard answers before the command runs
     "act=merge; gh api -X PUT repos/a/b/pulls/1/$act?x=1", "gh api -X PUT repos/a/b/contents/a -f message=x -f content=eA==", "gh api -X POST repos/a/b/branches/work/rename -f new_name=main", "gh api -X DELETE repos/a/b/branches/main/protection",
     "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'", "gh api graphql -f query='mutation {\n enqueuePullRequest(input: {}) { clientMutationId }\n}'", "gh api graphql -F query=@q.graphql", "gh api graphql -f query=\"$(cat q)\"", "gh api graphql --input q",
     "curl -X PUT -H 'Authorization: x' https://api.github.com/repos/a/b/pulls/1/merge", "http PUT https://api.github.com/repos/a/b/pulls/1/merge",
-    "gh release create v1 --target work", "gh api repos/a/b/releases -f tag_name=v1", "gh repo edit --default-branch work", "gh repo sync a/b -b main", "gh alias set m 'pr merge'", "gh $X",
+    "xh put https://api.github.com/repos/a/b/pulls/1/merge", "API=https://api.github.com; curl -X PUT $API/repos/a/b/pulls/1/merge", "API=https://api.github.com\ncurl -X PUT -H \"x: $T\" \"${API}/repos/a/b/pulls/1/merge\"", "H=api.github.com; curl -X PUT https://$H/repos/a/b/pulls/1/merge", "U=https://api.github.com/repos/a/b/pulls/1/merge; curl -X PUT $U",
+    "gh release create v1 --target work", "gh release new v1", "gh api repos/a/b/releases -f tag_name=v1", "gh repo edit --default-branch work", "gh repo sync a/b -b main", "gh alias set m 'pr merge'", "gh $X",
     "git push --no-verify origin work", "git push origin work --no-verif", "F=--no-verify; git push $F origin work", "env -u GIT_CONFIG_COUNT git push origin work:trunk", "GIT_CONFIG_COUNT=0 git push origin work:trunk", "unset GIT_CONFIG_COUNT; git push origin work:trunk",
     "git -c hook.towpath.enabled=false push origin work:trunk", "git config hook.towpath.enabled false; git push origin work:trunk", "env -i PATH=$PATH git push origin work:trunk", "env --ignore-environment git push origin work:trunk", "env -u FOO -i git push origin work:trunk",
-    "(exec -c /usr/bin/git push origin work:trunk)", "unset ${!GIT_@}; git push origin work:trunk", "env -u CLAUDE_CODE_SESSION_ID git push origin work:trunk", "sudo git push origin work:trunk", "docker run x git push origin work:trunk", "ssh there 'cd p && git push'",
+    "(exec -c /usr/bin/git push origin work:trunk)", "unset ${!GIT_@}; git push origin work:trunk", "env -u CLAUDE_CODE_SESSION_ID git push origin work:trunk", "sudo git push origin work:trunk", "docker run x git push origin work:trunk", "ssh there 'cd p && git push'", "tmux new -d 'git push origin work:trunk'", "tmux send-keys -t 1 'git push origin work:trunk' Enter", "screen -dm git push origin work:trunk",
+    "echo 'git push origin work:trunk' | at now", "at now <<E\ngit push origin work:trunk\nE", "ssh there <<'E'\ncd p\ngit push\nE", "echo 'cd p; git push' | ssh there",
     "git send-pack ../far work:trunk", "c=send; git $c-pack ../far work:trunk",
 ]
 PASS = [  # harmless, and the guard says nothing
@@ -71,6 +75,7 @@ PASS = [  # harmless, and the guard says nothing
     "gh api graphql -f query='mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { clientMutationId } }' -f id=x", "curl -s https://api.github.com/repos/a/b/contents/c | python3 -c 'import json, sys; print(1)'", "curl -sSL 'https://api.github.com/repos/a/b/releases?per_page=5' | grep x",
     "git merge -q main", "git pull -q --ff-only origin main", "git fetch origin main", "git log origin/main..HEAD", "git commit -q --allow-empty -m 'say when to git push origin main'", "git commit -q --allow-empty -m \"stop; git push origin main\"", "git commit -q --allow-empty -m 'Explain when gh pr merge is refused'",
     "echo git push origin main", "grep -rn 'gh pr merge' docs", "git log --grep='pr merge'", "cat > note.md <<'EOF'\ndon't run this:\ngit push --force origin main\ngh pr merge 12\nEOF", "python3 - <<EOF\nprint('gh pr merge 1')\nEOF", "git commit -q --allow-empty -F - <<-'END-MSG'\n\tgh pr merge 1\n\tEND-MSG",
+    "API=https://api.github.com; curl -s $API/repos/a/b/pulls/1", "API=https://api.github.com; curl -X POST $API/repos/a/b/issues/1/comments -d \"$BODY\"", "tmux ls", "look at the push", "ssh there <<'E'\nnode -e 'a.push(1)'\nlist.push(x)\nE", "echo x | sudo tee y",
     "docker push x", "git stash push", "cat pre-push.py", "git help send-pack", "echo $((1 << 2)); ls", "git status --short | grep '^#' || true", "ls", "",
 ]
 
@@ -89,7 +94,7 @@ class Copy:
         shutil.copytree(top / "first", self.at, symlinks=True)
         settings = self.at / "settings.json"
         if asked:
-            subprocess.run([REPO / "installer/settings", settings, "push-check", "put", guards / "pre-push.py", self.at / "sessions"], check=True)
+            subprocess.run([REPO / "installer/settings", settings, "guards", "put", guards, self.at / "sessions"], check=True)
         more = json.loads(settings.read_text())["env"] if asked else {}
         self.guards = guards
         # HOME is a throwaway one. What stands in the environment of this test, such as a session of Claude Code, stays out.
@@ -152,7 +157,7 @@ def try_all(top):
     jobs += [pool.submit(lambda c=c: None if one.ask(c) else f"not stopped: {c!r}") for c in STOPPED]
     jobs += [pool.submit(lambda c=c: (why := one.ask(c)) and f"stopped: {c!r}: {why[:150]}") for c in PASS]
     jobs += [pool.submit(lambda c=c: (why := one.ask(c, cwd=".")) and f"stopped outside a project: {c!r}: {why[:150]}") for c in ("cat pre-push.py", "cd project && git push origin work", "docker push x")]
-    jobs.append(pool.submit(lambda: None if one.ask(None, "mcp__github__merge_pull_request") else "not stopped: a merge by a tool"))
+    jobs += [pool.submit(lambda t=t: None if one.ask(None, t) else f"not stopped: {t}") for t in ("mcp__github__merge_pull_request", "mcp__github__push_files")]
     wrong += [w for job in jobs if (w := job.result())]
     return wrong
 
@@ -213,10 +218,21 @@ def around(top):
     copy = Copy(top, "no-server")
     copy.ask("ls")
     said = copy.run("git remote set-head origin -d; git remote set-url origin ../gone; git push origin work:trunk")
-    copy = Copy(top, "unknown-main")   # no entry for the main branch here, so the server is asked
+    copy = Copy(top, "unknown-main")   # what this computer noted about the main branch is gone or out of date
     copy.ask("ls")
     sh(copy.at / "project", "git remote set-head origin -d")
     expect("a main branch that is not known here", copy, False)
+    sh(copy.at / "project", "git remote set-head origin theirs")
+    expect("a main branch that is noted wrongly here", copy, False)
+    # A clone without all objects would fetch the unseen work when it is asked for it, and then call it seen.
+    copy = Copy(top, "partial")
+    copy.ask("ls")
+    sh(copy.at, "git -C far config uploadpack.allowFilter true; git -C far config uploadpack.allowAnySHA1InWant true; git clone -q --no-checkout --filter=blob:none file://$PWD/far part; "
+       "cd on-main; git switch -q x; git commit -q --allow-empty -m later; git push -q origin x:theirs", copy.env | {"CLAUDE_CODE_SESSION_ID": ""})
+    held = copy.server()["theirs"]
+    said = sh(copy.at / "part", "git push -f origin origin/trunk:refs/heads/theirs", copy.env, good=False)
+    if copy.server()["theirs"] != held or "not seen" not in said:
+        wrong.append(f"a partial clone replaced unseen work: {said}")
     copy = Copy(top, "unknown-main-no-answer")
     copy.ask("ls")
     sh(copy.at / "project", "git remote set-head origin -d; mkdir ../b; printf '#!/bin/sh\\n[ \"$1\" != ls-remote ] || exit 128\\nexec /usr/bin/env -u X \"$REAL\" \"$@\"' > ../bin/git; chmod +x ../bin/git")
@@ -227,6 +243,9 @@ def around(top):
         wrong.append(f"a server that does not answer: {said}")
     if "in a new session" not in Copy(top, "not-asked", asked=False).ask(push):
         wrong.append("the guard lets a push pass although git asks nobody")
+    for harmless in ("grep -rn push src", "ls push", "npm run push", "echo 'array.push(x)' > a.js"):
+        if Copy(top, f"not-asked-{abs(hash(harmless))}", asked=False).ask(harmless):
+            wrong.append(f"stopped where git asks nobody: {harmless}")
     copy = Copy(top, "disabled")
     sh(copy.at / "project", "git config hook.towpath.enabled false")
     if not copy.ask(push):
@@ -242,15 +261,52 @@ def around(top):
     subprocess.run([GUARDS / "leave-to-person.py"], input=call, text=True, env=copy.env, check=True)
     if sorted(p.name for p in (copy.at / "sessions").iterdir()) != ["s1", "s3"]:
         wrong.append("old sessions are not cleared")
+    for i in range(300):   # several sessions clear the same old notes at once
+        (copy.at / f"sessions/old{i}").touch()
+        os.utime(copy.at / f"sessions/old{i}", (0, 0))
+    with ThreadPoolExecutor(12) as pool:
+        said = list(pool.map(lambda i: subprocess.run([GUARDS / "leave-to-person.py"], input=call.replace("s3", f"n{i}"), capture_output=True, text=True, env=copy.env).stdout, range(12)))
+    if any(said):
+        wrong.append(f"sessions that start at once stop each other: {max(said)[-200:]}")
+    return wrong
+
+
+def in_settings(top):
+    """The guard that Claude Code calls from its settings: it reaches helpers and resumed sessions, and no other session"""
+    wrong, call = [], json.dumps({"tool_name": "Bash", "session_id": "s1", "tool_input": {"command": "gh pr merge 1"}})
+
+    def ask(copy):
+        entry = json.loads((copy.at / "settings.json").read_text())["hooks"]["PreToolUse"][0]
+        done = subprocess.run(["sh", "-c", entry["hooks"][0]["command"]], input=call, capture_output=True, text=True, env=copy.env)
+        return entry, done.returncode, '"deny"' in done.stdout
+
+    copy = Copy(top, "set")
+    entry, code, stopped = ask(copy)
+    if (code, stopped) != (0, False):
+        wrong.append("the settings stop a session that is not noted")
+    copy.ask("ls")
+    if ask(copy)[1:] != (0, True) or entry["hooks"][0]["onFailure"] != "block":
+        wrong.append("the settings let a merge of a noted session pass")
+    gone = Copy(top, "set-gone", top / "nowhere")
+    if ask(gone)[1] != 0:
+        wrong.append("a guard that is gone stops a session that is not noted")
+    (gone.at / "sessions").mkdir()
+    (gone.at / "sessions/s1").touch()
+    if ask(gone)[1] == 0:
+        wrong.append("a guard that is gone is not noticed in a noted session")
+    for phase in ("idea", "build", "verify", "ship"):
+        if json.dumps(entry["matcher"]) not in (REPO / f"guides/towpath-{phase}/SKILL.md").read_text():
+            wrong.append(f"the guide {phase} and the settings do not name the same tools")
     return wrong
 
 
 def registered(top):
     """The entry in the settings of Claude Code: beside others, written once, and taken out again"""
     file, wrong = top / "settings.json", []
-    tool = lambda *words: subprocess.run([REPO / "installer/settings", file, "push-check", *words], capture_output=True, text=True).returncode
-    ours = ("/a b/pre-push.py", "/c/sessions")
-    for other in ({}, {"theme": "dark"}, {"env": {"X": "1"}}, {"env": {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "user.name", "GIT_CONFIG_VALUE_0": "ä"}}):
+    tool = lambda *words: subprocess.run([REPO / "installer/settings", file, "guards", *words], capture_output=True, text=True).returncode
+    ours = ("/a b", "/c/sessions")
+    theirs = {"matcher": "Bash", "hooks": [{"type": "command", "command": "x"}]}
+    for other in ({}, {"theme": "dark"}, {"env": {"X": "1"}}, {"hooks": {"Stop": [], "PreToolUse": [theirs]}}, {"env": {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "user.name", "GIT_CONFIG_VALUE_0": "ä"}}):
         file.write_text(json.dumps(other))
         if not tool("has", *ours) or tool("put", *ours) or tool("has", *ours) or not tool("has", "/x", ours[1]):
             wrong.append(f"put into {other}")
@@ -261,6 +317,13 @@ def registered(top):
         tool("drop")
         if json.loads(file.read_text()) != other:
             wrong.append(f"taken out of {other}: {file.read_text()}")
+        tool("put", *ours)
+        both = json.loads(file.read_text())
+        both["hooks"]["PreToolUse"][-1]["hooks"].append(theirs["hooks"][0])
+        file.write_text(json.dumps(both))
+        tool("drop")
+        if theirs["hooks"][0] not in json.loads(file.read_text())["hooks"]["PreToolUse"][-1]["hooks"]:
+            wrong.append("a hook of the person that stands beside ours was taken out")
     return wrong
 
 
@@ -289,6 +352,6 @@ sys.dont_write_bytecode = True
 with tempfile.TemporaryDirectory() as temp:
     top = Path(temp).resolve()
     first(top)
-    wrong = try_all(top) + around(top) + registered(top) + keeper(top)
-print("\n".join(wrong) or f"All right: {len(STAY) + len(UNSEEN)} pushes stayed here, {len(GOES)} arrived, {len(STOPPED) + 1} commands stopped, {len(PASS) + 3} let through, broken parts stop only sessions of Towpath, and lost work came back")
+    wrong = try_all(top) + around(top) + in_settings(top) + registered(top) + keeper(top)
+print("\n".join(wrong) or f"All right: {len(STAY) + len(UNSEEN)} pushes stayed here, {len(GOES)} arrived, {len(STOPPED) + 2} commands stopped, {len(PASS) + 3} let through, broken parts stop only sessions of Towpath, and lost work came back")
 raise SystemExit(bool(wrong))

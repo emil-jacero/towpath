@@ -23,7 +23,7 @@ They protect against mistakes and habits, not against intent. An agent that want
 
 ## The three programs
 
-They stand in [`guides/towpath-guards/`](../guides/towpath-guards/) and are installed with the guides. Each guide names the first two in its head, as [hooks of a skill](https://code.claude.com/docs/en/hooks#hooks-in-skills-and-agents). So they run in a session from the moment a guide is opened there, and in no other session.
+They stand in [`guides/towpath-guards/`](../guides/towpath-guards/) and are installed with the guides. Each guide names the first two in its head, as [hooks of a skill](https://code.claude.com/docs/en/hooks#hooks-in-skills-and-agents). So they run in a session from the moment a guide is opened there, and in no other session. The two that stop something also stand in the settings of Claude Code, because the hooks of a guide do not run in helper agents, nor after a session was closed and resumed.
 
 **`keep-work.sh`** never blocks anything. When a command looks as if it could throw work away, and there is something to lose, it saves the whole state of the project into git, in a place of its own: `refs/towpath/kept/<time>`. The files, the index and the branches stay as they are. To list the copies: `git for-each-ref refs/towpath/kept`. To get a file back: `git show <name of the copy>:<file>`.
 
@@ -31,19 +31,23 @@ They stand in [`guides/towpath-guards/`](../guides/towpath-guards/) and are inst
 
 **`pre-push.py`** gets the real branches and commits from git, so the spelling of the command does not matter.
 
-### How git asks
+### How a session is known
 
 ```mermaid
 flowchart LR
   G[a guide is opened] --> L[leave-to-person.py] -->|notes the session| S[~/.towpath/sessions]
+  C[a command, also of a helper] --> R{is this session noted?} -->|yes| L
   P[git push, in any spelling] --> Q{is this session noted?}
   S --> Q
+  S --> R
   Q -->|no| OUT[server]
   Q -->|yes| H[pre-push.py] -->|nothing for the person in it| OUT
   H -->|main branch, tag, unseen work| X[stopped]
 ```
 
-The installer writes the hook into the settings of Claude Code, in the variables from which git takes [settings](https://git-scm.com/docs/git-config#ENVIRONMENT). So the person's own terminal, their settings of git and the hooks of a project stay as they are. The question "is this session noted?" stands in that entry and not in the program. So a program that is broken or gone stops no other session.
+The installer writes both into the settings of Claude Code: a hook before each command, and git's hook in the variables from which git takes [settings](https://git-scm.com/docs/git-config#ENVIRONMENT). So the person's own terminal, their settings of git and the hooks of a project stay as they are. The question "is this session noted?" stands in these entries and not in the programs. So a program that is broken or gone stops no other session.
+
+Which branch is the main one, the server says, at each push that does not go to `main` or `master`. When it does not say, the push is stopped.
 
 It needs git 2.54. Where git does not ask, `leave-to-person.py` stops every push and says why.
 
@@ -59,18 +63,22 @@ It needs git 2.54. Where git does not ask, `leave-to-person.py` stops every push
 | --- | --- |
 | The 1,292 commands of these sessions | 2 changed the main branch. Both fetch from inside the server's own folder, which needs a server on the same computer |
 | 15,022 commands from past sessions in two projects | 49 stopped, and all of them were merges |
-| A real session with a guide opened, and its helper | Both pushes to main were stopped, the push of the work branch arrived, the merge was stopped |
+| A real session with a guide opened, its helper, and the same session closed and resumed | Every push to main and every merge was stopped, the push of the work branch arrived |
 | The same without a guide | Everything went through |
 
 ## What they do not reach
 
-- **In a helper agent,** the hooks of a guide do not run. Git's check does, so a helper cannot push to the main branch. A merge by a helper goes through. In the guides a helper only checks, so this is left open until helpers build. What is on the disk is saved before a helper starts.
-- **A session that was closed and resumed.** Claude Code drops the hooks of a guide then. They are back when a guide is opened again. Git's check stays.
-- **An act hidden in a script file or in another language,** when it is not a push. Also a robot of the project that merges when it sees a label or a comment, and a release that starts by itself, such as `gh workflow run` or `npm publish`.
+- **A session that was forked,** by `--fork-session`, `/fork` or `/branch`. It has the whole conversation and a new name, and nothing tells Towpath where it came from. No guard runs there until a guide is opened.
+- **The keeper in a helper agent or after a resume.** `keep-work.sh` stands only in the guides. What is on the disk is saved before a helper starts.
+- **An act hidden in a script file or in another language,** when it is not a push. Also a robot of the project that merges when it sees a label or a comment, and a release that starts by itself, such as `gh workflow run` or `npm publish`. Nor an alias of git that holds `--no-verify` already, or a merge by another program, such as `hub` or `glab`.
 - **A session that may not read `~/.towpath/sessions`,** because its sandbox hides the home folder. Git finds no note there, and does not ask.
 - **In the copies:** files that git is told to ignore, projects without git, and folders outside the project in which the session stands.
 
-They also stop some harmless things: `git push --dry-run` to the main branch, a push to the main branch of a throwaway server or of the person's own fork, and the first push of a new project.
+They also stop some harmless things: `git push --dry-run` to the main branch, a push to the main branch of a throwaway server or of the person's own fork, the first push of a new project, and a command that writes about a merge and also runs a shell, such as a commit about `gh pr merge` followed by `bash tests/run.sh`.
+
+**Two things reach the person as well.** A push to the main branch that they type with `!` in a session of Towpath is stopped, and so is one of a tag or over unseen work. And the Inbox keeps the variables of the session that started it. When that was a session of Towpath, the button of another agent for such a push is stopped too, unless it has the form that [Towpath's own buttons](../guides/towpath-forms/message.md#the-two-gates) have. `env -u GIT_CONFIG_COUNT` in front of the command lets it out.
+
+Settings of git that somebody hands to Claude Code in the variables `GIT_CONFIG_…` of their own shell do not arrive there any more: the settings of Claude Code replace them.
 
 ## Open points
 
