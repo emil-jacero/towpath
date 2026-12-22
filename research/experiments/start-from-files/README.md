@@ -84,7 +84,7 @@ They used the app, and all of them reported faults that Verify in Idea to Code h
 | A help text describes an older rule | 7 of 7 | True. The old Verify had it as a remark |
 | In one kind of contest the page asks two different questions | 5 of 7 | True, by reading |
 | The steps to restore two files fail on an empty volume | 4 of 7 | Likely. The last step was not run |
-| A change to another program is in no plan or decision | 5 of 7, as a finding only in "no report" | True, but the person had asked for it. Only the report of the build says so |
+| A change to another program is in no plan or decision | 4 of 7, as a finding only in "no report" | True, but the person had asked for it. Only the report of the build says so |
 
 No claim that was checked turned out to be false. Claims that only one or two runs made were not all checked.
 
@@ -104,8 +104,8 @@ The price is what Claude Code reports, at list prices. The readers of the old Ve
 
 ## What was missing in the files
 
-- **The output of the live checks.** The evidence folder held the scripts but no result. All seven runs said so.
-- **The answers that the person gave during the build.** They stood only in the report of the build. Both runs without it took a change that the person had asked for as an unasked one.
+- **The output of the live checks.** The evidence folder held the scripts but no result. Six of the seven runs said so.
+- **The answers that the person gave during the build.** They stood in the report of the build and not in the journal. Both runs without it took a change that the person had asked for as an unasked one.
 - `knowledge.md` named too few tools for one set of tests. That is a fault of this setup.
 
 ## Why the known faults were missed
