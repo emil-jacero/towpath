@@ -4,20 +4,30 @@
 set -u
 here=${PLANNOTATOR_CONTAINER_HOME:-$HOME/.local/share/plannotator-container}
 fail() { echo "plannotator: $*" >&2; exit 1; }
-image=$(cat "$here/image" 2> /dev/null) || fail "$here/image is missing. Run the installer of Towpath again."
 me=$(realpath "$0") home=$(realpath "$HOME") session=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 name=plannotator-$(printf %s "$here" | cksum | cut -d' ' -f1)
-# The session folder is a new one after each login, and the container would go on with the old.
-stamp="$image $(stat -c %d:%i "$session" "$here/program" 2>&1 | tr '\n' ' ')"
-runs() { [ "$(docker inspect -f '{{.State.Running}} {{index .Config.Labels "stamp"}}' "$name" 2> /dev/null)" = "true $stamp" ]; }
+runs() {
+  image=$(cat "$here/image" 2> /dev/null) || fail "$here/image is missing. Run the installer of Towpath again."
+  # The session folder is a new one after each login, and the container would go on with the old.
+  stamp="$image $(stat -c %d:%i "$session" "$here/program" 2>&1 | tr '\n' ' ')"
+  [ "$(docker inspect -f '{{.State.Running}} {{index .Config.Labels "stamp"}}' "$name" 2> /dev/null)" = "true $stamp" ]
+}
+# Ends the container. An Inbox is told first, so that it takes its address in the tailnet down. The container shares the
+# process numbers of the computer, so only what `docker top` lists is told: an Inbox beside it is somebody else's.
+end() {
+  inside=$(docker top "$name" -eo pid,args 2> /dev/null | awk '/plannotator inbox/ { print $1 }')
+  for p in $inside; do kill "$p" 2> /dev/null; done
+  for _ in $(seq 80); do
+    left=; for p in $inside; do ! kill -0 "$p" 2> /dev/null || left=yes; done
+    [ -n "$left" ] || break; sleep 0.1
+  done
+  docker rm -f "$name" > /dev/null 2>&1
+}
 
 start() {
   docker version > /dev/null 2>&1 || fail "Docker does not answer, and Plannotator runs in a container of it."
   [ -d "$session" ] || fail "$session is missing. Plannotator needs a session of yours on this computer."
-  if docker inspect "$name" > /dev/null 2>&1; then
-    docker exec "$name" "$me" inbox stop > /dev/null 2>&1  # so that it takes its address in the tailnet down
-    docker rm -f "$name" > /dev/null
-  fi
+  end
   # Which programs the computer has, by the path that a login gives.
   has=$("${SHELL:-/bin/sh}" -lc 'for p in agy amp claude codex copilot cursor-agent dsh ffmpeg gemini gh glab jj kiro-cli node npx omp opencode opencode2 pi python3 qwen secret-tool ssh tailscale vibe wl-copy xclip xdg-open xsel; do command -v $p > /dev/null && printf "%s " $p; done' 2> /dev/null)
   set -- --mount "type=bind,src=$home,dst=$home,bind-propagation=rslave"
@@ -35,10 +45,12 @@ start() {
     --mount type=bind,src=/etc/passwd,dst=/etc/passwd,readonly --mount type=bind,src=/etc/group,dst=/etc/group,readonly \
     --mount "type=bind,src=$here/program,dst=$me,readonly" \
     -e "HOME=$HOME" -e "OUTSIDE=$has" -e "PLANNOTATOR=$me" -e "XDG_RUNTIME_DIR=$session" -e "DBUS_SESSION_BUS_ADDRESS=unix:path=$session/bus" \
-    "$image" > /dev/null || fail "the container did not start"
+    "$image" > /dev/null || fail "the container did not start. If its image is gone, build it again: $here/recipe/build"
   for _ in $(seq 50); do docker exec "$name" test -e /opt/outside/bin/.ready 2> /dev/null && return; sleep 0.1; done
   fail "the container did not get ready: $(docker logs "$name" 2>&1 | tail -n 1)"
 }
+# For the installer, which holds the lock: calls that come now wait until it lets go.
+if [ "${1:-}" = --end-container ]; then end; exit; fi
 if ! runs; then
   exec 9> "$here/lock"; flock 9
   runs || start 9>&-

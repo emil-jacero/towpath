@@ -28,7 +28,7 @@ CACHE = Path.home() / ".cache/towpath-tests"
 VERSIONS = dict(l.split("=", 1) for l in (REPO / "installer/versions").read_text().splitlines() if l and l[0] != "#")
 SESSION = "claude-code:11111111-2222-4333-8444-555555555555"
 CACHE.mkdir(parents=True, exist_ok=True)
-TRY = Path(tempfile.mkdtemp(prefix="try-", dir=CACHE.resolve()))
+TRY = CACHE.resolve() / f"try-{os.getpid()}"
 PICTURES = Path(os.environ.get("PICTURES", TRY))
 HERE, PROJECT, START = TRY / "container", TRY / "project", TRY / "bin/plannotator"
 ENV = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "PLANNOTATOR", "NO_ANON"))}
@@ -250,21 +250,41 @@ def gone():
         assert inboxes == "1", f"{how}: {inboxes} Inboxes"
 
 
+def untouched():
+    """The person's own Inbox was not stopped or started again by all this"""
+    assert own_inbox() == BEFORE, f"{BEFORE} became {own_inbox()}"
+
+
+def own_inbox():
+    record = Path.home() / ".plannotator/inbox/inbox.json"
+    pid = json.loads(record.read_text())["pid"] if record.exists() else None
+    return pid if pid and Path(f"/proc/{pid}").exists() else None
+
+
+BEFORE = own_inbox()
 CHECKS = [version, way_out, run_button, agents, tailnet, review, stopped, attached]
 
 
-def setup():
-    for folder in (HERE, PROJECT, START.parent, TRY / "build"):
-        folder.mkdir()
+def build(image, stage):
+    """Builds the image as the installer does, and gives back the program that it was built with."""
     program = Path(os.environ.get("PROGRAM", CACHE / f"plannotator-{VERSIONS['plannotator']}"))
     if not program.exists():
         address = f"https://github.com/backnotprop/plannotator/releases/download/v{VERSIONS['plannotator']}/plannotator-linux-x64"
         subprocess.run(["curl", "-fsSL", "-o", program, address], check=True)
     assert hashlib.sha256(program.read_bytes()).hexdigest() == VERSIONS["plannotator_sha256"], f"{program} is not the program that Towpath names"
-    shutil.copytree(REPO / "installer/image", TRY / "build", dirs_exist_ok=True)
-    shutil.copy(program, TRY / "build/plannotator")
-    subprocess.run(["docker", "build", "-q", "--build-arg", f"BASE={VERSIONS['base_image']}", "--target", "on-a-computer", "-t", IMAGE,
-                    TRY / "build"], check=True, stdout=subprocess.DEVNULL)
+    with tempfile.TemporaryDirectory(dir=CACHE) as folder:
+        shutil.copytree(REPO / "installer/image", folder, dirs_exist_ok=True)
+        shutil.copy(program, Path(folder) / "plannotator")
+        subprocess.run(["docker", "build", "-q", "--build-arg", f"BASE={VERSIONS['base_image']}", "--target", stage, "-t", image, folder],
+                       check=True, stdout=subprocess.DEVNULL)
+    return program
+
+
+def setup():
+    TRY.mkdir()
+    for folder in (HERE, PROJECT, START.parent):
+        folder.mkdir()
+    program = build(IMAGE, "on-a-computer")
     shutil.copy(program, HERE / "program")
     (HERE / "program").chmod(0o755)
     (HERE / "image").write_text(IMAGE + "\n")
@@ -302,7 +322,8 @@ if __name__ == "__main__":
         if not wanted or "gone" in wanted:
             good.append(judge(gone))
     finally:
-        run("docker", "exec", container(), START, "inbox", "stop", cwd=CACHE)
-        run("docker", "rm", "-f", container(), cwd=CACHE)
+        # Never `docker exec … inbox stop`: without the throwaway data folder it stops the person's own Inbox.
+        plannotator("--end-container", cwd=CACHE)
         shutil.rmtree(TRY)
+    good.append(judge(untouched))
     sys.exit(not all(good))
