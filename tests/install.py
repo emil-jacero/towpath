@@ -53,6 +53,7 @@ class Home:
             rest = str(links)
         keep = {k: v for k, v in os.environ.items() if k in ("USER", "LANG", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")}
         self.env = keep | {"HOME": str(self.at), "TERM": "dumb", "SHELL": "/bin/bash", "PLANNOTATOR_BROWSER": "none", "DISABLE_AUTOUPDATER": "1",
+                           "NO_ANON_PING": "1", "PLANNOTATOR_UPDATE_CHECK": "0",  # for the older one, which has no lock
                            "PATH": f"{self.bin}:{self.tools}:{rest}"}
         self.settings = self.at / ".claude/settings.json"
         self.settings.write_text(json.dumps(settings or {"theme": "dark", "env": {"KEEP": "ä 1"}, "last": [1, 2.50]}, indent=4, ensure_ascii=False))
@@ -128,8 +129,9 @@ class Home:
     def end(self):
         if (self.bin / "plannotator").exists() and b"Towpath" in (self.bin / "plannotator").read_bytes()[:400]:
             self.run("plannotator", "--end-container")
-        elif self.inbox().get("pid"):
+        elif pid := self.inbox().get("pid"):
             self.run("plannotator", "inbox", "stop")
+            until(lambda: not Path(f"/proc/{pid}").exists(), 10)
 
 
 def copy_of_repo(name, **changed):
@@ -196,7 +198,7 @@ def older():
         home.run("claude", "plugin", "install", "plannotator@plannotator")
         home.run("claude", "plugin", "install", "plannotator@plannotator", "--scope", "project", cwd=home.at / "a project")
         assert home.plugins() == [("user", OLD[0]), ("project", OLD[0])], home.plugins()
-        old = subprocess.Popen(["plannotator", "inbox", "--no-open", "--no-connect"], env=home.env | {"PLANNOTATOR_UPDATE_CHECK": "0", "NO_ANON_PING": "1"}, cwd=home.at,
+        old = subprocess.Popen(["plannotator", "inbox", "--no-open", "--no-connect"], env=home.env, cwd=home.at,
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         assert until(lambda: home.inbox().get("version") == OLD[0], 15)
         message(home, "Before")
@@ -306,7 +308,7 @@ def cut_off():
             shutil.rmtree(home.at / ".claude/plugins")
         try:
             if "inbox stop" in words:  # here the old one is in use
-                subprocess.Popen(["plannotator", "inbox", "--no-open", "--no-connect"], env=home.env | {"PLANNOTATOR_UPDATE_CHECK": "0"}, cwd=home.at,
+                subprocess.Popen(["plannotator", "inbox", "--no-open", "--no-connect"], env=home.env, cwd=home.at,
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 assert until(lambda: home.inbox().get("version") == OLD[0], 15)
             killed_at(home, words)

@@ -113,7 +113,7 @@ claude plugin marketplace remove plannotator     # then add the source that you 
 plannotator inbox --open
 ```
 
-Your messages from before lie in `~/.local/share/plannotator-container/messages/`. Copy them back only when the older version cannot read the present ones.
+Your messages from before lie in `~/.local/share/plannotator-container/messages/`. Copy them back only when the older version cannot read the present ones. Out of the container Plannotator updates itself and sends its reports again, unless you set `PLANNOTATOR_UPDATE_CHECK=0` and `NO_ANON_PING=1` for your whole login.
 
 **To remove Plannotator as well:** after `towpath remove`, run the first line above. Then delete `~/.local/bin/plannotator` and `~/.local/share/plannotator-container/`, and run `claude plugin uninstall plannotator@plannotator`. `~/.plannotator` holds your messages.
 
