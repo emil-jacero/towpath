@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds the state of a finished change of Idea to Code at the moment before Verify.
 #   make-state.sh <repo> <base commit> <last commit of the build> <change folder in the repo> <knowledge.md> <out>
+# GUIDE names another guide than verify.md.
 set -eu
 repo=$1 base=$2 tip=$3 change=$4 knowledge=$5 out=$6
 [ ! -e "$out" ] || { echo "$out exists" >&2; exit 1; }
@@ -26,4 +27,4 @@ cp "$c/build-report.md" "$t/reports/build.md"
 rm -r "$c"
 save "the work"
 cp "$knowledge" "$out/knowledge.md"
-cp "$(dirname "$0")/verify.md" "$out/verify.md"
+cp "${GUIDE:-$(dirname "$0")/verify.md}" "$out/verify.md"

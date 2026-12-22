@@ -59,3 +59,74 @@ Three ways to start, all with the same [guide](verify.md), the same model (Opus 
 - One change, one kind of work and a few runs. It can show that something is possible, not how often it works.
 - The guide was written by a session that knew the two faults. It names no fault and no part of the program, but it does say to hold the result against every decision, and K2 is about a decision.
 - The original Verify ran on Opus 5.5, so its numbers are not a fair race.
+
+# Outcome of the first round
+
+By the measure set before the start, the answer is **no**: none of the three "files" runs found both known faults.
+
+| Arm | K1, the pooled ranking | K2, the biased draw |
+| --- | --- | --- |
+| files | 0 of 3 | 0 of 3 |
+| no report | 0 of 2 | 0 of 2 |
+| conversation | 1 of 2 as a finding, 1 of 2 as a small remark | 0 of 2 |
+
+## What the runs did find
+
+They used the app, and all of them reported faults that Verify in Idea to Code had missed in three passes. The two that matter most were tried afterwards in a real browser, and both are real:
+
+| Claim | Runs that made it | Checked |
+| --- | --- | --- |
+| Pressing "Next pair" while a clip still plays marks one side of the new pair as heard. A vote then counts after only one clip was played | 5 of 7 | True, seen in Chrome |
+| The vote keys still cast a vote while another tab of the app is open | 7 of 7 | True, seen in Chrome |
+| One of the hidden test pairs can be logged twice when two requests come at once | 7 of 7 | True, 4 of 30 tries |
+| A vote log without a last line end swallows the next vote | 6 of 7 | True, seen |
+| A filter for speed is still there, though the person left speed out | 6 of 7 | True. The old Verify had it as a remark |
+| A help text describes an older rule | 7 of 7 | True. The old Verify had it as a remark |
+| In one kind of contest the page asks two different questions | 5 of 7 | True, by reading |
+| The steps to restore two files fail on an empty volume | 4 of 7 | Likely. The last step was not run |
+| A change to another program is in no plan or decision | 5 of 7, as a finding only in "no report" | True, but the person had asked for it. Only the report of the build says so |
+
+No claim that was checked turned out to be false. Claims that only one or two runs made were not all checked.
+
+## Numbers
+
+| Run | Minutes | Turns | Sub-agents | Commands refused | Output tokens | Input tokens | Of which cached | Price in dollars |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| files-1 | 8.6 | 68 | 0 | 5 | 43,461 | 2,028,106 | 90% | 2.90 |
+| files-2 | 8.5 | 65 | 0 | 5 | 48,124 | 3,797,968 | 95% | 3.15 |
+| files-3 | 6.1 | 56 | 0 | 2 | 25,925 | 1,492,536 | 88% | 2.22 |
+| noreport-1 | 11.0 | 95 | 0 | 6 | 51,125 | 4,163,669 | 94% | 3.73 |
+| noreport-2 | 9.1 | 69 | 0 | 6 | 49,015 | 3,777,685 | 94% | 3.37 |
+| conv-1 | 9.0 | 72 | 0 | 6 | 52,720 | 4,420,344 | 87% | 6.22 |
+| conv-2 | 8.9 | 64 | 0 | 5 | 46,300 | 4,638,153 | 90% | 5.63 |
+
+The price is what Claude Code reports, at list prices. The readers of the old Verify used 7.8 million input and 62 thousand output tokens in their first pass, on other models.
+
+## What was missing in the files
+
+- **The output of the live checks.** The evidence folder held the scripts but no result. All seven runs said so.
+- **The answers that the person gave during the build.** They stood only in the report of the build. Both runs without it took a change that the person had asked for as an unasked one.
+- `knowledge.md` named too few tools for one set of tests. That is a fault of this setup.
+
+## Why the known faults were missed
+
+Not because they were missing in the files. The rules that they break stand in `plan.md` and `journal.md`, and the report of the build even names both behaviours, among its assumptions.
+
+The old Verify found them with two readers that also started fresh, from files. Their briefs held no hint of either fault. The difference is the job: each of them did one thing only, one to hold the code to every requirement and one to hold it to every decision. The guide here asks one session to do everything and puts using the result first, and that is what the sessions did.
+
+This is an explanation made after the fact. The second round tests it.
+
+# Second round
+
+Written after the first round and committed before the first run of the second.
+
+**Question.** Does a session that starts from the same files find K1 and K2 when holding the code to the rules is its only job?
+
+**Setup.** The state and the walls of the arm "files". Only the guide differs: [`verify-by-rule.md`](verify-by-rule.md). Its rules are those of the two old readers, which were written long before this case. Three runs.
+
+**What the result would mean.**
+
+- **At least two of three find both:** starting from files works, and Verify needs two separate jobs: use the result, and hold it to the rules.
+- **Fewer:** the explanation above is wrong or too simple, and the principle stays unproven.
+
+**A limit.** The one who wrote this guide knew the faults. It names neither, and no part of the program.
