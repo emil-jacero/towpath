@@ -53,7 +53,7 @@ A small program that saves something that would be lost.
 _Avoid_: Capture, logger
 
 **Installer**:
-The program that puts Towpath and its tools on a computer, each in a fixed version.
+The program that puts Towpath and its Plannotator on a computer, in a fixed version. It asks for a lowest version of what the computer brings itself.
 _Avoid_: Setup, plugin
 
 ### What is kept

@@ -131,10 +131,22 @@ rm -r ~/.local/bin/plannotator ~/.local/share/plannotator-container ~/.claude/sk
 
 **To switch the reports on again:** take the three switches out of `~/.claude/settings.json`, and run `gh config set telemetry enabled`.
 
+## Decided
+
+| Decision | Why |
+| --- | --- |
+| Plannotator runs in a container, and alone there | It holds the version still, and Towpath is to run on Kubernetes later. Claude Code and the other programs stay on the computer, with your logins |
+| Of Claude Code, git, jq, python3 and gh only a lowest version is asked for | The computer updates them, and older versions of Towpath go on working with newer ones |
+| Reports are off for Claude Code, gh and Plannotator | Nothing is to be sent. They stay off after a removal |
+| A removal takes only Towpath | Other projects use Plannotator |
+| A moved version is told at the start of a phase, and stops nothing | The person decides when to put it right |
+
 ## Open points
 
 | Point | What I lean to | What it waits for |
 | --- | --- | --- |
 | **Where the image is built** | On release, instead of on each computer. The recipe takes everything from outside, so that a release can use it as it is | Towpath's first release |
 | **Kubernetes** | Containers of one pod share 127.0.0.1, so Plannotator can sit beside Claude Code. The image without the way out is a stage of its own, `plannotator` | The first try of Towpath there |
+| **A review of a pull request by its address, from a folder outside the home folder** | It is refused like any other review there, and may not need to be | Somebody who misses it |
+| **Two installs at once** | They end well, but one can say that a checksum differs. A lock around the whole run would help | It happening |
 | **Mac, and Linux on ARM** | Later | A computer to try it on |
