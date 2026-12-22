@@ -27,9 +27,11 @@ print(json.dumps({
 }, indent=1))
 PY
 own=$(realpath "$HOME")/.claude
+# Plannotator is hidden too, so that a session under test cannot write to the person.
+talk=$(command -v plannotator || true)
 start=$(date +%s)
 bwrap --dev-bind / / --tmpfs "$own/skills" --tmpfs "$own/rules" --tmpfs "$own/plugins" \
-  --ro-bind-try /dev/null "$own/CLAUDE.md" --tmpfs "$here" --chdir "$state" \
+  --ro-bind-try /dev/null "$own/CLAUDE.md" --tmpfs "$here" ${talk:+--ro-bind /dev/null "$(realpath "$talk")"} --chdir "$state" \
   claude -p "$typed" --settings "$out/settings.json" --setting-sources project --strict-mcp-config \
   --permission-mode dontAsk --permission-prompts none --model "${MODEL:-claude-opus-5-6}" --effort "${EFFORT:-high}" \
   --max-budget-usd "${BUDGET:-15}" --no-session-persistence --output-format stream-json --verbose \
