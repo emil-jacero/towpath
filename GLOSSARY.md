@@ -7,7 +7,7 @@ The words of Towpath, each with one meaning. Where [Loom](https://github.com/emi
 ### The work
 
 **Thread**:
-One piece of work from the idea to the finished result, with everything that belongs to it. It outlives every session.
+One piece of work from the idea to the finished result, with everything that belongs to it. It outlives every session. Towpath always says thread, in its guides, documents, issues and messages. Idea to Code calls the same thing a run, and the notes about it in `research/` keep that word.
 _Avoid_: Run, task, ticket
 
 **Phase**:

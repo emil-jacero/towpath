@@ -1,12 +1,12 @@
 # Things to research and try
 
-The running list of subjects to look into before they are designed. Add a new subject at the end. When a subject gets a note or an experiment of its own, link it from its row. When it is settled, move it to the second table and say where the result is.
+The running list of subjects to look into before they are designed. What Towpath should be able to do later stands in the [issues with the label enhancement](https://github.com/emil-jacero/towpath/issues?q=is%3Aissue+label%3Aenhancement). Add a new subject at the end. When a subject gets a note or an experiment of its own, link it from its row. When it is settled, move it to the second table and say where the result is.
 
 ## Open
 
 | Subject | What to find out | Note or source | Added |
 | --- | --- | --- | --- |
-| A harder example for Verify | Every run finds all 8 faults in the laundry room, so it cannot show whether a change to the guide helps. Make one whose faults are missed half of the time. | [The first guides](experiments/first-guides/README.md) | 2026-12-22 |
+| A harder example for Verify | Every try finds all 8 faults in the laundry room, so it cannot show whether a change to the guide helps. Make one whose faults are missed half of the time. | [The first guides](experiments/first-guides/README.md) | 2026-12-22 |
 | A fair test of the Idea guide | It was changed after seeing the laundry room. Try it on a project that it was not written against, and up to the finished plan. | [The first guides](experiments/first-guides/README.md) | 2026-12-22 |
 | The plan: OpenSpec or a form of our own | Write the plan of the same two tasks both ways, a small one and a large one, and compare what the person must read and what the agent uses. | [First sketch](first-sketch-2026-12-21.md) | 2026-12-22 |
 | The second example | Which work that is not software makes a good recorded thread. The owner wants one of each, and the software one first. | | 2026-12-22 |
@@ -14,7 +14,7 @@ The running list of subjects to look into before they are designed. Add a new su
 | `/goal` in Build | Whether it keeps the agent going to a stated end, and how a person starts it with little effort. | [Advice from Anthropic](advice-from-anthropic.md) | 2026-12-22 |
 | Which acts a guard can stop | A rule matches the text of a command, so another spelling can slip through. Find out what a hook can see, and what must be stopped somewhere else, such as on GitHub. | [Advice from Anthropic](advice-from-anthropic.md) | 2026-12-22 |
 | Keeping a pinned version pinned | Plannotator can be installed in a fixed version, and it also has an `update` command. Find out what can move the version, and whether running it in a container helps. | [Features of Plannotator](plannotator/features.md) | 2026-12-22 |
-| One thread with several changes | How the thread folder holds several changes in several repos, and what each change needs from the whole. | [The Software Factory](https://github.com/emil-jacero/loom-design/blob/main/docs/software-factory.md#a-thread-with-several-changes) | 2026-12-22 |
+| One thread with several changes | How the thread folder holds several changes in several repos, and what each change needs from the whole, and what can go on at the same time. | [Issue 3](https://github.com/emil-jacero/towpath/issues/3), [the Software Factory](https://github.com/emil-jacero/loom-design/blob/main/docs/software-factory.md#a-thread-with-several-changes) | 2026-12-22 |
 | Work that is not software | Take one real operations task and one text through the four phases, and see where they do not fit. | [What Towpath is](../docs/what-towpath-is.md#not-only-software) | 2026-12-22 |
 | What moves over from Idea to Code | Which skills are good as they are. Each is held against the advice on rules, and changed little. | [What to remove](idea-to-code/what-to-remove.md) | 2026-12-22 |
 | Before this repo is public | Read every research note for private names and for numbers that say too much. The notes on Idea to Code name other projects of the owner. | | 2026-12-22 |

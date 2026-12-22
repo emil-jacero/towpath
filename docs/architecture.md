@@ -158,7 +158,7 @@ This uses a real thread, so its files stay on one computer. The result and the s
 
 | Point | What I lean to | What it waits for |
 | --- | --- | --- |
-| **The plan: OpenSpec, or a form of our own?** OpenSpec is made for software. In two measured runs its folder had 954 and 2,275 lines, for 515 and 1,551 lines of product | A plan of our own that fits every kind of work. A software project may still keep its specs with OpenSpec | A comparison of both on the same two tasks |
+| **The plan: OpenSpec, or a form of our own?** OpenSpec is made for software. In two measured threads of Idea to Code its folder had 954 and 2,275 lines, for 515 and 1,551 lines of product | A plan of our own that fits every kind of work. A software project may still keep its specs with OpenSpec | A comparison of both on the same two tasks |
 | **One set of guides, or one for each kind of work?** | One set, in which the kind of work says what counts as proof | The first thread that is not software |
 | **How the commands are named.** A command named just `ship` is not loaded, because Claude Code has [one of its own](https://code.claude.com/docs/en/skills) | `/towpath-idea`, `/towpath-build`, `/towpath-verify`, `/towpath-ship` | The design of the interfaces |
 | **The language of the programs** | None yet | What the installer and the eval suite must do |
