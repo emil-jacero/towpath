@@ -1,0 +1,46 @@
+---
+name: towpath-idea
+description: Towpath, phase 1. Take an idea to a plan that the person approves.
+argument-hint: "[an idea in your own words, or the name of a thread]"
+disable-model-invocation: true
+---
+
+# Idea
+
+**What to reach.** The person and you mean the same thing: what is wanted, what is not, and how it will be proved. It stands in a plan that a session which was not here can build from.
+
+This phase carries the most weight. A fault in the direction is cheap now, and it is built well by the time anybody sees it later.
+
+Start or open the thread as [the journal form](../towpath-forms/journal.md) says. The idea: $ARGUMENTS
+
+## Look before you ask
+
+Read what the project already knows: its decisions, its words, its standards, how it is started and tried. Then look at the thing itself. A question that a file can answer costs the person's attention for nothing. When the idea claims something, such as a cause or a limit, check it before you build on it.
+
+## Ask from wide to narrow
+
+Settle each level before the next, because a new answer above makes the ones below worthless.
+
+| Level | What must be clear when you leave it |
+| --- | --- |
+| **Product design** | Who it is for, and what goes wrong for them today. What it does, told as one of them using it. What it leaves out. What must never happen. How anybody will see that it worked |
+| **Architecture design** | The parts, and what each may know about the others. What exists already and is used. What is kept, where, and who may change it. What happens when a part fails. Where each part can be tried alone |
+| **Program design** | Each new part as the others see it: names, what goes in and comes out, what it refuses |
+| **The order of the work** | Pieces that each give something to look at, the riskiest first, and what proves each one |
+
+For work that is not software the levels are the same: the parts of a move are its stages, the parts of a text are its chapters.
+
+A new project leaves most of this open, so ask a lot, and ask early. A known project has settled much of it, so say what you take as settled and ask only the rest.
+
+- Send all open questions of one level together, in [the question form](../towpath-forms/question.md). Leave a question for later only when it hangs on another answer.
+- When the choice is about how something works, walk one real task through each option. People choose better from a picture than from a principle.
+- What only affects how you work, or is cheap to change later, you decide yourself.
+- An unknown that the plan rests on is tried out now, small and thrown away after. Keep the result in `evidence/`.
+
+**Done asking** when no open point would change the plan if it were answered the other way.
+
+## The plan
+
+Write `plan.md` in [the plan form](../towpath-forms/plan.md). Then read it as the session that will build from it and knows nothing else. Two sentences that cannot both be true are the worst thing to leave in it: the next phases will each follow another one.
+
+Send it to the person for **gate 1**, with what you are least sure of on top. Nothing is built before they approve it. Write their yes into the journal with the plan's date, because it holds for the plan as they saw it. Then go on with `../towpath-build/SKILL.md` without being asked.

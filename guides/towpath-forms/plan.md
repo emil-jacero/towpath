@@ -1,0 +1,37 @@
+# The plan
+
+Two people read it: the person, who approves it in a few minutes, and a session that knows nothing else and builds from it. So it begins with what the person decides on, and ends with what only the builder needs.
+
+```markdown
+# <what the person will have at the end>
+
+<Two or three sentences: who has which problem today, and what is different afterwards.>
+
+**Least sure of:** <the one to three points that are most likely wrong, and what happens then>
+
+## How it is used
+<One real task from its beginning to its end, as the one who does it sees it. A picture when it can be seen.>
+
+## What must hold
+1. <One sentence that can be true or false when somebody looks at the result.>
+2. ...
+
+## Left out
+- <What somebody could expect and will not get, and why.>
+
+## How it is made
+<The parts and what each may know about the others, with a drawing when there are more than two. What is used that exists already. What is kept where. What happens when a part fails. The names and forms that others will see.>
+
+## The pieces
+| | What is there afterwards | Proof |
+| --- | --- | --- |
+| 1 | <something that can be looked at> | <what is done, and what is seen then. Which points of "What must hold" it covers> |
+
+## The way back
+<How the result is undone once it is out, or that it cannot be.>
+```
+
+- Every point under "What must hold" has a proof in some piece, and a point that no one can see fail is not a point.
+- Say each thing once. A second wording of the same rule will differ from the first one sooner or later.
+- The reasons for the decisions stand in the journal. The plan names the number of the entry where a reason matters.
+- A small piece of work gets a small plan: a heading that has nothing to say goes away.

@@ -84,7 +84,8 @@ These limits keep a change in one place from spreading. The first one answers th
   journal.md    what was asked, answered, decided and done, in every phase, and what comes next
   plan.md       what is wanted, how it is proved, and the pieces of the work
   evidence/     research, experiments, pictures, and the output of each check on a real system
-  reports/      what Verify found, and what the person saw at each gate
+  findings.md   what was seen on the way and left alone
+  reports/      what Build made and what Verify found
   saved/        the sessions and the messages, copied for later analysis
 ```
 
@@ -145,11 +146,13 @@ flowchart LR
 
 This uses a real thread, so its files stay on one computer. The result and the scripts go to `research/experiments/`.
 
-**2. The eval suite, small.** Two example projects, one new and one that already has code. One recorded thread each, with a saved state for each phase.
+**2. The four guides and the forms, with one example to try them on.** The example is a small software project with a recorded thread and planted faults. Whoever writes the guides does not see the answers. [A short script](../install.sh) puts the guides in place.
 
-**3. The four guides,** each tried on the recordings from its first version on.
+**3. The guards.**
 
-**4. The installer.** Until then, a short script puts the files in place.
+**4. The eval suite,** with a second example that is not software, and a pretend person who answers the questions of Idea. [Which tool runs it](../research/eval-tools.md) is looked into.
+
+**5. The installer,** which also brings the other tools in fixed versions.
 
 ## Open points
 

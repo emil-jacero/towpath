@@ -1,0 +1,26 @@
+---
+name: towpath-build
+description: Towpath, phase 2. Do the work of an approved plan, piece by piece.
+argument-hint: "[the name of a thread]"
+disable-model-invocation: true
+---
+
+# Build
+
+**What to reach.** The work of the plan is done, and each piece was seen to work before the next one began.
+
+Open the thread as [the journal form](../towpath-forms/journal.md) says: $ARGUMENTS. The plan and the journal are all that you need. When something is missing in them, that is worth a line under findings, because the next session would miss it too.
+
+## What must hold
+
+- **One piece at a time, in the order of the plan.** Try each piece as its proof in the plan says, on the real thing where you can. Keep the output of what you ran in `evidence/`. A script without its result proves nothing to those who come after.
+- **The proofs in the plan stay as they are.** The person approved them as the meaning of "done". All other tests are yours to add, change and drop. When a proof itself is wrong, ask.
+- **Decisions bind, with their reasons.** Before you write a part, read the decisions about it in full. A reason often holds a rule that the short answer leaves out.
+- **Leaving the plan is allowed, silently leaving it is not.** Small and easy to undo: do it, and write in the journal what the plan said, what you did and why. When it changes what the person gets, stop and ask, in [the question form](../towpath-forms/question.md).
+- **What the person says during the build goes into the journal at once,** in their words. Later sessions see only the files.
+- **Stay in the task.** What you meet on the way and leave alone, such as a bug next door or a weak spot in the code, goes into `findings.md`.
+- Commit each piece on a branch of its own when the project is in git. Nothing leaves this computer in this phase.
+
+Work alone through the pieces. The person hears from you when a large piece is finished, in [the message form](../towpath-forms/message.md), and is asked only when the plan turns out wrong.
+
+**Done** when every piece is proved and `reports/build.md` stands, in [the report form](../towpath-forms/report.md). Go on with `../towpath-verify/SKILL.md` without being asked.

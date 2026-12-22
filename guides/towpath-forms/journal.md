@@ -1,0 +1,38 @@
+# The thread folder and its journal
+
+A thread is one piece of work from the idea to the finished result, and it is its folder: `~/.towpath/threads/<project>/<thread>/`. `<project>` is the name of the project's main folder, and `<thread>` is a short name of two or three words, such as `swap-a-booking`. A session can end at any moment, and the next one has nothing but these files.
+
+| File | What it holds |
+| --- | --- |
+| `journal.md` | what was asked, answered, decided and done, and what comes next |
+| `plan.md` | what is wanted, how it is proved, and the pieces of the work |
+| `evidence/` | the output of what was tried, pictures, research |
+| `findings.md` | what was seen on the way and left alone |
+| `reports/` | `build.md` and `verify.md` |
+| `saved/` | the messages and the sessions, copied at the end |
+
+**To open a thread:** read `journal.md` from the top, then `plan.md`, then go on at `Next`. With no name given, list the threads of this project that are not closed. One: open it. Several: ask which.
+**To start one:** make the folder and write the head of the journal.
+
+## The journal
+
+```markdown
+# <what the person will have at the end, in one line>
+
+**Project:** <folder> · **Branch:** <name> · **Messages:** <where the thread talks with the person>
+**Next:** <the phase, and the very next act, so that a session that knows nothing can start>
+
+## Idea
+<the idea in the person's own words>
+
+### 1. <the question, as it was asked>
+**Answer:** <the choice>. "<their words, when they said more>"
+
+### 2. <what was to be decided>
+**Decided by the agent:** <the choice>, because <the reason>. Instead of <what else was possible>.
+
+## Build
+...
+```
+
+Write each entry when it happens, because a session that is cut short keeps only what is on the disk. Keep `Next` true at every stop. An entry that a later one replaces stays, with `Replaced by <n>` at its end. What a program would print anyway, such as a list of commits, stays out.
