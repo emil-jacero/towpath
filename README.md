@@ -18,9 +18,9 @@ towpath remove   # takes the guides away again
 
 It brings Plannotator along, in a container and in a fixed version, and switches off the reports that Claude Code, gh and Plannotator send. [The installer](docs/installer.md) says what it needs, what it changes and what that costs.
 
-Then start Claude Code in a project and type `/towpath-idea` with your idea. The other phases follow by themselves after your yes. To go on with a thread in a new session, type the command of its phase with the name of the thread: `/towpath-build swap-a-booking`. Threads are kept in `~/.towpath/threads/`.
+Then start Claude Code in a project and type `/towpath-idea` with your idea. After your yes the agent goes on to the next phase. Where Claude Code does not let it, it tells you which command to type. To go on with a thread in a new session, type the command of its phase with the name of the thread: `/towpath-build swap-a-booking`. Threads are kept in `~/.towpath/threads/`.
 
-In such a session, [small programs](docs/guards.md) save work that git does not hold yet, and leave merges, releases and pushes to the main branch to you, unless the repo's own file [`towpath.toml`](docs/guards.md#what-the-agent-may-bring-out) says that the agent does them.
+In such a session, [small programs](docs/guards.md) save work that git does not hold yet, and leave merges, releases and pushes to the main branch to you, unless the repo's own file `towpath.toml` says that the agent does them. It also says how you review finished work and which model builds. [The reference](docs/configuration.md) has every setting.
 
 ## Layout
 

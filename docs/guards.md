@@ -8,7 +8,7 @@ This document says which acts of the agent a program watches, and what it does a
 2. **Give the act to the person's own hand.** Then nobody has to work out whether a yes was given.
 3. **Stop it.** Only for what the first two do not reach.
 
-A repo can leave the acts of the second answer to the agent, in its file `towpath.toml`. Then [one program](#what-the-agent-may-bring-out) does them, and only with a version that is noted as approved.
+A repo can leave the acts of the second answer to the agent, in its file [`towpath.toml`](configuration.md). Then [one program](#what-the-agent-may-bring-out) does them, and only with a version that is noted as approved.
 
 The order matters, because each stop has a price. A guard that reads the text of a command cannot know what it is for, so it can stop a harmless one, and the agent loses time on finding another way.
 
@@ -132,5 +132,6 @@ Settings of git that somebody hands to Claude Code in the variables `GIT_CONFIG_
 
 - **A forked session** has no guard at first. Claude Code would have to name the session that it came from.
 - **A project's own hook before a push** still runs after Towpath has refused, so slow tests run for nothing.
+- **`repo.py ship` was never used against the real GitHub.** One merge by an agent was tried there, in a private repo, before this program was written. The tests use a stand-in for `gh`.
 - **How long the copies are kept.** They take little room, but nobody clears them yet.
 - **What happens when the person asked for the act in words.** For now there is no exception: the button is one press.

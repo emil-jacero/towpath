@@ -2,8 +2,11 @@
 """Tries how towpath.toml is read.   python3 tests/settings.py
 
 Each text of a file is put on the main branch of a throwaway repo and read by the program, as a guide does it.
+The reference, docs/configuration.md, is held against the program, field by field.
 """
+import importlib.util
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -151,8 +154,43 @@ def places(top):
     return wrong
 
 
+def reference(top):
+    """Whether docs/configuration.md names each field, value and default of the program, and no other"""
+    spec = importlib.util.spec_from_file_location("repo", PROGRAM)
+    repo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(repo)
+    text, named, defaults, wrong = (REPO / "docs/configuration.md").read_text(), {}, {}, []
+    for part in re.split(r"^## ", text, flags=re.M)[1:]:
+        head, field = part.splitlines()[0], None
+        tables = [t.replace("<kind>.", "") for t in re.findall(r"`\[([^\]]+)\]`", head)]
+        for row in re.findall(r"^\| (.*) \|$", part, re.M) if tables else []:
+            name, values, default, _ = [cell.strip() for cell in re.split(r" ?\| ", row, maxsplit=3)]
+            if name in ("Field", "---"):
+                continue
+            field = name.strip("`") or field
+            for table in tables:
+                named.setdefault(table, {}).setdefault(field, []).extend(re.findall(r'`"([^"]+)"`', values) or [values])
+                if default and default != "yes" or values == default:
+                    defaults[f"{table}.{field}"] = default.replace("`", "").strip('"').replace("[]", "none")
+                elif default == "yes":
+                    defaults[f"{table}.{field}"] = values.strip('`"')
+    kinds = {"a list of texts": "list of patterns", "a path in the repo": "path in the repo"}
+    program = {table: {f: list(v) if isinstance(v, tuple) else [kinds[v]] for f, v in fields.items()} for table, fields in repo.FIELDS.items()}
+    if named.pop("<kind>", None) != {"when": ["text"]} or named != program:
+        wrong.append(f"the reference names {named}, and the program {program}")
+    if defaults.pop("<kind>.when", None) != "required" or defaults != DEFAULTS:
+        wrong.append(f"the defaults of the reference: {dict(set(defaults.items()) ^ set(DEFAULTS.items()))}")
+    if set(re.findall(r"`(\w+)`", re.search(r"Not possible: (.*) \|", text)[1])) != {"default", "design", *repo.NOT_A_KIND}:
+        wrong.append("the reference names other words that cannot be a kind")
+    example = re.search(r"```toml\n(.*?)```", text, re.S)[1]
+    _, values, mistakes = read(put(top / "example", example), "--kind", "docs")
+    if mistakes or values["ship.review"] != "automated" or values["ship.release.titles"] != "feat*, fix*":
+        wrong.append(f"the example of the reference: {mistakes} {values}")
+    return wrong
+
+
 with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor(8) as pool:
     top = Path(temp).resolve()
-    wrong = [w for job in [pool.submit(one, top, i, case) for i, case in enumerate(CASES)] + [pool.submit(places, top)] for w in job.result()]
-print("\n".join(wrong) or f"All right: {len(CASES)} files were read as they should, and only the one on the main branch counts")
+    wrong = [w for job in [pool.submit(one, top, i, case) for i, case in enumerate(CASES)] + [pool.submit(places, top), pool.submit(reference, top)] for w in job.result()]
+print("\n".join(wrong) or f"All right: {len(CASES)} files were read as they should, only the one on the main branch counts, and the reference names what the program knows")
 sys.exit(bool(wrong))
