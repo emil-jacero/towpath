@@ -1,0 +1,89 @@
+# Towpath
+
+The words of Towpath, each with one meaning. Where [Loom](https://github.com/emil-jacero/loom-design/blob/main/GLOSSARY.md) has the same thing, the word is the same.
+
+## Language
+
+### The work
+
+**Thread**:
+One piece of work from the idea to the finished result, with everything that belongs to it. It outlives every session.
+_Avoid_: Run, task, ticket
+
+**Phase**:
+One of the four large parts of a thread: Idea, Build, Verify and Ship.
+_Avoid_: Step, stage
+
+**Gate**:
+A point where the thread waits for a decision of the person. Every thread has two: the plan and the result.
+_Avoid_: Checkpoint, approval step
+
+**Level**:
+How far a decision reaches: Product design, Architecture design, Program design, or the order of the work.
+_Avoid_: Layer
+
+**Kind of work**:
+What sort of result a thread makes, such as a software change, an operation or a text. It says what counts as proof.
+_Avoid_: Category, domain
+
+**Session**:
+One conversation of an agent, from its start to its end. A thread can have many.
+_Avoid_: Thread, run
+
+**Person**:
+The human who decides. The plural is people.
+_Avoid_: User, owner, human
+
+### The parts
+
+**Guide**:
+A short text for one phase: what to reach, what must hold, and why. It does not list steps.
+_Avoid_: Skill, prompt, instruction
+
+**Form**:
+A short pattern for one kind of writing: a question, a message, a plan or a report.
+_Avoid_: Template, format
+
+**Guard**:
+A small program that stops an act that cannot be taken back.
+_Avoid_: Rule, check, lint
+
+**Keeper**:
+A small program that saves something that would be lost.
+_Avoid_: Capture, logger
+
+**Installer**:
+The program that puts Towpath and its tools on a computer, each in a fixed version.
+_Avoid_: Setup, plugin
+
+### What is kept
+
+**Thread folder**:
+The folder that holds everything about one thread. A session can start from it alone.
+_Avoid_: Run folder
+
+**Journal**:
+The file in the thread folder that says what was asked, answered, decided and done, and what comes next.
+_Avoid_: Log, ledger
+
+**Project knowledge**:
+What a project keeps for later threads: decisions, words, standards, and how to start and try the project.
+_Avoid_: Memory, context
+
+**Finding**:
+Something that the work saw and that is worth knowing later: a smell, a weakness, a broken tool, a rule that got in the way.
+_Avoid_: Issue, lead
+
+**Debt**:
+A finding about the project that was not fixed. Only a person starts work on it.
+_Avoid_: Backlog
+
+### Getting better
+
+**Recording**:
+A copy of a thread folder and its project, taken at the start of a phase, from which that phase can be run again.
+_Avoid_: Snapshot, fixture
+
+**Eval suite**:
+The program that runs recordings again, with and without a change to Towpath, and compares the results.
+_Avoid_: Tests, benchmark

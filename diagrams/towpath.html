@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Towpath: the parts, and one thread</title>
+<style>
+/* Two diagrams on one page. Each is a fixed stage of positioned boxes with an SVG layer of arrows on top.
+   The look follows the diagrams of Loom. Canal green is Towpath, water blue is what is kept,
+   amber is the way back that makes Towpath better, dashed grey is outside Towpath.
+   ?only=parts or ?only=thread shows one diagram alone, for the export (see export.sh). */
+:root {
+  color-scheme: light;
+  --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ground: #f3f1e7; --surface: #fffdf6; --ink: #22261f; --ink-2: #4a5147; --muted: #7b8276;
+  --line: #d3d3c0; --wire: #3a4238;
+  --tp: #2f5b45; --tp-tint: #e2ebdf;
+  --kp: #22667a; --kp-tint: #dfecef;
+  --up: #96590a; --up-line: #cc8619; --up-tint: #fbeed2;
+  --ext: #8b9083; --water: #a9cdd6; --water-2: #8fbcc7;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --ground: #12150f; --surface: #1d211a; --ink: #ecefe4; --ink-2: #c4cabb; --muted: #969d8d;
+    --line: #3b4236; --wire: #c0c8b6;
+    --tp: #8cc3a0; --tp-tint: #17241b; --kp: #80c3d3; --kp-tint: #12232a;
+    --up: #f0b559; --up-line: #c78929; --up-tint: #2b2010; --ext: #7f8677; --water: #1f4a57; --water-2: #2b6070;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.42 var(--font); }
+figure { margin: 0; padding: 32px 40px 36px; width: 1600px; }
+h2 { margin: 0 0 4px; font-size: 29px; font-weight: 600; letter-spacing: -.01em; }
+figure > p { margin: 0 0 22px; color: var(--ink-2); max-width: 90ch; }
+.stage { position: relative; }
+.b { position: absolute; left: calc(var(--x)*1px); top: calc(var(--y)*1px); width: calc(var(--w)*1px); height: calc(var(--h)*1px);
+     background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.b b { display: block; font-size: 18px; font-weight: 600; margin-bottom: 5px; }
+.b span { display: block; font-size: 14.5px; color: var(--ink-2); }
+.zone { border-width: 2px; padding: 14px 20px; }
+.zone > b { font-size: 21px; margin: 0 0 1px; }
+.tp { background: var(--tp-tint); border-color: var(--tp); } .tp > b { color: var(--tp); }
+.kp { background: var(--kp-tint); border-color: var(--kp); } .kp > b { color: var(--kp); }
+.up { background: var(--up-tint); border-color: var(--up-line); } .up > b { color: var(--up); }
+.ext { border: 1.5px dashed var(--ext); }
+.lab { position: absolute; left: calc(var(--x)*1px); top: calc(var(--y)*1px); font-size: 14px; font-weight: 500; color: var(--ink-2);
+       background: var(--ground); padding: 0 5px; white-space: nowrap; }
+.lab.c { transform: translateX(-50%); }
+.lab.a { color: var(--up); }
+.lab.n { background: none; }
+svg { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.w { fill: none; stroke: var(--wire); stroke-width: 1.8; marker-end: url(#h); }
+.w.two { marker-start: url(#h); }
+.w.a { stroke: var(--up-line); marker-end: url(#ha); }
+.phase { text-align: left; }
+.phase b { font-size: 21px; color: var(--tp); }
+.gate { position: absolute; text-align: center; font-size: 15px; font-weight: 600; color: var(--up); width: 190px; transform: translateX(-50%); left: calc(var(--x)*1px); top: calc(var(--y)*1px); }
+.gate span { display: block; font-weight: 400; font-size: 14px; color: var(--ink-2); }
+.small { font-size: 14px; color: var(--ink-2); }
+</style>
+</head>
+<body>
+
+<figure id="parts">
+  <h2>The parts of Towpath</h2>
+  <p>Towpath is the green, the blue and the amber. It leads an agent that already exists, and it keeps what the work leaves behind.</p>
+  <div class="stage" style="width:1520px;height:1010px">
+    <div class="b zone tp" style="--x:340;--y:0;--w:1130;--h:230"><b>Towpath, as it is installed</b></div>
+    <div class="b" style="--x:362;--y:58;--w:250;--h:150"><b>Installer</b><span>Puts every tool on the computer, each in a fixed version.</span></div>
+    <div class="b" style="--x:634;--y:58;--w:250;--h:150"><b>Four guides</b><span>One for each phase: what to reach, what must hold, and why.</span></div>
+    <div class="b" style="--x:906;--y:58;--w:250;--h:150"><b>Forms</b><span>A short pattern for a question, a message, a plan and a report.</span></div>
+    <div class="b" style="--x:1178;--y:58;--w:270;--h:150"><b>Guards and keepers</b><span>Stop what cannot be taken back. Save what must not be lost.</span></div>
+
+    <div class="b" style="--x:0;--y:350;--w:230;--h:150"><b>Person</b><span>Answers questions and decides at the two gates.</span></div>
+    <div class="b ext" style="--x:340;--y:350;--w:290;--h:150"><b>Plannotator</b><span>The window: questions, reviews, messages and the checklist.</span></div>
+    <div class="b ext" style="--x:760;--y:350;--w:330;--h:150"><b>Claude Code</b><span>The agent. It does the work, in one session or in many.</span></div>
+    <div class="b ext" style="--x:1230;--y:350;--w:240;--h:150"><b>The world</b><span>A repo, a server, a document. What the work changes.</span></div>
+
+    <div class="b zone kp" style="--x:340;--y:690;--w:750;--h:300"><b>What is kept</b></div>
+    <div class="b" style="--x:362;--y:748;--w:310;--h:220"><b>Project knowledge</b><span>What the next thread must know: decisions at each level, words, standards, and how to start and try the project.</span></div>
+    <div class="b" style="--x:758;--y:748;--w:310;--h:220"><b>Thread folder</b><span>Everything about one piece of work: the journal, the plan, the evidence, the reports and the saved sessions.<br><br>A new session can go on from here alone.</span></div>
+
+    <div class="b zone up" style="--x:1180;--y:570;--w:290;--h:420"><b>How it gets better</b></div>
+    <div class="b" style="--x:1200;--y:625;--w:250;--h:100"><b>Findings</b><span>Smells, debt, broken tools.</span></div>
+    <div class="b" style="--x:1200;--y:745;--w:250;--h:100"><b>Recordings</b><span>A thread, saved at each phase.</span></div>
+    <div class="b" style="--x:1200;--y:865;--w:250;--h:105"><b>Eval suite</b><span>Runs them again with a change, and compares.</span></div>
+
+    <svg width="1520" height="1010" aria-hidden="true">
+      <defs>
+        <marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--wire)"/></marker>
+        <marker id="ha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--up-line)"/></marker>
+      </defs>
+      <path class="w" d="M487 230V350"/>
+      <path class="w" d="M822 230V350"/>
+      <path class="w" d="M1028 230V350"/>
+      <path class="w" d="M1160 230V405"/>
+      <path d="M1148 412h24" stroke="var(--up-line)" stroke-width="5" stroke-linecap="round"/>
+      <path class="w two" d="M230 425H340"/>
+      <path class="w two" d="M630 425H760"/>
+      <path class="w" d="M1090 425H1230"/>
+      <path class="w" d="M860 500V748"/>
+      <path class="w" d="M985 748V500"/>
+      <path class="w" d="M517 748V560H800V500"/>
+      <path class="w" d="M758 900H672"/>
+      <path class="w a" d="M1068 775H1134V675H1200"/>
+      <path class="w a" d="M1068 810H1134V795H1200"/>
+      <path class="w a" d="M1450 917H1505V115H1470"/>
+    </svg>
+    <div class="lab c" style="--x:487;--y:282">a fixed version</div>
+    <div class="lab c" style="--x:822;--y:282">leads</div>
+    <div class="lab c" style="--x:1028;--y:282">shapes</div>
+    <div class="lab c" style="--x:1160;--y:282">stop</div>
+    <div class="lab c" style="--x:285;--y:388">decides</div>
+    <div class="lab c" style="--x:695;--y:388">asks, shows</div>
+    <div class="lab c" style="--x:1160;--y:438">acts</div>
+    <div class="lab c" style="--x:860;--y:590">writes</div>
+    <div class="lab c" style="--x:985;--y:590">starts from</div>
+    <div class="lab c" style="--x:600;--y:549">read first, so fewer questions</div>
+    <div class="lab c n" style="--x:715;--y:872">decisions</div>
+    <div class="lab c a" style="--x:1488;--y:282">a change that helps</div>
+  </div>
+</figure>
+
+<figure id="thread">
+  <h2>One thread, from the idea to the result</h2>
+  <p>The agent moves the work along. At the two locks the thread waits until the person opens the gate. At each mooring a new session can take over, and a recording can start.</p>
+  <div class="stage" style="width:1520px;height:560px">
+    <svg width="1520" height="560" aria-hidden="true">
+      <defs><marker id="hb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--up-line)"/></marker></defs>
+      <!-- water: one reach for each phase, one step lower after each lock -->
+      <path d="M0 205H400V285H0z" fill="var(--water)"/>
+      <path d="M416 235H1130V315H416z" fill="var(--water)"/>
+      <path d="M1146 265H1520V345H1146z" fill="var(--water)"/>
+      <g stroke="var(--water-2)" stroke-width="2" fill="none" stroke-linecap="round">
+        <path d="M30 248q12-8 24 0t24 0"/><path d="M205 264q12-8 24 0t24 0"/><path d="M330 240q12-8 24 0t24 0"/>
+        <path d="M450 292q12-8 24 0t24 0"/><path d="M640 272q12-8 24 0t24 0"/><path d="M900 294q12-8 24 0t24 0"/><path d="M1050 268q12-8 24 0t24 0"/>
+        <path d="M1185 320q12-8 24 0t24 0"/><path d="M1390 304q12-8 24 0t24 0"/>
+      </g>
+      <!-- the towpath beside the water -->
+      <path d="M0 192H400L416 222H1130L1146 252H1520" fill="none" stroke="var(--tp)" stroke-width="6" stroke-linejoin="round"/>
+      <!-- the locks -->
+      <g fill="var(--up-line)"><rect x="400" y="180" width="16" height="150" rx="3"/><rect x="1130" y="210" width="16" height="150" rx="3"/></g>
+      <!-- the boat -->
+      <g><path d="M112 222H226L212 252H126z" fill="var(--tp)"/><rect x="140" y="202" width="50" height="20" rx="3" fill="var(--surface)" stroke="var(--tp)" stroke-width="2"/><path d="M226 222L262 192" stroke="var(--wire)" stroke-width="1.6"/></g>
+      <!-- moorings -->
+      <g fill="var(--kp)" stroke="var(--surface)" stroke-width="2"><circle cx="24" cy="192" r="9"/><circle cx="440" cy="222" r="9"/><circle cx="790" cy="222" r="9"/><circle cx="1170" cy="252" r="9"/></g>
+      <path class="w a" style="marker-end:url(#hb)" d="M820 330C780 400 700 400 660 330"/>
+    </svg>
+    <div class="b phase" style="--x:0;--y:20;--w:380;--h:140"><b>Idea</b><span>Starts wide and asks what is not decided yet. Ends with a plan that says what is wanted and how it is proved.</span></div>
+    <div class="b phase" style="--x:432;--y:20;--w:325;--h:140"><b>Build</b><span>Makes the work piece by piece, and tries each piece.</span></div>
+    <div class="b phase" style="--x:782;--y:20;--w:330;--h:140"><b>Verify</b><span>Uses the result the way a person would, and holds it against the plan.</span></div>
+    <div class="b phase" style="--x:1162;--y:20;--w:358;--h:140"><b>Ship</b><span>Sends the result out, and keeps what the next thread must know.</span></div>
+    <div class="gate" style="--x:408;--y:340">Gate 1: the plan<span>The person says: this is what I want.</span></div>
+    <div class="gate" style="--x:1138;--y:370">Gate 2: the result<span>The person says: this may go out.</span></div>
+    <div class="lab c a" style="--x:740;--y:398">something to fix</div>
+    <div class="b kp" style="--x:0;--y:465;--w:1520;--h:80;border-width:2px"><b>Thread folder</b><span>Journal, plan, evidence, reports and saved sessions. It grows along the whole way, and each phase starts from it.</span></div>
+    <svg width="1520" height="560" aria-hidden="true">
+      <circle cx="24" cy="438" r="8" fill="var(--kp)"/>
+    </svg>
+    <div class="lab n" style="--x:38;--y:427">a mooring: a session can end here, and a new one can start from the files</div>
+  </div>
+</figure>
+
+<script>
+const only = new URLSearchParams(location.search).get('only');
+if (only) for (const f of document.querySelectorAll('figure')) f.hidden = f.id !== only;
+</script>
+</body>
+</html>

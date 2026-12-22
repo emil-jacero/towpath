@@ -1,0 +1,164 @@
+# The architecture of Towpath
+
+> **Draft of 2026-12-22.** No part of this is approved yet. The open points stand at the end, each with what I lean to.
+
+This document says which parts Towpath has, what each is for, and what each may know about the others. What it is for and for whom is in [What Towpath is](what-towpath-is.md). The words are in the [glossary](../GLOSSARY.md).
+
+![The parts of Towpath, and what they talk to](../diagrams/parts.png)
+
+## Five principles
+
+1. **A thread is its folder.** Everything that the work needs to go on stands in files. A session is only the worker that has the folder open at the moment.
+2. **Words for judgement, programs for the rest.** A guide says what to reach and why, and the agent finds the way. A program does two things only: it stops what cannot be taken back, and it saves what must not be lost.
+3. **Use what is there.** Claude Code does the work, Plannotator talks with the person, git keeps the history. Towpath builds what none of them has.
+4. **Decide once, and write it where the next thread looks.**
+5. **A rule must earn its place.** It comes in after the same problem was seen twice, and it stays only if the recordings show that it helps.
+
+### Why the first one carries the most
+
+If a phase can start from the folder alone, four things follow from it.
+
+```mermaid
+flowchart LR
+    F["Each phase can start from the folder alone"] --> A["A session can die, and a new one goes on"]
+    F --> B["A copy of the folder is a recording"]
+    B --> C["The eval suite can start at any phase"]
+    F --> D["Verify reads the work with fresh eyes"]
+```
+
+It is also the riskiest one, because it has not been tried. It gets [the first experiment](#what-is-built-first).
+
+### Where the line between words and programs goes
+
+Two sources seem to say opposite things. [Anthropic's advice](../research/advice-from-anthropic.md) is to cut rules and trust the agent. The [research on threads](https://github.com/emil-jacero/loom-design/blob/main/research/what-a-thread-is.md) in the design of Loom lists many cases where a rule in words was not kept. Both hold, for different things.
+
+| What went wrong in Idea to Code | What it is | What Towpath does |
+| --- | --- | --- |
+| A shortened conversation lost the name of the thread and the next step | Something was lost | A program saves it |
+| An approval was bound to no version of the work, so the work could change after it | Something cannot be taken back | A program stops the merge or the push |
+| A question card had no reason or no drawbacks | A matter of quality | Words: a pattern to follow |
+| The agent asked too much, or in the wrong order | Judgement | Words: the guide of Idea |
+
+The question to ask is: *if the agent gets this wrong once, can you take it back?* If yes, it stays words.
+
+## The parts
+
+| Part | What it does | What it is made of |
+| --- | --- | --- |
+| **Installer** | Puts Towpath and the tools it needs on the computer, each in a fixed version. Checks them, updates them, removes them | A program |
+| **Guides** | One short text for each phase: what to reach, what must hold, and why | Text |
+| **Forms** | One short pattern each for a question, a message, a plan and a report | Text |
+| **Guards** | Stop an act that cannot be taken back | Small programs that Claude Code calls before an act |
+| **Keepers** | Save what must not be lost, such as the state of the thread before a conversation is shortened | Small programs that Claude Code calls at fixed moments |
+| **Thread folder** | Everything about one piece of work | Files |
+| **Project knowledge** | What later threads must know: decisions, words, standards, how to run and try the project | Files in the project |
+| **Findings** | What was seen on the way and not fixed | Files |
+| **Recordings** | Copies of a thread and its project, taken at the start of each phase | Files |
+| **Eval suite** | Runs recordings again, with and without a change to Towpath, and compares | A program |
+
+Three things in the picture are not part of Towpath: Claude Code, Plannotator, and the world that the work changes, such as a repo or a server.
+
+### What each part may know
+
+These limits keep a change in one place from spreading. The first one answers the problem that started this project: Plannotator changes often, and each change cost work in Idea to Code.
+
+- **Only the forms know how Plannotator writes a question.** A guide says "ask", and never how. When Plannotator changes its format, one form changes. When Plannotator is off, the same question goes to the chat.
+- **Only the installer knows versions.**
+- **Project knowledge knows nothing of Towpath.** It is plain text that a person or another tool can read, and it stays useful if Towpath is removed.
+- **A guide does not name another guide's inside.** What one phase hands to the next is in the thread folder, and nowhere else.
+- **The eval suite uses Towpath as a person's computer would.** It has no back door, so what it measures is what people get.
+
+## Where things are kept
+
+| Place | What is there | How long |
+| --- | --- | --- |
+| The computer, outside every project | The installed guides, forms, guards and tools | Until the next version |
+| The thread folder, outside every repo | The journal, the plan, evidence, reports and saved sessions of one thread | For good, because later analysis reads it |
+| The project | Decisions, glossary, standards, and how to start and try it | As long as the project |
+| This repo | The example recordings, all research and all experiments | For good |
+
+### The thread folder
+
+```text
+<thread>/
+  journal.md    what was asked, answered, decided and done, and what comes next
+  plan.md       what is wanted, how it is proved, and the pieces of the work
+  evidence/     research, experiments and pictures that the work rests on
+  reports/      what Verify found, and what the person saw at each gate
+  saved/        the sessions and the messages, copied for later analysis
+```
+
+A thread can hold more than one change, in one repo or several. Then each change gets its own line in the plan.
+
+### Decisions at their level
+
+A decision is kept at the level where it was made. A thread reads the levels above its work first, and asks only what they leave open.
+
+| Level | What is decided there | For a grant application it would be |
+| --- | --- | --- |
+| **Product design** | What it does for its user, and what it leaves out | What we want money for, and what we will not promise |
+| **Architecture design** | The parts, and how they meet | The chapters, and which claim stands in which |
+| **Program design** | One part, as the others see it | One chapter, with its sources |
+| **The order of the work** | The pieces, and which comes first | What is written first, and who must read it |
+
+## One thread, step by step
+
+```mermaid
+sequenceDiagram
+    participant P as Person
+    participant A as Agent
+    participant T as Thread folder
+    participant K as Project knowledge
+    P->>A: an idea
+    A->>K: what is already decided?
+    A->>P: questions, only on what is open
+    P->>A: answers
+    A->>T: the plan
+    P->>A: gate 1: the plan is right
+    Note over A,T: a new session can take over here
+    A->>T: Build, piece by piece
+    Note over A,T: and here
+    A->>T: Verify: use the result, and report
+    Note over A,T: and here
+    P->>A: gate 2: the result is right
+    A->>K: decisions that later threads need
+    A->>T: findings, saved sessions
+```
+
+## How Towpath gets better
+
+```mermaid
+flowchart LR
+    F["Findings from many threads"] -->|"the same thing twice"| C["A change to a guide, a form or a guard"]
+    C --> R["Run the recordings, with and without it"]
+    R -->|"better"| K["Keep it"]
+    R -->|"no better"| D["Drop it"]
+```
+
+- **Inside a thread:** a decision or a correction is written down when it is made, and the next thread reads it.
+- **Between threads:** the finished threads are read together, to see what happened again and again. What happened *after* a thread counts most: what had to be undone, what broke, what needed a second fix.
+- **When a new model comes out,** the recordings run again. A rule that the new model does not need goes away.
+
+## What is built first
+
+**1. An experiment: can a phase start from files alone?** Take one finished change of Idea to Code in which Verify found a real fault. Put the repo and the thread folder back to the moment before Verify. Start a fresh session there, more than once, and see whether it finds the fault. There are two ways to compare: from the files alone, and from the stored session of Claude Code.
+
+This uses a real thread, so its files stay on one computer. The result and the scripts go to `research/experiments/`.
+
+**2. The eval suite, small.** Two example projects, one new and one that already has code. One recorded thread each, with a saved state for each phase.
+
+**3. The four guides,** each tried on the recordings from its first version on.
+
+**4. The installer.** Until then, a short script puts the files in place.
+
+## Open points
+
+| Point | What I lean to | What it waits for |
+| --- | --- | --- |
+| **The plan: OpenSpec, or a form of our own?** OpenSpec is made for software. In two measured runs its folder had 954 and 2,275 lines, for 515 and 1,551 lines of product | A plan of our own that fits every kind of work. A software project may still keep its specs with OpenSpec | A comparison of both on the same two tasks |
+| **One set of guides, or one for each kind of work?** | One set, in which the kind of work says what counts as proof | The first thread that is not software |
+| **How the commands are named.** A command named just `ship` is not loaded, because Claude Code has [one of its own](https://code.claude.com/docs/en/skills) | `/towpath-idea`, `/towpath-build`, `/towpath-verify`, `/towpath-ship` | The design of the interfaces |
+| **The language of the programs** | None yet | What the installer and the eval suite must do |
+| **`/goal` of Claude Code** keeps the agent going until something is true. A person has to type it | Try it for Build, where "done" can be stated | An experiment |
+| **Which acts are guarded** | Throwing away work that is not saved, a forced push, a merge, and anything that leaves the computer before gate 2 | The design of the guards |
+| **How much one thread reads of the project knowledge** | Little: an index first, and the rest when it is needed | The experiment on starting from files |
