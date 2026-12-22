@@ -1,0 +1,13 @@
+#!/bin/sh
+# call <process of the caller> <program> [arguments]
+# Runs one call from the computer. Docker does not tell a program that its caller was stopped, so a small loop looks.
+caller=$1 me=$$; shift
+read -r _ _ _ parent _ < "/proc/$caller/stat"
+# A review of a plan, which is a call without arguments, also ends when the session that asked for it is gone.
+[ $# -eq 1 ] || parent=
+there() {
+  read -r _ _ state now _ < "/proc/$caller/stat" || return 1
+  [ "$state" != Z ] && [ "${parent:-$now}" = "$now" ]  # Z: dead, and its parent has not looked yet
+}
+( ( while kill -0 $me && there; do sleep 1; done; kill -TERM $me ) < /dev/null > /dev/null 2>&1 & )
+exec "$@"

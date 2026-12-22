@@ -1,0 +1,20 @@
+#!/bin/sh
+# Stands in for a program under its name, and runs that program on the computer, through the person's own systemd.
+# Arguments, input, output, exit code, folder and variables are those of the call.
+name=${0##*/}
+out() { /opt/outside/systemd-run --user --pipe --wait --collect --quiet --expand-environment=no "$@"; }
+if [ "$name" = bash ] || [ "$name" = zsh ]; then case "$*" in *"env -0;"*)
+  # Plannotator reads the login environment once, and finds programs by it. The stand-ins must come first there.
+  out --setenv=SHELL="${SHELL:-/bin/bash}" /usr/bin/env "$name" "$@" | sed -z 's|^PATH=|PATH=/opt/outside/bin:|'
+  exit;;
+esac; fi
+# An agent leaves a helper running on purpose, and a browser stays open. Everything else ends with its call.
+keep=--property=KillMode=process
+case $name in bash|zsh|git|gh|glab|ssh|node|npx|python3|ffmpeg|secret-tool|tailscale) keep=--property=KillMode=control-group;; esac
+set -- /usr/bin/env "$name" "$@"
+for v in $(env -0 | tr '\n' ' ' | tr '\0' '\n' | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
+  case $v in PWD|OLDPWD|SHLVL|_|HOSTNAME|PATH|OUTSIDE|PLANNOTATOR) ;; *) set -- "--setenv=$v" "$@";; esac
+done
+# Without a login path, systemd's own is taken: the one of the image names folders that the computer may not have.
+case $PATH in /opt/outside/bin:/usr/local/bin:/usr/bin:/bin) ;; *) set -- --setenv=PATH="${PATH#/opt/outside/bin:}" "$@";; esac
+exec /opt/outside/systemd-run --user --pipe --wait --collect --quiet --expand-environment=no "$keep" --working-directory="$PWD" "$@"

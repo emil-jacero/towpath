@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+"""Tries Plannotator in its container, with throwaway messages beside the real ones.
+
+  PLAYWRIGHT=<folder with node_modules/playwright-core> python3 tests/container.py [check ...]
+
+Needs Docker, a browser of Playwright, Tailscale and Claude Code. The check `agents` starts AGENTS (5) short sessions of
+Claude Code in this folder, on your account, and removes them. `tailnet` publishes an empty Inbox for some seconds.
+PROGRAM=<file> takes Plannotator from there and does not download it. PICTURES=<folder> keeps the pictures.
+"""
+import hashlib
+import json
+import os
+import pty
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+CACHE = Path.home() / ".cache/towpath-tests"
+VERSIONS = dict(l.split("=", 1) for l in (REPO / "installer/versions").read_text().splitlines() if l and l[0] != "#")
+SESSION = "claude-code:11111111-2222-4333-8444-555555555555"
+CACHE.mkdir(parents=True, exist_ok=True)
+TRY = Path(tempfile.mkdtemp(prefix="try-", dir=CACHE.resolve()))
+PICTURES = Path(os.environ.get("PICTURES", TRY))
+HERE, PROJECT, START = TRY / "container", TRY / "project", TRY / "bin/plannotator"
+ENV = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "PLANNOTATOR", "NO_ANON"))}
+ENV |= {"PLANNOTATOR_CONTAINER_HOME": str(HERE), "PLANNOTATOR_CONTAINER_TRY": str(TRY),
+        "PLANNOTATOR_DATA_DIR": str(TRY / "data"), "PLANNOTATOR_BROWSER": "none"}
+IMAGE = f"towpath-test/plannotator:{VERSIONS['plannotator']}"
+
+
+def run(*argv, cwd=PROJECT, env=None, stdin="", timeout=60):
+    done = subprocess.run([str(a) for a in argv], cwd=cwd, env=ENV | (env or {}), input=stdin, text=True,
+                          capture_output=True, timeout=timeout)
+    return done.returncode, done.stdout, done.stderr
+
+
+def plannotator(*argv, **more):
+    return run(START, *argv, **more)
+
+
+def container():
+    return "plannotator-" + run("sh", "-c", f"printf %s '{HERE}' | cksum")[1].split()[0]
+
+
+def call(tool, session=None, **fields):
+    code, out, err = plannotator("inbox", "call", tool, "-", stdin=json.dumps(fields),
+                                 env={"PLANNOTATOR_SESSION_TAG": session} if session else None)
+    assert code == 0, f"{tool}: {out} {err}"
+    return out
+
+
+def send(subject, body, **more):
+    out = call("send_message", SESSION, subject=subject, body=body, project_path=str(more.pop("project", PROJECT)), **more)
+    return re.search(r"thread_id\W+(msg_\w+)", out)[1], re.search(r"http://localhost:\d+/", out)[0], out
+
+
+def thread(id):
+    return call("read_thread", thread_id=id, format="full")
+
+
+def until(what, seconds, every=0.3):
+    end = time.time() + seconds
+    while time.time() < end:
+        if found := what():
+            return found
+        time.sleep(every)
+    return None
+
+
+def press(address, name, *steps):
+    code, out, err = run("node", REPO / "tests/press.mjs", address, PICTURES / f"{name}.png", *steps)
+    assert code == 0, out + err
+
+
+def ask(url, path, body=None):
+    request = urllib.request.Request(url.rstrip("/") + path, None if body is None else json.dumps(body).encode(),
+                                     {"Content-Type": "application/json", "Origin": url.rstrip("/")})
+    return urllib.request.urlopen(request, timeout=5).read().decode()
+
+
+def answers(url):
+    try:
+        with socket.create_connection(("127.0.0.1", int(re.search(r":(\d+)", url)[1])), 1):
+            return True
+    except OSError:
+        return False
+
+
+def opened(name, argv, **more):
+    """Starts a call that opens a browser. A small program in place of the browser writes the address down."""
+    browser, found = TRY / f"browser-{name}", TRY / f"address-{name}"
+    browser.write_text(f'#!/bin/sh\necho "$1" > {found}.part && mv {found}.part {found}\n')
+    browser.chmod(0o755)
+    process = subprocess.Popen([str(a) for a in argv], cwd=PROJECT, text=True, env=ENV | {"PLANNOTATOR_BROWSER": str(browser)},
+                               **{"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE} | more)
+    assert until(found.exists, 15), f"{name}: no browser was opened"
+    url = re.match(r"http://[^/\s]+", found.read_text())[0]
+    assert until(lambda: answers(url), 5), f"{name}: nothing answers at {url}"
+    return process, url
+
+
+# ---- the checks. Each says in its first line what holds when it passes.
+
+def version():
+    """It shows the version that Towpath names, and `update` changes nothing"""
+    assert VERSIONS["plannotator"] in plannotator("--version")[1]
+    said = "".join(plannotator("update")[1:])
+    assert "managed settings" in said, said
+    assert VERSIONS["plannotator"] in plannotator("--version")[1]
+
+
+def way_out():
+    """A program outside gets its arguments, input, folder and variables, and gives back output and exit code"""
+    inside = ["docker", "exec", "-i", "-w", str(PROJECT), "-e", "A_SECRET", container()]
+    code, out, err = run(*inside, "bash", "-c", 'X=own; echo "$0|$1|${X}|$X|$A_SECRET|%h|$(pwd)|$(cat)|$(hostname)"; echo e >&2; exit 7',
+                         "zero", "a 'b' \"c\" $d", stdin="in", env={"A_SECRET": "s 1"})
+    assert out.strip() == f"zero|a 'b' \"c\" $d|own|own|s 1|%h|{PROJECT}|in|{socket.gethostname()}", out
+    assert (code, err) == (7, "e\n"), (code, err)
+    for program in ("claude", "gh", "xdg-open"):
+        assert run(*inside, program, "--version")[1] == run(program, "--version")[1] != "", program
+    # The setup took the stand-in away, see there. This one looks for something that no keyring has.
+    run("docker", "exec", container(), "cp", "-P", "/opt/outside/bin/gh", TRY / "secret-tool")
+    assert run(*inside, TRY / "secret-tool", "lookup", "service", "towpath-test") == (1, "", ""), "the keyring does not answer"
+
+
+def run_button():
+    """Run runs on the computer, in the project's folder, with its programs and the saved secret it names"""
+    id, url, _ = send("Run", ":::secret\nTRIAL_KEY\nA trial.\n:::\n\n:::run\nSay where this runs\nA trial.\n\n```sh\n"
+                      ". /etc/os-release; echo \"on $ID in $PWD with $(command -v gh) length $(printf %s \"$TRIAL_KEY\" | wc -c)\"\n```\n:::")
+    press(f"{url}#thread={id}", "run", "wait=1500", "secret=four-and-more", "press=Save", "wait=1500", "press=Run", "wait=4000")
+    host = run("sh", "-c", '. /etc/os-release; echo "on $ID in"')[1].strip()
+    want = f"{host} {PROJECT} with {shutil.which('gh')} length 13"
+    assert until(lambda: want in thread(id), 10), want + "\n" + thread(id)[-900:]
+
+
+def agents():
+    """An agent started from the Inbox starts on the computer and answers, and a reply typed in the page wakes it"""
+    count, name = int(os.environ.get("AGENTS", 5)), socket.gethostname()
+    send("seed", "seed", project=REPO)
+    began = time.time()
+
+    def one(n):
+        time.sleep(n)
+        out = "".join(plannotator("inbox", "agents", "start", f"Trial {n} of {os.getpid()}. Answer in this thread with the output of the command hostname "
+                                  "and nothing else. Do nothing more.", "--project", REPO.name, "--agent", "claude-code",
+                                  "--model", "sonnet", "--effort", "low", cwd=REPO)[1:])
+        found = re.search(r"msg_\w+", out)
+        assert found, out
+        id = found[0]
+        mine = lambda: next((a for a in json.loads(plannotator("inbox", "agents", "list", "--json")[1])["agents"] if id in json.dumps(a)), {})
+        try:
+            assert until(lambda: name in thread(id), 100, 2), f"agent {n} was silent: {thread(id)[-600:]}"
+            first = time.time() - began
+            if n == 0:
+                url = re.search(r"http://localhost:\d+/", plannotator("inbox", "status")[1])[0]
+                press(f"{url}#thread={id}", "reply", "wait=1500", "press=Reply", "write=Now answer with 6 times 7, as a number only.", "send=", "wait=500")
+                assert until(lambda: re.search(r"\b42\b", thread(id)), 90, 2), f"the reply did not wake it: {thread(id)[-600:]}"
+            return round(first)
+        finally:
+            launch = until(lambda: mine().get("id"), 10)
+            plannotator("inbox", "agents", "stop", launch)
+            until(lambda: mine().get("state") == "ended", 10)
+            plannotator("inbox", "agents", "delete", launch, "--yes")
+            for session in json.loads(run("claude", "agents", "--json", "--all")[1]):
+                if f"Trial {n} of {os.getpid()}" in str(session.get("name")):
+                    run("claude", "rm", session["id"])
+
+    with ThreadPoolExecutor(count) as pool:
+        return f"{count} of {count}, after {sorted(pool.map(one, range(count)))} s"
+
+
+def tailnet():
+    """Over the tailnet the window opens, and after a stop Tailscale is set as it was before"""
+    before = run("tailscale", "serve", "status", "--json")[1]
+    log = open(TRY / "tailnet.log", "w")
+    inbox = subprocess.Popen([START, "inbox", "--no-open", "--no-connect", "--tailscale"], cwd=PROJECT, stdout=log, stderr=log,
+                             stdin=subprocess.DEVNULL, env=ENV | {"PLANNOTATOR_DATA_DIR": str(TRY / "data-tailnet")})
+    try:
+        found = until(lambda: re.search(r"https://[^\s/]+\.ts\.net[^\s]*", (TRY / "tailnet.log").read_text()), 25)
+        assert found, (TRY / "tailnet.log").read_text()
+        assert until(lambda: run("curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "10", found[0])[1] == "200", 20)
+    finally:
+        inbox.terminate()
+        inbox.wait(15)
+    assert until(lambda: run("tailscale", "serve", "status", "--json")[1] == before, 15), "Tailscale is set differently afterwards"
+
+
+def review():
+    """`review`, `annotate` and the review of a plan open the browser and give the answer back"""
+    process, url = opened("review", [START, "review"])
+    ask(url, "/api/feedback", {"approved": False, "feedback": "This line is odd.", "annotations": []})
+    assert "This line is odd." in process.communicate(timeout=10)[0]
+    process, url = opened("annotate", [START, "annotate", "note.md", "--gate", "--json"])
+    ask(url, "/api/approve", {})
+    assert '"approved"' in process.communicate(timeout=10)[0]
+    with open(PROJECT / "hook.json") as hook:
+        process, url = opened("plan", [START], stdin=hook)
+    ask(url, "/api/approve", {})
+    assert '"allow"' in process.communicate(timeout=10)[0]
+
+
+def stopped():
+    """When the caller of a review is stopped, by Ctrl-C, a signal or the end of its session, the review stops too"""
+    def ended(name, url):
+        assert until(lambda: not answers(url), 6), f"{name}: it still runs at {url}"
+
+    for how in (signal.SIGTERM, signal.SIGKILL):
+        process, url = opened(f"signal-{how}", [START, "annotate", "note.md"])
+        process.send_signal(how)
+        ended(how, url)
+    ours, theirs = pty.openpty()
+    process, url = opened("terminal", [START, "annotate", "note.md"], stdin=theirs, stdout=theirs, stderr=theirs, start_new_session=True)
+    os.write(ours, b"\x03")
+    ended("Ctrl-C", url)
+    process, url = opened("parent", ["sh", "-c", f"{START} < hook.json > plan.out & wait"])
+    process.kill()
+    ended("the end of the session", url)
+
+
+def attached():
+    """Files in the home folder and in /tmp can be attached"""
+    with tempfile.NamedTemporaryFile("w", suffix=".md", prefix="towpath-test-", dir="/tmp") as other:
+        other.write("# From tmp\n")
+        other.flush()
+        _, _, out = send("Files", "Two files.", attachments=[str(PROJECT / "note.md"), other.name])
+        assert len(json.loads(out[out.index("{"):])["attachments"]) == 2, out[:600]
+
+
+def gone():
+    """When the container is gone, or its program is another one, five calls at once start one container and one Inbox"""
+    for how in ("removed", "another program"):
+        if how == "removed":
+            run("docker", "rm", "-f", container())
+        else:
+            shutil.copy(HERE / "program", HERE / "new")
+            (HERE / "new").replace(HERE / "program")
+        with ThreadPoolExecutor(5) as pool:
+            ids = [r[0] for r in pool.map(lambda n: send(f"{how} {n}", "Hello."), range(5))]
+        assert len(set(ids)) == 5
+        inboxes = run("docker", "exec", container(), "pgrep", "-fc", f"^{START} inbox")[1].strip()
+        assert inboxes == "1", f"{how}: {inboxes} Inboxes"
+
+
+CHECKS = [version, way_out, run_button, agents, tailnet, review, stopped, attached]
+
+
+def setup():
+    for folder in (HERE, PROJECT, START.parent, TRY / "build"):
+        folder.mkdir()
+    program = Path(os.environ.get("PROGRAM", CACHE / f"plannotator-{VERSIONS['plannotator']}"))
+    if not program.exists():
+        address = f"https://github.com/backnotprop/plannotator/releases/download/v{VERSIONS['plannotator']}/plannotator-linux-x64"
+        subprocess.run(["curl", "-fsSL", "-o", program, address], check=True)
+    assert hashlib.sha256(program.read_bytes()).hexdigest() == VERSIONS["plannotator_sha256"], f"{program} is not the program that Towpath names"
+    shutil.copytree(REPO / "installer/image", TRY / "build", dirs_exist_ok=True)
+    shutil.copy(program, TRY / "build/plannotator")
+    subprocess.run(["docker", "build", "-q", "--build-arg", f"BASE={VERSIONS['base_image']}", "--target", "on-a-computer", "-t", IMAGE,
+                    TRY / "build"], check=True, stdout=subprocess.DEVNULL)
+    shutil.copy(program, HERE / "program")
+    (HERE / "program").chmod(0o755)
+    (HERE / "image").write_text(IMAGE + "\n")
+    shutil.copy(REPO / "installer/plannotator", START)
+    (PROJECT / "note.md").write_text("# A note\n\nOne line.\n")
+    (PROJECT / "hook.json").write_text(json.dumps({"session_id": SESSION[12:], "hook_event_name": "PermissionRequest", "tool_name": "ExitPlanMode",
+                                                   "permission_mode": "plan", "cwd": str(PROJECT), "tool_input": {"plan": "# A plan\n\nOne step."}}))
+    for command in (["init", "-q"], ["add", "note.md"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "one"]):
+        subprocess.run(["git", "-C", PROJECT, *command], check=True)
+    (PROJECT / "note.md").write_text("# A note\n\nAnother line.\n")
+    assert plannotator("--version")[0] == 0
+    # Without secret-tool the trial keeps its secret in its own folder, and not in the person's keyring.
+    run("docker", "exec", container(), "rm", "/opt/outside/bin/secret-tool")
+    log = open(TRY / "inbox.log", "w")
+    subprocess.Popen([START, "inbox", "--no-open", "--no-connect"], cwd=PROJECT, env=ENV, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+    assert until(lambda: "http" in (TRY / "inbox.log").read_text(), 15), (TRY / "inbox.log").read_text()
+
+
+def judge(check):
+    began = time.time()
+    try:
+        said, good = check(), True
+    except Exception as e:  # noqa: BLE001  a failed check must not stop the others
+        said, good = f"{type(e).__name__}: {str(e)[:1200]}", False
+    print(f"{'ok  ' if good else 'FAIL'} {check.__name__:10} {time.time() - began:5.0f} s  {check.__doc__}{f'  ({said})' if said else ''}", flush=True)
+    return good
+
+
+if __name__ == "__main__":
+    wanted = sys.argv[1:]
+    try:
+        setup()
+        with ThreadPoolExecutor(len(CHECKS)) as pool:
+            good = list(pool.map(judge, [c for c in CHECKS if not wanted or c.__name__ in wanted]))
+        if not wanted or "gone" in wanted:
+            good.append(judge(gone))
+    finally:
+        run("docker", "exec", container(), START, "inbox", "stop", cwd=CACHE)
+        run("docker", "rm", "-f", container(), cwd=CACHE)
+        shutil.rmtree(TRY)
+    sys.exit(not all(good))

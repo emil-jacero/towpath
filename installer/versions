@@ -1,0 +1,5 @@
+# The versions that this Towpath was tried with. No other file names a version.
+plannotator=0.29.51
+plannotator_sha256=67cbddb9a008d8b9ef64667630d527d488154f45a96edf9364f7c73d26457150
+plannotator_commit=148120819c641cff3468b248cc57d082e78d33e4
+base_image=debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979

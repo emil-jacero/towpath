@@ -1,0 +1,58 @@
+#!/bin/sh
+# plannotator <anything>: hands the call to Plannotator in its container, and starts the container when it does not run.
+# Put in place by Towpath. The container sees the home folder and /tmp.
+set -u
+here=${PLANNOTATOR_CONTAINER_HOME:-$HOME/.local/share/plannotator-container}
+fail() { echo "plannotator: $*" >&2; exit 1; }
+image=$(cat "$here/image" 2> /dev/null) || fail "$here/image is missing. Run the installer of Towpath again."
+me=$(realpath "$0") home=$(realpath "$HOME") session=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+name=plannotator-$(printf %s "$here" | cksum | cut -d' ' -f1)
+# The session folder is a new one after each login, and the container would go on with the old.
+stamp="$image $(stat -c %d:%i "$session" "$here/program" 2>&1 | tr '\n' ' ')"
+runs() { [ "$(docker inspect -f '{{.State.Running}} {{index .Config.Labels "stamp"}}' "$name" 2> /dev/null)" = "true $stamp" ]; }
+
+start() {
+  docker version > /dev/null 2>&1 || fail "Docker does not answer, and Plannotator runs in a container of it."
+  [ -d "$session" ] || fail "$session is missing. Plannotator needs a session of yours on this computer."
+  if docker inspect "$name" > /dev/null 2>&1; then
+    docker exec "$name" "$me" inbox stop > /dev/null 2>&1  # so that it takes its address in the tailnet down
+    docker rm -f "$name" > /dev/null
+  fi
+  # Which programs the computer has, by the path that a login gives.
+  has=$("${SHELL:-/bin/sh}" -lc 'for p in agy amp claude codex copilot cursor-agent dsh ffmpeg gemini gh glab jj kiro-cli node npx omp opencode opencode2 pi python3 qwen secret-tool ssh tailscale vibe wl-copy xclip xdg-open xsel; do command -v $p > /dev/null && printf "%s " $p; done' 2> /dev/null)
+  set -- --mount "type=bind,src=$home,dst=$home,bind-propagation=rslave"
+  [ "$home" = "$HOME" ] || set -- "$@" --mount "type=bind,src=$home,dst=$HOME,bind-propagation=rslave"
+  # Only for tests: the home folder cannot be written to, except for this one folder.
+  if [ -n "${PLANNOTATOR_CONTAINER_TRY:-}" ]; then
+    try=$(realpath "$PLANNOTATOR_CONTAINER_TRY")
+    set -- --mount "type=bind,src=$home,dst=$home,readonly" --mount "type=bind,src=$try,dst=$try"
+    [ "$home" = "$HOME" ] || set -- "$@" --mount "type=bind,src=$home,dst=$HOME,readonly"
+  fi
+  [ ! -e /etc/localtime ] || set -- "$@" --mount "type=bind,src=$(realpath /etc/localtime),dst=/etc/localtime,readonly"
+  # The program lies inside under the path that this script has outside: Plannotator tells agents its own path.
+  docker run -d --name "$name" --label "stamp=$stamp" --user "$(id -u):$(id -g)" --network host --pid host --security-opt label=disable \
+    "$@" --mount type=bind,src=/tmp,dst=/tmp --mount "type=bind,src=$session,dst=$session" \
+    --mount type=bind,src=/etc/passwd,dst=/etc/passwd,readonly --mount type=bind,src=/etc/group,dst=/etc/group,readonly \
+    --mount "type=bind,src=$here/program,dst=$me,readonly" \
+    -e "HOME=$HOME" -e "OUTSIDE=$has" -e "PLANNOTATOR=$me" -e "XDG_RUNTIME_DIR=$session" -e "DBUS_SESSION_BUS_ADDRESS=unix:path=$session/bus" \
+    "$image" > /dev/null || fail "the container did not start"
+  for _ in $(seq 50); do docker exec "$name" test -e /opt/outside/bin/.ready 2> /dev/null && return; sleep 0.1; done
+  fail "the container did not get ready: $(docker logs "$name" 2>&1 | tail -n 1)"
+}
+if ! runs; then
+  exec 9> "$here/lock"; flock 9
+  runs || start 9>&-
+  exec 9>&-
+fi
+
+at=$(pwd -P)
+case $at/ in "$home"/*|/tmp/*) at=$PWD;; *)
+  echo "plannotator: its container sees your home folder and /tmp, and not $at" >&2; at=/;;
+esac
+# `call` ends the program inside when this process, which becomes `docker exec`, is gone.
+set -- "$name" /opt/outside/call $$ "$me" "$@"
+for v in $(env -0 | tr '\n' ' ' | tr '\0' '\n' | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
+  case $v in PWD|OLDPWD|SHLVL|_|HOSTNAME|PATH|LD_*|OUTSIDE|PLANNOTATOR|PLANNOTATOR_CONTAINER_*) ;; *) set -- -e "$v" "$@";; esac
+done
+[ ! -t 0 ] || [ ! -t 1 ] || set -- -t "$@"
+exec docker exec -i -w "$at" "$@"
