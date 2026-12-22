@@ -294,7 +294,7 @@ do_guards() {
 git_knows() { at_least "$git_asks" "$(number git)"; }
 
 ok_guides() { "$here/guides" --check && [ "$(cat "$own/clone" 2> /dev/null)" = "$clone" ] && [ "$(launcher)" = "$(cat "$command" 2> /dev/null)" ]; }
-say_guides() { echo "  Guides        to $claude/skills, and the command towpath"; }
+say_guides() { echo "  Guides        to $claude/skills, their helper to $claude/agents, and the command towpath"; }
 do_guides() {
   step "The guides and the command towpath are put in place"
   "$here/guides" || exit 1
@@ -449,7 +449,7 @@ update() {
 }
 
 remove() {
-  echo "Towpath $(name) goes from this computer: its guides in $claude/skills, the command towpath, and $own."
+  echo "Towpath $(name) goes from this computer: its guides in $claude/skills, their helper in $claude/agents, the command towpath, and $own."
   echo "Plannotator, its container, your messages, your threads and this clone stay."
   confirm "${1:-}"
   # First the settings: they name a program that goes away with the guides.

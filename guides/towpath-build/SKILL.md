@@ -24,6 +24,14 @@ hooks:
 
 Open the thread as [the journal form](../towpath-forms/journal.md) says: $ARGUMENTS. The plan and the journal are all that you need. When something is missing in them, that is worth a line under findings, because the next session would miss it too.
 
+## Who does the work
+
+You, unless the settings of the repo name `build.model` or `build.effort`. Then one helper does everything below, and you talk with the person:
+
+- Start it with the Agent tool, as the type `towpath-worker`, with exactly the values that are named. Give it the path of the thread folder, of the project and of this guide, and nothing about what you expect.
+- Pass its question on as it stands, and hand the answer to the same helper. When it is gone, a new one goes on from the files.
+- When it is done, look for yourself that every piece is committed and that the report stands.
+
 ## What must hold
 
 - **One piece at a time, in the order of the plan.** Try each piece as its proof in the plan says, on the real thing where you can. Keep the output of what you ran in `evidence/`. A script without its result proves nothing to those who come after.

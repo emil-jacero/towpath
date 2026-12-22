@@ -49,6 +49,7 @@ The question to ask is: *if the agent gets this wrong once, can you take it back
 | **Guides** | One short text for each phase: what to reach, what must hold, and why | Text |
 | **Forms** | One short pattern each for the journal, a question, a message, a plan, a report and the text of a pull request | Text |
 | **Guards** | Stop an act that cannot be taken back | Small programs that Claude Code calls before an act |
+| **Helper type** | `towpath-worker`: does one job of a phase, such as the whole of Build, with the model that the repo names. It talks with the agent that started it, never with the person | Text, with the guards and the keeper in its head |
 | **Keepers** | Save what must not be lost, such as the state of the thread before a conversation is shortened | Small programs that Claude Code calls at fixed moments |
 | **Thread folder** | Everything about one piece of work | Files |
 | **Project knowledge** | What later threads must know: decisions, words, standards, how to run and try the project | Files in the project |
@@ -165,5 +166,4 @@ This uses a real thread, so its files stay on one computer. The result and the s
 | **How the commands are named.** A command named just `ship` is not loaded, because Claude Code has [one of its own](https://code.claude.com/docs/en/skills) | `/towpath-idea`, `/towpath-build`, `/towpath-verify`, `/towpath-ship` | The design of the interfaces |
 | **The language of the programs** | `sh`, and Python where a file with structure is read or changed. The installer and the guards are made so | What the eval suite must do |
 | **`/goal` of Claude Code** keeps the agent going until something is true. A person has to type it | Try it for Build, where "done" can be stated | An experiment |
-| **Whether the guards must also reach helper agents** | The guards do, through the settings of Claude Code. [The keeper does not](guards.md#what-they-do-not-reach), and in the guides a helper only checks | A helper that builds |
 | **How much one thread reads of the project knowledge** | Little: an index first, and the rest when it is needed | The recordings of the eval suite |

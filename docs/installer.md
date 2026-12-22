@@ -22,7 +22,7 @@ Linux with systemd on an Intel or AMD processor, Docker that you may use without
 | `towpath update` | Brings the clone to the branch main in its newest state, and installs that. Refuses when the clone has changes of its own | as `install` |
 | `towpath remove` | Takes away the guides, the guards with their entries in the settings, and the command. Restart sessions of Towpath that are still open: they stop at every command. Plannotator, your messages and your threads stay | as `install` |
 
-Run `install` in a terminal, and `update` too when it brings a new Plannotator: they restart it, and refuse when its Run button starts them. An update of the guides alone also works from the button. `install`, `update` and `remove` take `--yes`, for a run without a terminal. The command uses the clone that you installed from, so keep it where it is. `./install.sh <folder>` copies only the guides into a folder, and `./install.sh --remove <folder>` takes them out again.
+Run `install` in a terminal, and `update` too when it brings a new Plannotator: they restart it, and refuse when its Run button starts them. An update of the guides alone also works from the button. `install`, `update` and `remove` take `--yes`, for a run without a terminal. The command uses the clone that you installed from, so keep it where it is. `./install.sh <folder>` copies only the guides into a folder, and their helper into `agents` beside it, and `./install.sh --remove <folder>` takes them out again.
 
 **Open sessions of Claude Code** keep the old plugin until you restart them. After an update from a Towpath whose guards were not in the settings yet, an open session of Towpath cannot push until then. **Open reviews end** when an installed Plannotator gets a new version or is repaired.
 
@@ -32,6 +32,7 @@ Run `install` in a terminal, and `update` too when it brings a new Plannotator: 
 | --- | --- |
 | `~/.local/bin/plannotator` | A short script that hands each call into the container |
 | `~/.local/bin/towpath` | The command |
+| `~/.claude/agents/towpath-worker.md` | The helper that does Build or a job of Verify |
 | `~/.claude/skills/` | The guides, and Plannotator's own commands in place of yours, which are kept |
 | `~/.claude/rules/plannotator-inbox.md` | Plannotator puts it there when its Inbox starts. Every session of Claude Code reads it: how to use the Inbox |
 | `~/.claude/settings.json` | Three switches under `env`: `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`. The entries of [the guards](guards.md#how-a-session-is-known): a hook under `PreToolUse`, and the variables `GIT_CONFIG_…`. They act only in sessions of Towpath. The source of Plannotator's plugin, fixed to the version |

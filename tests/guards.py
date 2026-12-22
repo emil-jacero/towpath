@@ -384,6 +384,15 @@ def keeper(top):
     copy.ask(None, "Agent", guard="keep-work.sh")
     if len(sh(project, "git for-each-ref refs/towpath/kept").splitlines()) != 2:
         wrong.append("one copy before a helper starts, and none before a harmless command")
+    # A helper stands beside the project and goes there in each command.
+    sh(copy.at, "cp -r project 'my project'")
+    for i, command in enumerate(("cd project && git checkout -- a", "cd x; git -C project clean -fd", "cd 'my project' && git checkout -- a", f'cd "{copy.at}/project" && rm c', "ls; cd project")):
+        there = copy.at / ("my project" if "my" in command else "project")
+        sh(there, f"echo {i} > d")
+        copy.ask(command, cwd=".", guard="keep-work.sh")
+        copies = sh(there, "for r in $(git for-each-ref --format='%(refname)' refs/towpath/kept); do git show $r:d; done", good=False).splitlines()
+        if (str(i) in copies) != ("ls" not in command):
+            wrong.append(f"the wrong work was kept from the folder beside the project: {command}")
     return wrong
 
 

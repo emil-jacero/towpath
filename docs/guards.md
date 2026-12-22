@@ -25,9 +25,9 @@ They protect against mistakes and habits, not against intent. The note that a ve
 
 ## The four programs
 
-They stand in [`guides/towpath-guards/`](../guides/towpath-guards/) and are installed with the guides. Each guide names the first two in its head, as [hooks of a skill](https://code.claude.com/docs/en/hooks#hooks-in-skills-and-agents). So they run in a session from the moment a guide is opened there, and in no other session. The two that stop something also stand in the settings of Claude Code, because the hooks of a guide do not run in helper agents, nor after a session was closed and resumed.
+They stand in [`guides/towpath-guards/`](../guides/towpath-guards/) and are installed with the guides. Each guide names the first two in its head, and so does [the helper type of Towpath](../guides/towpath-worker.md), as [hooks of a skill](https://code.claude.com/docs/en/hooks#hooks-in-skills-and-agents). So they run in a session from the moment a guide is opened there, and in no other session. The two that stop something also stand in the settings of Claude Code, because the hooks of a guide do not run in other helpers, nor after a session was closed and resumed.
 
-**`keep-work.sh`** never blocks anything. When a command looks as if it could throw work away, and there is something to lose, it saves the whole state of the project into git, in a place of its own: `refs/towpath/kept/<time>`. The files, the index and the branches stay as they are. To list the copies: `git for-each-ref refs/towpath/kept`. To get a file back: `git show <name of the copy>:<file>`.
+**`keep-work.sh`** never blocks anything. When a command looks as if it could throw work away, and there is something to lose, it saves the whole state of the project into git, in a place of its own: `refs/towpath/kept/<time>`. It looks into the folder in which the session stands, and into those that the command goes to with `cd` or `git -C`. The files, the index and the branches stay as they are. To list the copies: `git for-each-ref refs/towpath/kept`. To get a file back: `git show <name of the copy>:<file>`.
 
 **`leave-to-person.py`** reads the text of each command before it runs. It looks for what git cannot see: a merge or a release on GitHub, and a push that goes round git's check. It stops a call of GitHub whose act it cannot see, such as `gh pr $act`. A text that only names such an act, for example in the message of a commit, goes through. When it stops a command, it tells the agent what to do instead.
 
@@ -98,7 +98,8 @@ It needs git 2.54. Where git does not ask, `leave-to-person.py` stops every push
 ## What they do not reach
 
 - **A session that was forked,** by `--fork-session`, `/fork` or `/branch`. It has the whole conversation and a new name, and nothing tells Towpath where it came from. No guard runs there until a guide is opened.
-- **The keeper in a helper agent or after a resume.** `keep-work.sh` stands only in the guides. What is on the disk is saved before a helper starts.
+- **The keeper in a helper that is not of the type `towpath-worker`, or after a resume.** What is on the disk is saved before a helper starts.
+- **The keeper, when a command names its folder in a variable,** such as `cd "$P" && git reset --hard`.
 - **An act hidden in a script file or in another language,** when it is not a push. Also a robot of the project that merges when it sees a label or a comment, and a release that starts by itself, such as `gh workflow run` or `npm publish`. Nor an alias of git that holds `--no-verify` already, or a merge by another program, such as `hub` or `glab`.
 - **A session that may not read `~/.towpath/sessions`,** because its sandbox hides the home folder. Git finds no note there, and does not ask.
 - **In the copies:** files that git is told to ignore, projects without git, and folders outside the project in which the session stands.
