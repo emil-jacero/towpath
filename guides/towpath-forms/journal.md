@@ -20,7 +20,7 @@ A thread is one piece of work from the idea to the finished result, and it is it
 ```markdown
 # <what the person will have at the end, in one line>
 
-**Project:** <folder> · **Branch:** <name> · **Messages:** <where the thread talks with the person>
+**Project:** <folder> · **Branch:** <name> · **Pull request:** <its number, once there is one> · **Messages:** <where the thread talks with the person>
 **Next:** <the phase, and the very next act, so that a session that knows nothing can start>
 
 ## Idea

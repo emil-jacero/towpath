@@ -47,7 +47,7 @@ The question to ask is: *if the agent gets this wrong once, can you take it back
 | --- | --- | --- |
 | **Installer** | Puts Towpath and its Plannotator on the computer, in a fixed version. Checks them, updates them, removes them. Asks for a lowest version of what the computer brings itself | A program |
 | **Guides** | One short text for each phase: what to reach, what must hold, and why | Text |
-| **Forms** | One short pattern each for a question, a message, a plan and a report | Text |
+| **Forms** | One short pattern each for the journal, a question, a message, a plan, a report and the text of a pull request | Text |
 | **Guards** | Stop an act that cannot be taken back | Small programs that Claude Code calls before an act |
 | **Keepers** | Save what must not be lost, such as the state of the thread before a conversation is shortened | Small programs that Claude Code calls at fixed moments |
 | **Thread folder** | Everything about one piece of work | Files |
@@ -63,6 +63,7 @@ Three things in the picture are not part of Towpath: Claude Code, Plannotator, a
 These limits keep a change in one place from spreading. The first one answers the problem that started this project: Plannotator changes often, and each change cost work in Idea to Code.
 
 - **Only the forms know how Plannotator writes a question.** A guide says "ask", and never how. When Plannotator changes its format, one form changes. When Plannotator is off, the same question goes to the chat.
+- **Only the form for a pull request knows how GitHub is told about it.** A guide says when it is opened and what it shows.
 - **Only the installer knows versions.** The journal form knows one command of it, `towpath check --short`, and passes on what it says.
 - **Only the installer knows that Plannotator runs in a container.** For everything else it is the command `plannotator`.
 - **Project knowledge knows nothing of Towpath.** It is plain text that a person or another tool can read, and it stays useful if Towpath is removed.

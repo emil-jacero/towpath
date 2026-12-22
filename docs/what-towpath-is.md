@@ -42,7 +42,7 @@ The picture shows one thread, from the idea to the result.
 | Phase | What it must reach | The person |
 | --- | --- | --- |
 | **Idea** | Everybody knows what is wanted, what is not, and how it will be proved | Answers questions, then approves the plan |
-| **Build** | The work is done, piece by piece, and each piece is tried | Is asked only when the plan turns out wrong |
+| **Build** | The work is done, piece by piece, and each piece is tried | Is asked only when the plan turns out wrong. Can follow the pieces in a draft pull request |
 | **Verify** | The result was used the way a person would use it, and it does what the plan says | Is told what was found |
 | **Ship** | The result is out, and what was learned is kept | Approves the result before it leaves |
 

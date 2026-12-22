@@ -33,7 +33,8 @@ Open the thread as [the journal form](../towpath-forms/journal.md) says: $ARGUME
 - **Leaving the plan is allowed, silently leaving it is not.** Small and easy to undo: do it, and write in the journal what the plan said, what you did and why. When it changes what the person gets, stop and ask, in [the question form](../towpath-forms/question.md).
 - **What the person says during the build goes into the journal at once,** in their words. Later sessions see only the files.
 - **Stay in the task.** What you meet on the way and leave alone, such as a bug next door or a weak spot in the code, goes into `findings.md`.
-- Commit each piece on a branch of its own when the project is in git. Nothing leaves this computer in this phase.
+- When the project is in git, the work has a branch of its own, and each piece is committed when it is proved.
+- **The person can follow the work in a draft pull request.** When the first piece is committed, push the branch and open a draft. Push each further piece when it is proved, and tick it off in the text, as [the form](../towpath-forms/pull-request.md) shows. With no remote, or when its server refuses or does not answer, go on building without it and say so in the report and in your message. Nothing else leaves this computer in this phase.
 
 Work alone through the pieces. The person hears from you when a large piece is finished, in [the message form](../towpath-forms/message.md), and is asked only when the plan turns out wrong.
 

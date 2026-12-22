@@ -36,7 +36,7 @@ They are apart because each one crowds out the other. A session that was told to
 ## What you do with the findings
 
 - Look at each finding yourself before you act on it: see it happen, or read the lines.
-- Fix what breaks the plan, with a test that keeps it fixed where that is possible, and commit it like any other piece of the work. Then look again at what the fix touched, and only there. Two rounds at most. What is left after that goes to the person, because more rounds mostly find faults in the fixes.
+- Fix what breaks the plan, with a test that keeps it fixed where that is possible, and commit it like any other piece of the work. When the thread has a draft pull request, push it there too. Then look again at what the fix touched, and only there. Two rounds at most. What is left after that goes to the person, because more rounds mostly find faults in the fixes.
 - When the plan contradicts itself, ask the person which side holds, and correct the plan.
 - A remark that breaks nothing goes into `findings.md`.
 
