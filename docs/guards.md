@@ -80,7 +80,23 @@ They also stop some harmless things: `git push --dry-run` to the main branch, a 
 
 Settings of git that somebody hands to Claude Code in the variables `GIT_CONFIG_…` of their own shell do not arrive there any more: the settings of Claude Code replace them.
 
+## Decided
+
+| Decision | Why |
+| --- | --- |
+| Git checks a push, and no program reads the command for it | A reader of commands was got past in several hundred ways, everyday ones among them. Git knows the real branch and commit |
+| The guards stand in the settings of Claude Code, not in the person's settings of git and not in each project | A fault in them would stop the person's own pushes too, and the hooks of a project belong to the project |
+| No stand-in for `gh` in the search path | It would see each merge exactly, but it would sit in front of a program of the person in every terminal |
+| "Is this session noted?" stands in the entry, not in the program | A program that is broken or gone then stops no other session |
+| What fails or cannot tell stops the act | A push that waits costs a minute. One that should not have gone out can cost much more |
+| The server is asked for its main branch at each push | What a clone noted about it can be out of date |
+| Tags and releases are left to the person, like the main branch | A tag can start a release. A repo will be able to allow it, [issue 2](https://github.com/emil-jacero/towpath/issues/2) |
+| What the person types with `!` in a session of Towpath is stopped like a push of the agent | Git cannot tell the two apart, and their own terminal is always free |
+| The agent may replace its own commits on its own branch, also by force | What counts is whether this computer has seen the work that goes away |
+
 ## Open points
 
+- **A forked session** has no guard at first. Claude Code would have to name the session that it came from.
+- **A project's own hook before a push** still runs after Towpath has refused, so slow tests run for nothing.
 - **How long the copies are kept.** They take little room, but nobody clears them yet.
 - **What happens when the person asked for the act in words.** For now there is no exception: the button is one press.
