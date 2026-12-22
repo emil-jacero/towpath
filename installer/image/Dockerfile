@@ -16,7 +16,7 @@ ENV NO_ANON_PING=1 PLANNOTATOR_UPDATE_CHECK=0 PLANNOTATOR_AUTO_UPDATE=0
 FROM plannotator AS on-a-computer
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends systemd > /dev/null && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /opt/outside/bin && chmod 1777 /opt/outside/bin && mv /usr/bin/systemd-run /opt/outside/systemd-run
-COPY --chmod=755 call outside start /opt/outside/
+COPY --chmod=755 call outside start until-gone /opt/outside/
 RUN rm /usr/bin/bash && ln -s /opt/outside/outside /usr/bin/bash && ln -s /opt/outside/outside /usr/bin/zsh
 ENV PATH=/opt/outside/bin:/usr/local/bin:/usr/bin:/bin
 CMD ["/opt/outside/start"]

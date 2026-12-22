@@ -10,7 +10,7 @@ It lists what it will do and waits for your yes. It asks for no administrator pa
 
 ## What it needs
 
-Linux on an Intel or AMD processor, Docker that you may use without a password, and Claude Code, git, jq, python3 and gh. The lowest versions stand in [`installer/versions`](../installer/versions). It names what is missing or too old, and changes nothing then.
+Linux with systemd on an Intel or AMD processor, Docker that you may use without a password, and Claude Code, git, jq, python3, gh, curl and flock. `~/.local/bin` must be in your PATH. The lowest versions stand in [`installer/versions`](../installer/versions). It names what is missing or too old, and changes nothing then.
 
 ## The commands
 
@@ -19,12 +19,12 @@ Linux on an Intel or AMD processor, Docker that you may use without a password, 
 | `./install.sh`, or `towpath install` | Makes everything as the file of versions says. A second run changes nothing, and a run that was cut off is finished by the next one | 0 done, 1 failed, 2 refused: something is missing, or no yes |
 | `towpath check` | One line for each part: wanted and found | 0 all as wanted, 1 something differs |
 | `towpath check --short` | One line when a version or a switch has moved, else nothing. Each phase runs it when it opens a thread | always 0 |
-| `towpath update` | Brings the clone to the newest main and installs that. Refuses when the clone has changes of its own | as `install` |
+| `towpath update` | Brings the clone to the branch main in its newest state, and installs that. Refuses when the clone has changes of its own | as `install` |
 | `towpath remove` | Takes away the guides and the command. Plannotator, your messages and your threads stay | as `install` |
 
-`install`, `update` and `remove` take `--yes`, for a run without a terminal. `./install.sh <folder>` copies only the guides into a folder, and `./install.sh --remove <folder>` takes them out again.
+`install`, `update` and `remove` take `--yes`, for a run without a terminal. The command uses the clone that you installed from, so keep it where it is. `./install.sh <folder>` copies only the guides into a folder, and `./install.sh --remove <folder>` takes them out again.
 
-**Open sessions of Claude Code** keep the old plugin until you restart them.
+**Open sessions of Claude Code** keep the old plugin until you restart them. **Open reviews end** when an installed Plannotator gets a new version or is repaired.
 
 ## What it changes for you
 
@@ -32,14 +32,17 @@ Linux on an Intel or AMD processor, Docker that you may use without a password, 
 | --- | --- |
 | `~/.local/bin/plannotator` | A short script that hands each call into the container |
 | `~/.local/bin/towpath` | The command |
-| `~/.claude/skills/` | The guides, and Plannotator's own commands |
+| `~/.claude/skills/` | The guides, and Plannotator's own commands in place of yours, which are kept |
+| `~/.claude/rules/plannotator-inbox.md` | Plannotator puts it there when its Inbox starts. Every session of Claude Code reads it: how to use the Inbox |
 | `~/.claude/settings.json` | Three switches under `env`: `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`. The source of Plannotator's plugin, fixed to the version |
-| `~/.plannotator/config.json` | The question whether you star Plannotator on GitHub counts as answered |
+| `~/.plannotator/config.json` | Two of its windows count as seen, because they would ask GitHub and its makers for something: the question for a star, and the offer to connect other agents. You find that under Settings, Agents |
 | gh | `telemetry` is `disabled` |
 
 Your messages stay in `~/.plannotator`. Before Plannotator changes its version they are copied, and the last two copies are kept.
 
 **The price of `DISABLE_TELEMETRY`:** Claude Code then also loses the features that it switches on from outside. These are `/ship`, `/steward`, `/import`, the large cloud review, and others in [its documentation](https://code.claude.com/docs/en/env-vars).
+
+**The price of the lock on Plannotator:** it makes no share links, reaches no phone outside your tailnet, and reads web pages itself instead of through the service Jina.
 
 ## How it is made
 
@@ -65,16 +68,20 @@ flowchart LR
 | **Image** | `installer/image/Dockerfile` | Nothing of Towpath, and not the version: that is handed in |
 | **Way out** | `installer/image/outside` | It stands in for `bash`, `claude`, `gh`, `xdg-open` and others, and runs them on the computer |
 | **Start script** | `installer/plannotator` | The container and how to start it |
+| **Way back** | `installer/back` | What was there before Towpath. It lies beside that |
 
 - **The container is no wall.** It holds the version still. It shares your home folder, `/tmp`, the network, the process numbers and your session, because Plannotator's work is out there.
 - **It starts with the first call,** never at boot, because your session does not exist then. Each login gives a new session, and the container is then made anew.
-- **It sees only your home folder and `/tmp`.** A project on another disk cannot be reviewed or attached.
+- **It sees only your home folder and `/tmp`.** A project on another disk cannot be reviewed, and its files cannot be attached.
+- **Its git is the one of the image.** A program that your git settings call, such as git-lfs, is not found there, and a review of such files stays empty.
+- **`PLANNOTATOR_BROWSER` takes a name,** such as `firefox`, and no path outside your home folder.
 - **The lock** is Plannotator's own file for administrators, with `offline`, inside the image. The installer tries it before it changes anything, because a version that does not know the lock goes on with a mere warning. Plannotator knows it from 0.29.50 on.
-- **A stopped call stops inside too.** Docker does not pass that on, so a small loop in the container looks once a second whether the caller is still there.
+- **A stopped call stops on the other side too.** Neither Docker nor systemd passes that on, so a small loop looks whether the caller is still there, in both directions. Only agents, windows and the clipboard outlive their call.
+- **It cannot update itself.** For that it runs in the container under a path of its own, `~/.local/share/plannotator-container/plannotator`. "Check now" in its settings still asks GitHub for the newest version when you press it.
 
 ## What is still sent
 
-Plannotator has no switch for these. All but the last serve something that you see on the page.
+These serve something that you see on the page, and only the third has a switch: `PLANNOTATOR_GIT_REMOTE_CHECK=0`.
 
 | Request | Where to |
 | --- | --- |
@@ -107,15 +114,20 @@ python3 tests/install.py                         # the installer, in throwaway h
 **To the Plannotator that you had before Towpath:**
 
 ```sh
-plannotator inbox stop && plannotator --end-container
-cp ~/.local/share/plannotator-container/before/plannotator ~/.local/bin/plannotator
-claude plugin marketplace remove plannotator     # then add the source that you had
+~/.local/share/plannotator-container/before/back
 plannotator inbox --open
 ```
 
-Your messages from before lie in `~/.local/share/plannotator-container/messages/`. Copy them back only when the older version cannot read the present ones. Out of the container Plannotator updates itself and sends its reports again, unless you set `PLANNOTATOR_UPDATE_CHECK=0` and `NO_ANON_PING=1` for your whole login.
+It brings back the program, its commands and its plugin from where you had it. Out of the container Plannotator updates itself and sends its reports again, unless you set `PLANNOTATOR_UPDATE_CHECK=0` and `NO_ANON_PING=1` for your whole login. Your messages from before lie in `~/.local/share/plannotator-container/messages/`. Copy them back only when the older version cannot read the present ones.
 
-**To remove Plannotator as well:** after `towpath remove`, run the first line above. Then delete `~/.local/bin/plannotator` and `~/.local/share/plannotator-container/`, and run `claude plugin uninstall plannotator@plannotator`. `~/.plannotator` holds your messages.
+**To remove Plannotator as well,** after `towpath remove`. This also deletes the copies of your messages and what was there before Towpath. The messages themselves stay, in `~/.plannotator`.
+
+```sh
+plannotator inbox stop; plannotator --end-container
+docker image rm $(cat ~/.local/share/plannotator-container/image)
+claude plugin marketplace remove plannotator
+rm -r ~/.local/bin/plannotator ~/.local/share/plannotator-container ~/.claude/skills/plannotator* ~/.claude/rules/plannotator-inbox.md
+```
 
 **To switch the reports on again:** take the three switches out of `~/.claude/settings.json`, and run `gh config set telemetry enabled`.
 

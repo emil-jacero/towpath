@@ -75,6 +75,8 @@ say_plannotator() {
     echo "  Plannotator   $now -> $plannotator, in a container. All your projects use it."
     at_least "$now" "$plannotator" || echo "                That is OLDER than yours. It may not be able to read your newer messages."
   fi
+  echo "                It cannot send reports or update itself. Share links, and phones outside your tailnet, go away with that"
+  echo "                Its commands in $claude/skills are replaced. Yours are kept"
   if copies; then echo "  Messages      stay where they are, a copy is made first ($(du -sh "$data" 2> /dev/null | cut -f1))"; fi
 }
 copies() { [ -d "$data/inbox" ] && [ -n "$(version_now)" ] && [ "$(version_now)" != "$plannotator" ]; }
@@ -160,7 +162,8 @@ do_plannotator() {
   fi
 
   step "Plannotator $plannotator takes over"
-  rm "${work:?}/recipe/plannotator"; ln -s ../program "$work/recipe/plannotator"
+  # The recipe needs the program beside it. A second name for the same file takes no room, and Docker follows no links.
+  if checked "$box/program.new"; then ln -f "$box/program.new" "$work/recipe/plannotator"; else ln -f "$box/program" "$work/recipe/plannotator"; fi
   rm -rf "${box:?}/recipe"; mv "$work/recipe" "$box/recipe"
   mkdir -p "$claude/skills" "$(dirname "$start")"
   # Calls that come from now on wait for this lock, and find the new version when they go on.
@@ -171,14 +174,19 @@ do_plannotator() {
     # Everything that the start script reads is there before the script itself is, so one of the two always works.
     put_program
     if [ -e "$start" ]; then
+      # The first one stays under its plain name. One that came in later is kept under its version.
+      former=$box/before/plannotator
+      [ ! -e "$former" ] || cmp -s "$start" "$former" || former=$former-$(version_now)
       mkdir -p "$box/before"
-      cp -p "$start" "$box/before/plannotator.part" && mv "$box/before/plannotator.part" "$box/before/plannotator" || fail "Your former Plannotator could not be kept. Nothing was changed."
+      cp "$here/back" "$box/before/back"
+      cp -p "$start" "$box/before/plannotator.part" && mv "$box/before/plannotator.part" "$former" || fail "Your former Plannotator could not be kept. Nothing was changed."
     fi
   fi
   cp "$here/plannotator" "$start.new" && chmod 755 "$start.new" && mv "$start.new" "$start" || fail "$start could not be written. Your former Plannotator is still there."
-  if [ -n "$(inbox_pid)" ] && [ -x "$box/before/plannotator" ]; then "$box/before/plannotator" inbox stop > /dev/null 2>&1 9>&-; fi
+  former=${former:-$box/before/plannotator}
+  if [ -n "$(inbox_pid)" ] && [ -x "$former" ]; then "$former" inbox stop > /dev/null 2>&1 9>&-; fi
   if [ -n "$copy" ]; then  # once more, now that nothing writes there
-    cp -a --reflink=auto "$data" "$box/messages/part" && rm -rf "${copy:?}" && mv "$box/messages/part" "$copy"
+    cp -a --reflink=auto "$data" "$box/messages/part" && mv "$copy" "$copy-first" && mv "$box/messages/part" "$copy" && rm -rf "${copy:?}-first"
   fi
   put_program
   exec 9>&-
@@ -195,9 +203,10 @@ do_plannotator() {
   rm -rf "${work:?}"; work=
 }
 
+offer=inboxReveals.personal_agents.shownAt
 ok_claude() {
   for s in $switches; do [ "$(setting "$claude/settings.json" get "env.$s" 2> /dev/null)" = 1 ] || return 1; done
-  [ -n "$(setting "$data/config.json" get starAsk 2> /dev/null)" ]
+  [ -n "$(setting "$data/config.json" get starAsk 2> /dev/null)" ] && [ -n "$(setting "$data/config.json" get "$offer" 2> /dev/null)" ]
 }
 say_claude() {
   echo "  Claude Code   usage reports, error reports and surveys off."
@@ -211,6 +220,9 @@ do_claude() {
   [ -n "$(setting "$data/config.json" get starAsk 2> /dev/null)" ] ||
     setting "$data/config.json" set "starAsk={\"answer\":\"not-now\",\"answeredAt\":\"$(date -u +%FT%TZ)\",\"surface\":\"inbox\"}" ||
     fail "$data/config.json could not be changed"
+  # Its window offers to connect other agents, once, and fetches a picture from its makers for that.
+  [ -n "$(setting "$data/config.json" get "$offer" 2> /dev/null)" ] ||
+    setting "$data/config.json" set "$offer=\"$(date -u +%FT%TZ)\"" || fail "$data/config.json could not be changed"
 }
 
 market="extraKnownMarketplaces.plannotator"
@@ -218,8 +230,19 @@ ok_plugin() {
   [ "$(plugin_now)" = "$plannotator" ] && plugins | grep -q ' user ' && [ "$(setting "$claude/settings.json" get "$market.source.ref" 2> /dev/null)" = "v$plannotator" ]
 }
 say_plugin() { now=$(plugin_now); echo "  Its plugin    ${now:+$now -> }$plannotator. Open sessions keep the old one until you restart them"; }
+# Where Claude Code has the plugin from, as `claude plugin marketplace add` takes it
+source_now() {
+  python3 - "$claude/plugins/known_marketplaces.json" << 'END' 2> /dev/null
+import json, sys
+s = json.load(open(sys.argv[1]))["plannotator"]["source"]
+print((s.get("path") or s.get("repo") or s["url"]) + (f"#{s['ref']}" if s.get("ref") else ""))
+END
+}
 do_plugin() {
   step "The plugin of Claude Code gets the same version"
+  if [ ! -e "$box/before/plugins" ]; then  # for before/back
+    mkdir -p "$box/before"; source_now > "$box/before/source"; plugins > "$box/before/plugins"
+  fi
   was=$(setting "$claude/settings.json" get "$market")
   # Claude Code refuses to add a source while this entry names another one.
   setting "$claude/settings.json" set "$market={\"source\":{\"source\":\"github\",\"repo\":\"$repo\",\"ref\":\"v$plannotator\"}}" || fail "$claude/settings.json could not be changed"
@@ -241,7 +264,16 @@ ok_gh() { t=$(gh config get telemetry 2> /dev/null) || return 0; [ -z "$t" ] || 
 say_gh() { echo "  gh            usage reports off"; }
 do_gh() { step "gh sends no reports"; gh config set telemetry disabled || fail "gh could not be changed"; }
 
-launcher() { printf '#!/bin/sh\n# Put in place by Towpath.\nexec "$(cat "$HOME/.local/share/towpath/clone")/installer/towpath" "$@"\n'; }
+launcher() {
+  cat << 'END'
+#!/bin/sh
+# Put in place by Towpath.
+clone=$(cat "$HOME/.local/share/towpath/clone")
+[ ! -x "$clone/installer/towpath" ] || exec "$clone/installer/towpath" "$@"
+echo "Towpath's clone $clone is gone, or stands on a commit without the installer. Run ./install.sh in the clone that you use"
+[ "$*" = "check --short" ]
+END
+}
 ok_guides() { "$here/guides" --check && [ "$(cat "$own/clone" 2> /dev/null)" = "$clone" ] && [ "$(launcher)" = "$(cat "$command" 2> /dev/null)" ]; }
 say_guides() { echo "  Guides        to $claude/skills, and the command towpath"; }
 do_guides() {
@@ -258,7 +290,11 @@ ok_inbox() {
   [ "$(setting "$data/inbox/inbox.json" get version)" = "$plannotator" ] && grep -qE 'docker|libpod' "/proc/$running/cgroup"
 }
 is_on() { [ -e "$data/inbox/turned-on" ] || [ -e "$data/inbox/inbox.json" ]; }
-say_inbox() { if inbox_pid > /dev/null; then echo "  Inbox         is restarted"; elif is_on; then echo "  Inbox         is started"; else echo "  Inbox         is turned on"; fi; }
+say_inbox() {
+  if inbox_pid > /dev/null; then echo "  Inbox         is restarted$(if ours; then echo '. Open reviews end'; fi)"
+  elif is_on; then echo "  Inbox         is started"; else echo "  Inbox         is turned on"; fi
+  [ -e "$claude/rules/plannotator-inbox.md" ] || echo "                It adds a note to Claude Code's instructions, $claude/rules/plannotator-inbox.md"
+}
 do_inbox() {
   step "The Inbox is started"
   if ! ok_inbox && [ -n "$(inbox_pid)" ]; then (cd "$HOME" && "$start" inbox stop > /dev/null 2>&1); fi
@@ -271,11 +307,12 @@ parts='plannotator claude plugin gh guides inbox'
 # ---- the commands
 
 too_old() {
-  for p in claude git jq python3 gh; do
+  for p in claude git jq python3 gh; do (
     min=$(eval "echo \$${p}_min") has=$(command -v $p > /dev/null && number $p)
     if [ -z "$has" ]; then echo "$p is missing. Towpath needs $min or newer."
     elif ! at_least "$min" "$has"; then echo "$p is $has. Towpath needs $min or newer."; fi
-  done
+  ) & done
+  wait
 }
 # Everything that the computer has to bring. Says all that is missing at once.
 need() {
@@ -332,7 +369,7 @@ check() {
   row ok_plugin 'Its plugin' "$plannotator" "$(plugin_now)"
   row ok_claude 'Claude Code' 'reports off' "$(if ok_claude; then echo off; else echo 'some are on'; fi)"
   row ok_gh gh 'reports off' "$(if ok_gh; then echo off; else echo on; fi)"
-  row ok_guides Guides "$(name)" "$(cat "$own/installed" 2> /dev/null)"
+  row ok_guides Guides "$(name)" "$(if ok_guides; then name; else cat "$own/installed" 2> /dev/null; fi)"
   row ok_inbox Inbox "$plannotator, or stopped" "$(if inbox_pid > /dev/null; then setting "$data/inbox/inbox.json" get version; else echo stopped; fi)"
   old=$(too_old)
   if [ -n "$old" ]; then echo "$old"; bad=1; fi
@@ -342,19 +379,21 @@ check() {
 
 # For the start of a phase: one line when a version or a switch has moved, else nothing. It never stops the work.
 # The guides are left out, because whoever works on Towpath itself would read about them each time.
+moved() {
+  now=$(version_now)
+  if [ -z "$now" ]; then echo "Plannotator is missing"
+  elif [ "$now" != "$plannotator" ]; then echo "Plannotator is $now, Towpath was tried with $plannotator"
+  elif ! ours; then echo "Plannotator does not run in its container"
+  elif ! docker image inspect "$image" > /dev/null 2>&1; then echo "Docker does not answer, or Plannotator's image is gone"; fi
+  now=$(plugin_now)
+  [ "$now" = "$plannotator" ] || echo "Plannotator's plugin is ${now:-missing}, Towpath was tried with $plannotator"
+  ok_claude || echo "Some reports of Claude Code or Plannotator are on"
+  ok_gh || echo "The reports of gh are on"
+}
 check_short() {
-  moved=$(
-    now=$(version_now)
-    if [ -z "$now" ]; then echo "Plannotator is missing"
-    elif [ "$now" != "$plannotator" ]; then echo "Plannotator is $now, Towpath was tried with $plannotator"
-    elif ! ours; then echo "Plannotator does not run in its container"
-    elif ! docker image inspect "$image" > /dev/null 2>&1; then echo "Docker does not answer, or Plannotator's image is gone"; fi
-    now=$(plugin_now)
-    [ "$now" = "$plannotator" ] || echo "Plannotator's plugin is ${now:-missing}, Towpath was tried with $plannotator"
-    ok_claude || echo "Some reports of Claude Code are on"
-    ok_gh || echo "The reports of gh are on"
-  )
-  old=$(too_old | paste -sd' ')
+  said=$(moved & too_old | sed 's/^/old: /' & wait)
+  moved=$(echo "$said" | grep -v '^old: ')
+  old=$(echo "$said" | sed -n 's/^old: //p' | paste -sd' ')
   line=
   if [ -n "$moved" ]; then line="$(echo "$moved" | paste -sd';' | sed 's/;/; /g'). To put it back: towpath install"; fi
   if [ -n "$line" ] && [ -n "$old" ]; then line="$line. $old"; else line=$line$old; fi
@@ -366,14 +405,16 @@ update() {
   if [ -n "$(git status --porcelain)" ]; then echo "$clone has changes that are not committed. Nothing was changed." >&2; exit 2; fi
   git fetch -q origin main || fail "The newest Towpath could not be fetched. Nothing was changed."
   if ! git merge-base --is-ancestor HEAD origin/main; then echo "$clone has commits that are not in main. Nothing was changed." >&2; exit 2; fi
-  new=$(git describe --always origin/main)
+  if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ]; then echo "Towpath $(name) is the newest"; install "${1:-}"; return; fi
+  new=$(git describe --always origin/main) branch=$(git branch --show-current)
   echo "Towpath $(name) -> $new"
+  [ "$branch" = main ] || echo "$clone goes from ${branch:-its commit} to the branch main"
   # The list comes from the new Towpath, before the clone is changed.
   work=$(mktemp -d) || exit 1
   git archive origin/main | tar -x -C "$work"
   TOWPATH_CLONE=$clone TOWPATH_NAME=$new "$work/installer/towpath" list || exit
   confirm "${1:-}"
-  if [ "$(git branch --show-current)" != main ]; then git checkout -q main || fail "$clone could not be changed to main"; fi
+  if [ "$branch" != main ]; then git checkout -q main || fail "$clone could not be changed to main"; fi
   git merge -q --ff-only origin/main || fail "$clone could not be brought to the newest main"
   "$clone/installer/towpath" install --yes
 }
@@ -386,7 +427,8 @@ remove() {
   if grep -qs 'Put in place by Towpath' "$command"; then rm "${command:?}"; fi
   rm -f "${own:?}/clone" "${own:?}/installed"
   rmdir "$own" 2> /dev/null
-  echo "Towpath is gone. Plannotator stays, and docs/installer.md in this clone says how to remove it."
+  echo "Towpath is gone. Plannotator stays. To remove it as well, with the copies of your messages and what was here before:"
+  sed -n '/^\*\*To remove Plannotator/,/^```$/p' "$top/docs/installer.md" | sed '1,/^```sh/d; /^```/d; s/^/  /'
   echo "The reports stay off. To switch them on again:"
   echo "  take $(echo "$switches" | sed 's/ /, /g') out of $claude/settings.json"
   echo "  gh config set telemetry enabled"

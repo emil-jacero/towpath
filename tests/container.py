@@ -22,6 +22,7 @@ import time
 import traceback
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -143,6 +144,26 @@ def run_button():
     assert until(lambda: want in thread(id), 10), want + "\n" + thread(id)[-900:]
 
 
+def on_the_computer(seconds):
+    """Whether the command `sleep <seconds>` runs outside the container's own calls"""
+    return run("pgrep", "-xf", f"sleep {seconds}")[1].split()
+
+
+def run_stopped():
+    """Stop in the window ends the command on the computer, with what it started"""
+    seconds = 10**6 + os.getpid()
+    id, url, _ = send("Stop", f":::run\nWait\nA trial.\n\n```sh\necho begun; sleep {seconds} & sleep {seconds}\n```\n:::")
+    try:
+        with ThreadPoolExecutor(1) as pool:
+            pressed = pool.submit(press, f"{url}#thread={id}", "run-stopped", "wait=1500", "press=Run", "wait=5000", "press=Stop", "wait=1500")
+            assert until(lambda: len(on_the_computer(seconds)) == 2, 12), "it never ran"
+            pressed.result()
+        assert until(lambda: not on_the_computer(seconds), 4), "it still runs"
+    finally:
+        for left in on_the_computer(seconds):
+            os.kill(int(left), signal.SIGKILL)
+
+
 def agents():
     """An agent started from the Inbox starts on the computer and answers, and a reply typed in the page wakes it"""
     count, name = int(os.environ.get("AGENTS", 5)), socket.gethostname()
@@ -201,12 +222,45 @@ def review():
     ask(url, "/api/feedback", {"approved": False, "feedback": "This line is odd.", "annotations": []})
     assert "This line is odd." in process.communicate(timeout=10)[0]
     process, url = opened("annotate", [START, "annotate", "note.md", "--gate", "--json"])
+    press(url, "annotate", "wait=3000")
     ask(url, "/api/approve", {})
     assert '"approved"' in process.communicate(timeout=10)[0]
     with open(PROJECT / "hook.json") as hook:
         process, url = opened("plan", [START], stdin=hook)
     ask(url, "/api/approve", {})
     assert '"allow"' in process.communicate(timeout=10)[0]
+    with tempfile.TemporaryDirectory(dir="/var/tmp") as elsewhere:
+        subprocess.run(["git", "init", "-q", elsewhere], check=True)
+        code, out, err = plannotator("review", cwd=elsewhere)
+        assert code == 1 and "cannot review" in err, out + err
+
+
+def pictures():
+    """After some days of use the window fetches a picture from its makers, and with the mark that the installer sets it does not"""
+    month, asked = f"{datetime.now(timezone.utc) - timedelta(days=30):%FT%TZ}", {}
+
+    def one(marked):
+        data = TRY / f"data-pictures-{marked}"
+        data.mkdir()
+        seen = ["snooze", "theme_chooser", "sound", "list_intro", "voice", "review_welcome", "star"] + ["personal_agents"] * marked
+        (data / "config.json").write_text(json.dumps({"inboxSnoozeIntro": {"firstUseAt": month, "shownAt": month}, "inboxReveals": {n: {"shownAt": month} for n in seen}}))
+        with open(TRY / f"pictures-{marked}.log", "w") as log:
+            inbox = subprocess.Popen([START, "inbox", "--no-open", "--no-connect"], cwd=PROJECT, stdout=log, stderr=log, stdin=subprocess.DEVNULL,
+                                     env=ENV | {"PLANNOTATOR_DATA_DIR": str(data)})
+        try:
+            url = until(lambda: re.search(r"http://localhost:\d+/", (TRY / f"pictures-{marked}.log").read_text()), 15)[0]
+            for n in (1, 2):
+                code, out, err = plannotator("inbox", "call", "send_message", "-", env={"PLANNOTATOR_DATA_DIR": str(data), "PLANNOTATOR_SESSION_TAG": SESSION},
+                                             stdin=json.dumps({"subject": f"Look {n}", "body": "Hello.", "project_path": str(PROJECT)}))
+                assert code == 0, out + err
+            asked[marked] = run("node", REPO / "tests/press.mjs", url, PICTURES / f"pictures-{marked}.png", "wait=14000")[1].strip()
+        finally:
+            inbox.terminate()
+            inbox.wait(15)
+
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(one, (False, True)))
+    assert asked == {False: "the page asked for plannotator.ai", True: ""}, asked
 
 
 def stopped():
@@ -238,17 +292,21 @@ def attached():
 
 def gone():
     """When the container is gone, or its program is another one, five calls at once start one container and one Inbox"""
+    seconds = 2 * 10**6 + os.getpid()
     for how in ("removed", "another program"):
         if how == "removed":
             run("docker", "rm", "-f", container())
         else:
             shutil.copy(HERE / "program", HERE / "new")
             (HERE / "new").replace(HERE / "program")
+            subprocess.Popen(["docker", "exec", container(), "bash", "-c", f"sleep {seconds}"])
+            assert until(lambda: on_the_computer(seconds), 5)
         with ThreadPoolExecutor(5) as pool:
             ids = [r[0] for r in pool.map(lambda n: send(f"{how} {n}", "Hello."), range(5))]
         assert len(set(ids)) == 5
-        inboxes = run("docker", "exec", container(), "pgrep", "-fc", f"^{START} inbox")[1].strip()
+        inboxes = run("docker", "exec", container(), "pgrep", "-fc", f"^{HERE}/plannotator inbox")[1].strip()
         assert inboxes == "1", f"{how}: {inboxes} Inboxes"
+    assert not on_the_computer(seconds), "a command outside outlived its container"
 
 
 def untouched():
@@ -263,7 +321,7 @@ def own_inbox():
 
 
 BEFORE = own_inbox()
-CHECKS = [version, way_out, run_button, agents, tailnet, review, stopped, attached]
+CHECKS = [version, way_out, run_button, run_stopped, agents, tailnet, review, pictures, stopped, attached]
 
 
 def build(image, stage):

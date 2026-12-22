@@ -53,6 +53,7 @@ def one(old, locked):
             (home / f"data/usage/{now - timedelta(days=1):%F}.txt").write_text("@inbox\ninbox.person.used 1\n")
         if locked:
             config["starAsk"] = {"answer": "not-now", "answeredAt": f"{now:%FT%TZ}", "surface": "inbox"}  # what the installer writes
+            config["inboxReveals"] = {"personal_agents": {"shownAt": f"{now:%FT%TZ}"}}
         (home / "data/config.json").write_text(json.dumps(config))
         (home / "listen.pl").write_text(LISTEN)
         (home / "managed.json").write_text("{}")

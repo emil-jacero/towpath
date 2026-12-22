@@ -1,0 +1,33 @@
+#!/bin/sh
+# Brings back the Plannotator that was here before Towpath: its program, its commands and its plugin. The messages stay.
+# The installer keeps this file beside what it brings back, in ~/.local/share/plannotator-container/before.
+set -eu
+before=$(dirname "$(realpath "$0")")
+box=$(dirname "$before")
+start=$HOME/.local/bin/plannotator skills=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills
+[ -x "$before/plannotator" ] || { echo "There is no former Plannotator beside this file." >&2; exit 1; }
+grep -qs 'Put in place by Towpath' "$start" || { echo "$start is not Towpath's, so there is nothing to bring back." >&2; exit 1; }
+"$start" inbox stop || true
+"$start" --end-container
+rm -f "${box:?}/image"  # so that no call starts the container again
+cp -p "$before/plannotator" "$start.new" && mv "$start.new" "$start"
+
+aside=$(mktemp -d "$before/replaced.XXXXXX")
+for c in "$box"/commands-*/*; do
+  now=$skills/$(basename "$c")
+  if [ -e "$now" ] || [ -L "$now" ]; then mv "$now" "$aside/"; fi
+done
+for c in "$before"/commands/*; do
+  if [ -e "$c" ] || [ -L "$c" ]; then cp -a "$c" "$skills/"; fi
+done
+
+cd "$HOME"
+claude plugin marketplace remove plannotator < /dev/null  # takes the plugin along, in all projects
+if [ -s "$before/source" ]; then
+  claude plugin marketplace add "$(cat "$before/source")" < /dev/null
+  while read -r _ scope project; do
+    (cd "${project:-$HOME}" && claude plugin install plannotator@plannotator --scope "$scope" < /dev/null)
+  done < "$before/plugins"
+fi
+echo "$("$start" --version) is back. Start its Inbox with: plannotator inbox --open"
+echo "It updates itself and sends its reports again, unless PLANNOTATOR_UPDATE_CHECK=0 and NO_ANON_PING=1 are set for your whole login."

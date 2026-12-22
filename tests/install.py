@@ -13,13 +13,14 @@ import shutil
 import signal
 import subprocess
 import sys
+import urllib.error
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
-from container import CACHE, REPO, VERSIONS, judge, own_inbox, until  # noqa: E402
+from container import CACHE, REPO, VERSIONS, ask, judge, own_inbox, until  # noqa: E402
 
 WANT = VERSIONS["plannotator"]
 OLD = ("0.29.49", "a5e49946d553f98821007ebfc2a7adfacc0acc400947b7a18dcb8353485437c6")
@@ -104,7 +105,7 @@ class Home:
 
     def plugins(self):
         file = self.at / ".claude/plugins/installed_plugins.json"
-        return [(e["scope"], e["version"]) for e in json.loads(file.read_text())["plugins"]["plannotator@plannotator"]] if file.exists() else []
+        return [(e["scope"], e["version"]) for e in json.loads(file.read_text())["plugins"].get("plannotator@plannotator", [])] if file.exists() else []
 
     def inbox(self):
         file = self.at / ".plannotator/inbox/inbox.json"
@@ -117,6 +118,8 @@ class Home:
         env = json.loads(self.settings.read_text())["env"]
         assert all(env.get(k) == "1" for k in ("DISABLE_TELEMETRY", "DISABLE_ERROR_REPORTING", "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY")), env
         assert self.run("gh", "config", "get", "telemetry")[1].strip() == "disabled"
+        seen = json.loads((self.at / ".plannotator/config.json").read_text())
+        assert seen["starAsk"]["answer"] == "not-now" and seen["inboxReveals"]["personal_agents"]["shownAt"], seen  # what it is for: `pictures` in container.py
         assert (self.at / ".claude/skills/towpath-idea/SKILL.md").exists() and (self.bin / "towpath").exists()
         if not self.inbox():
             message(self, "Wake")  # a stopped Inbox is started by the first call
@@ -129,7 +132,7 @@ class Home:
     def end(self):
         if (self.bin / "plannotator").exists() and b"Towpath" in (self.bin / "plannotator").read_bytes()[:400]:
             self.run("plannotator", "--end-container")
-        elif pid := self.inbox().get("pid"):
+        elif (self.bin / "plannotator").exists() and (pid := self.inbox().get("pid")):
             self.run("plannotator", "inbox", "stop")
             until(lambda: not Path(f"/proc/{pid}").exists(), 10)
 
@@ -143,6 +146,16 @@ def copy_of_repo(name, **changed):
         text = re.sub(rf"(?m)^{key}=.*$", f"{key}={value}", text)
     (to / "installer/versions").write_text(text)
     return to
+
+
+def documented(words):
+    """The commands that docs/installer.md gives after these words"""
+    return (REPO / "docs/installer.md").read_text().split(words)[1].split("```sh\n")[1].split("```")[0]
+
+
+def container_of(home):
+    box = home.at / ".local/share/plannotator-container"
+    return "plannotator-" + home.run("sh", "-c", f"printf %s '{box}' | cksum")[1].split()[0]
 
 
 def message(home, subject):
@@ -216,11 +229,11 @@ def older():
         kept = [p for p in box.glob("messages/*") if p.name.endswith(OLD[0])]
         assert len(kept) == 1 and "The words of Before" in "".join(p.read_text(errors="ignore") for p in kept[0].rglob("*.jsonl")), kept
 
-        text = (REPO / "docs/installer.md").read_text().split("**To the Plannotator that you had before Towpath:**")[1]
-        back = text.split("```sh\n")[1].split("```")[0].replace("plannotator inbox --open", "true")  # opens a browser
+        back = documented("**To the Plannotator that you had before Towpath:**").replace("plannotator inbox --open", "true")  # opens a browser
         code, said = home.run("sh", "-ec", back)
         assert code == 0 and OLD[0] in home.run("plannotator", "--version")[1], said
-        home.run("claude", "plugin", "marketplace", "add", folder)
+        assert home.plugins() == [("user", OLD[0]), ("project", OLD[0])], f"{home.plugins()} {said}"
+        assert (home.at / ".claude/skills/plannotator-review/SKILL.md").read_text() == "mine\n"
         message(home, "Back")
         threads = home.run("plannotator", "inbox", "threads", "list")[1]
         assert all(w in threads for w in ("Before", "After", "Back")) and home.inbox()["version"] == OLD[0], threads
@@ -263,7 +276,7 @@ def refused():
 
 # Killed right before the command of the installer that holds these words. Most are in the takeover, where it matters.
 MOMENTS = ["recipe/build", "cp -a --reflink=auto", "flock 9", "echo .*plannotator:.*-", "mv .*before/plannotator.part", "chmod 755 .*bin/plannotator.new",
-           "mv .*bin/plannotator.new", "before/plannotator inbox stop", "rm -rf .*/messages/20", "find .*/messages", "mv .*before/commands",
+           "mv .*bin/plannotator.new", "before/plannotator inbox stop", "mv .*messages/20.*-first", "rm -rf .*-first", "mv .*/messages/part .* twice", "find .*/messages", "mv .*before/commands",
            "settings.json set .*env.DISABLE", "plugin marketplace add", "plugin install", "gh config set", "mv .*bin/towpath.new", "inbox --background"]
 
 
@@ -281,10 +294,12 @@ def cut_off():
     def killed_at(home, words):
         process = subprocess.Popen(["sh", "-x", REPO / "installer/towpath", "install", "--yes"], env=home.env, cwd=home.at, text=True, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
-        said = []
+        said, left = [], 2 if words.endswith(" twice") else 1
         for line in process.stdout:
             said.append(line)
-            if line.startswith("+") and re.search(words, line):
+            if line.startswith("+") and re.search(words.removesuffix(" twice"), line):
+                left -= 1
+            if not left:
                 os.killpg(process.pid, signal.SIGKILL)
                 break
         process.stdout.close()
@@ -320,6 +335,7 @@ def cut_off():
             assert code == 0, f"{words}: {said}"
             home.complete()
             assert OLD[0] in home.run(box / "before/plannotator", "--version")[1], f"{words}: the former program is lost"
+            assert list(box.glob("messages/20*/inbox/a-note")), f"{words}: the copy of the messages is lost"
             assert not list(box.glob("new.*")) and not (box / "messages/part").exists(), f"{words}: something was left"
             assert not [c for c in subprocess.run(["docker", "ps", "-a", "--format", "{{.Mounts}}"], capture_output=True, text=True).stdout.splitlines() if f"cut-off-{n}/home/.local/share/plannotator-container/new" in c]
         finally:
@@ -352,16 +368,19 @@ def moved_and_removed():
                   f"Plannotator's plugin is 0.30.2, Towpath was tried with {WANT}. To put it back: towpath install"),
                  (box / "version", lambda t: "0.30.1\n", f"Plannotator is 0.30.1, Towpath was tried with {WANT}. To put it back: towpath install"),
                  (home.bin / "plannotator", lambda t: "#!/bin/sh\necho plannotator 0.31.0\n", f"Plannotator is 0.31.0, Towpath was tried with {WANT}. To put it back: towpath install"),
-                 (home.settings, lambda t: t.replace("DISABLE_ERROR_REPORTING", "OTHER"), "Some reports of Claude Code are on. To put it back: towpath install"),
+                 (home.settings, lambda t: t.replace("DISABLE_ERROR_REPORTING", "OTHER"), "Some reports of Claude Code or Plannotator are on. To put it back: towpath install"),
                  (config, lambda t: t.replace("telemetry: disabled", "telemetry: enabled"), "The reports of gh are on. To put it back: towpath install")]
         slowest = 0
         for file, change, line in cases:
             was = file.read_text()
             assert change(was) != was, file
             file.write_text(change(was))
-            began = time.time()
-            code, said = short()
-            slowest = max(slowest, time.time() - began)
+            times = []
+            for _ in range(3):  # other checks run beside this one, so the quickest of three counts
+                began = time.time()
+                code, said = short()
+                times.append(time.time() - began)
+            slowest = max(slowest, min(times))
             assert (code, said.strip()) == (0, line), said
             assert home.run("towpath", "check")[0] == 1
             file.write_text(was)
@@ -370,20 +389,43 @@ def moved_and_removed():
         (home.tools / "claude").write_text("#!/bin/sh\necho 2.0.1\n")
         (home.tools / "claude").chmod(0o755)
         assert short()[1].strip() == f"claude is 2.0.1. Towpath needs {VERSIONS['claude_min']} or newer.", short()
+        (home.tools / "claude").unlink()
+        (home.tools / "claude").symlink_to(os.path.realpath(shutil.which("claude")))
 
         message(home, "Kept")
         thread = home.at / ".towpath/threads/x/y/journal.md"
         thread.parent.mkdir(parents=True)
         thread.write_text("mine")
         before = home.files(without=(".plannotator/", ".local/share/towpath/", ".claude/skills/towpath-", ".local/bin/towpath", ".local/share/plannotator-container/lock"))
+        clone = home.at / ".local/share/towpath/clone"
+        clone.write_text(f"{home.at}/gone\n")
+        assert short()[0] == 0 and "Run ./install.sh" in short()[1] and home.run("towpath", "check")[0] == 1, short()
+        clone.write_text(f"{REPO}\n")
+
         assert home.run("towpath", "remove")[0] == 2 and (home.bin / "towpath").exists()
-        code, said = home.run("towpath", "remove", "--yes")
+        code, said = home.run(REPO / "install.sh", "--remove", "--yes")
         assert code == 0 and "gh config set telemetry enabled" in said, said
+        assert documented("**To remove Plannotator as well").splitlines()[0] in said, said
         after = home.files(without=(".plannotator/", ".local/share/plannotator-container/lock"))
         assert after == before, set(after.items()) ^ set(before.items())
         message(home, "Later")
         threads = home.run("plannotator", "inbox", "threads", "list")[1]
         assert "Kept" in threads and "Later" in threads, threads
+
+        # Its image is gone, under a name that only this check uses: the others need the real one.
+        again = f"localhost:9/towpath-test-{os.getpid()}:1"
+        home.run("plannotator", "--end-container")
+        for file in ("image", "recipe/name"):
+            (box / file).write_text(again + "\n")
+        code, said = home.run("plannotator", "--version")
+        assert code == 1 and "recipe/build" in said, said
+        code, said = home.run(box / "recipe/build")
+        assert code == 0 and WANT in home.run("plannotator", "--version")[1], said
+        code, said = home.run("sh", "-c", documented("**To remove Plannotator as well"))
+        left = [n for n in home.files() if "plannotator" in n and not n.startswith((".plannotator/", ".claude/plugins/"))]
+        assert not left and not home.plugins(), f"{left} {home.plugins()} {said}"
+        assert not Path(f"/proc/{home.inbox().get('pid', 0)}").exists(), "its Inbox still runs"
+        assert again not in subprocess.run(["docker", "image", "ls", "--format", "{{.Repository}}:{{.Tag}}"], capture_output=True, text=True).stdout
         return f"the slowest line took {slowest:.1f} s"
     finally:
         home.end()
@@ -406,6 +448,16 @@ def updated():
         assert code == 0, said
         assert versions() == (was, [("user", was)]), versions()
         message(home, "First")
+
+        # The button in the window. The way out is shut first, so that a mistake here cannot run an install script.
+        subprocess.run(["docker", "exec", "-u", "0", container_of(home), "ln", "-sf", "/bin/false", "/usr/bin/bash"], check=True)
+        url = home.inbox()["url"]
+        ask(url, "/api/inbox/update/check", {})
+        try:
+            said = ask(url, "/api/inbox/update", {})
+        except urllib.error.HTTPError as e:
+            said = e.read().decode()
+        assert "can't update itself" in said and not list((home.at / ".plannotator").rglob("update.log")), said
         shutil.copy(REPO / "installer/versions", origin / "installer/versions")
         git("commit", "-qam", "newer", at=origin)
 
@@ -417,7 +469,8 @@ def updated():
         assert code == 2 and f"{was} -> {WANT}" in said and git("rev-parse", "HEAD", at=clone).strip() == older, said
         code, said = home.run("towpath", "update", "--yes")
         assert code == 0 and versions() == (WANT, [("user", WANT)]), said
-        assert "Everything is as Towpath" in home.install(repo=clone)[1]
+        code, said = home.run("towpath", "update")
+        assert code == 0 and "is the newest" in said and "Everything is as Towpath" in said, said
 
         git("checkout", "-q", older, at=clone)
         code, said = home.install("--yes", repo=clone)
@@ -430,13 +483,16 @@ def updated():
 
 def real_files():
     """Fingerprints of what the installer would change for the person who runs this test"""
-    names = [".local/bin/plannotator", ".local/bin/towpath", ".claude/settings.json", ".config/gh/config.yml",
+    names = [".local/bin/plannotator", ".local/bin/towpath", ".config/gh/config.yml",
              ".claude/skills/plannotator-review/SKILL.md", ".claude/skills/towpath-idea/SKILL.md"]
     marks = {n: hashlib.sha256((REAL / n).read_bytes()).hexdigest() if (REAL / n).exists() else None for n in names}
     for name in ("known_marketplaces", "installed_plugins"):  # running sessions refresh other entries by themselves
         file = REAL / f".claude/plugins/{name}.json"
         held = json.loads(file.read_text()) if file.exists() else {}
         marks[name] = json.dumps([v for k, v in held.get("plugins", held).items() if "plannotator" in k])
+    file = REAL / ".claude/settings.json"  # the same: only the entries that the installer sets
+    held = json.loads(file.read_text()) if file.exists() else {}
+    marks["settings"] = json.dumps([held.get("env"), held.get("extraKnownMarketplaces", {}).get("plannotator"), held.get("enabledPlugins", {}).get("plannotator@plannotator")])
     return marks | {"boxes": [(REAL / n).exists() for n in (".local/share/plannotator-container", ".local/share/towpath")], "inbox": own_inbox()}
 
 

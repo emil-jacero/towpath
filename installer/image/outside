@@ -8,13 +8,21 @@ if [ "$name" = bash ] || [ "$name" = zsh ]; then case "$*" in *"env -0;"*)
   out --setenv=SHELL="${SHELL:-/bin/bash}" /usr/bin/env "$name" "$@" | sed -z 's|^PATH=|PATH=/opt/outside/bin:|'
   exit;;
 esac; fi
-# An agent leaves a helper running on purpose, and a browser stays open. Everything else ends with its call.
-keep=--property=KillMode=process
-case $name in bash|zsh|git|gh|glab|ssh|node|npx|python3|ffmpeg|secret-tool|tailscale) keep=--property=KillMode=control-group;; esac
+# An agent leaves a helper running on purpose, a window stays open, and a clipboard program holds what was copied.
+# Everything else ends with its call, and all that it started.
+read -r unit stays < /opt/outside/bin/.ready  # not from the environment: Plannotator hands on only a part of it
+case " $stays claude codex wl-copy xclip xsel xdg-open " in
+  *" $name "*) unit=$unit-stays keep=--property=KillMode=process;;
+  *) unit=$unit-ends keep=--property=KillMode=control-group;;
+esac
 set -- /usr/bin/env "$name" "$@"
 for v in $(env -0 | tr '\n' ' ' | tr '\0' '\n' | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
-  case $v in PWD|OLDPWD|SHLVL|_|HOSTNAME|PATH|OUTSIDE|PLANNOTATOR) ;; *) set -- "--setenv=$v" "$@";; esac
+  case $v in PWD|OLDPWD|SHLVL|_|HOSTNAME|PATH|OUTSIDE|OUTSIDE_*|PLANNOTATOR) ;; *) set -- "--setenv=$v" "$@";; esac
 done
 # Without a login path, systemd's own is taken: the one of the image names folders that the computer may not have.
 case $PATH in /opt/outside/bin:/usr/local/bin:/usr/bin:/bin) ;; *) set -- --setenv=PATH="${PATH#/opt/outside/bin:}" "$@";; esac
-exec /opt/outside/systemd-run --user --pipe --wait --collect --quiet --expand-environment=no "$keep" --working-directory="$PWD" "$@"
+# systemd-run leaves its command running when it is itself stopped. So the command has a name, and a small loop in a
+# session of its own ends it once this process is gone. `plannotator` ends it by the same name with the container.
+read -r id < /proc/sys/kernel/random/uuid; unit=$unit-$id
+setsid /opt/outside/until-gone $$ systemctl --user stop "$unit.service" < /dev/null > /dev/null 2>&1 &
+exec /opt/outside/systemd-run --user --pipe --wait --collect --quiet --expand-environment=no --unit="$unit" --property=TimeoutStopSec=5 "$keep" --working-directory="$PWD" "$@"

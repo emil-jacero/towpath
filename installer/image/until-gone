@@ -1,0 +1,5 @@
+#!/bin/sh
+# until-gone <process> <command> [arguments]: waits until the process is gone, then runs the command
+process=$1; shift
+while read -r _ _ state _ < "/proc/$process/stat" && [ "$state" != Z ]; do sleep 0.5; done 2> /dev/null
+exec "$@"

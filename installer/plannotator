@@ -2,9 +2,14 @@
 # plannotator <anything>: hands the call to Plannotator in its container, and starts the container when it does not run.
 # Put in place by Towpath. The container sees the home folder and /tmp.
 set -u
-here=${PLANNOTATOR_CONTAINER_HOME:-$HOME/.local/share/plannotator-container}
 fail() { echo "plannotator: $*" >&2; exit 1; }
-me=$(realpath "$0") home=$(realpath "$HOME") session=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+me=$(realpath "$0")
+here=${PLANNOTATOR_CONTAINER_HOME:-$HOME/.local/share/plannotator-container}
+[ ! -e "$(dirname "$me")/program" ] || here=$(dirname "$me")  # this is the copy, see below
+# The program runs under the path of a copy of this script, because Plannotator tells agents its own path, and the
+# computer must have it too. Under ~/.local/bin/plannotator it would take itself for a copy that may update itself.
+own=$here/plannotator
+home=$(realpath "$HOME") session=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 name=plannotator-$(printf %s "$here" | cksum | cut -d' ' -f1)
 runs() {
   image=$(cat "$here/image" 2> /dev/null) || fail "$here/image is missing. Run the installer of Towpath again."
@@ -22,6 +27,7 @@ end() {
     [ -n "$left" ] || break; sleep 0.1
   done
   docker rm -f "$name" > /dev/null 2>&1
+  systemctl --user stop "$name-ends-*" > /dev/null 2>&1  # what it still had running on the computer, see image/outside
 }
 
 start() {
@@ -29,7 +35,10 @@ start() {
   [ -d "$session" ] || fail "$session is missing. Plannotator needs a session of yours on this computer."
   end
   # Which programs the computer has, by the path that a login gives.
-  has=$("${SHELL:-/bin/sh}" -lc 'for p in agy amp claude codex copilot cursor-agent dsh ffmpeg gemini gh glab jj kiro-cli node npx omp opencode opencode2 pi python3 qwen secret-tool ssh tailscale vibe wl-copy xclip xdg-open xsel; do command -v $p > /dev/null && printf "%s " $p; done' 2> /dev/null)
+  windows='code code-insiders cursor windsurf zed subl idea intellij-idea intellij-idea-ultimate intellij-idea-community webstorm
+    pycharm pycharm-professional pycharm-community goland rider phpstorm rubymine clion rustrover
+    firefox chromium chromium-browser google-chrome google-chrome-stable brave-browser microsoft-edge vivaldi'
+  has=$("${SHELL:-/bin/sh}" -lc 'for p in agy amp claude codex copilot cursor-agent dsh ffmpeg gemini gh glab jj kiro-cli node npx omp opencode opencode2 pi python3 qwen secret-tool ssh tailscale vibe wl-copy xclip xdg-open xsel '"$(echo $windows)"'; do command -v $p > /dev/null && printf "%s " $p; done' 2> /dev/null)
   set -- --mount "type=bind,src=$home,dst=$home,bind-propagation=rslave"
   [ "$home" = "$HOME" ] || set -- "$@" --mount "type=bind,src=$home,dst=$HOME,bind-propagation=rslave"
   # Only for tests: the home folder cannot be written to, except for this one folder.
@@ -39,12 +48,12 @@ start() {
     [ "$home" = "$HOME" ] || set -- "$@" --mount "type=bind,src=$home,dst=$HOME,readonly"
   fi
   [ ! -e /etc/localtime ] || set -- "$@" --mount "type=bind,src=$(realpath /etc/localtime),dst=/etc/localtime,readonly"
-  # The program lies inside under the path that this script has outside: Plannotator tells agents its own path.
-  docker run -d --name "$name" --label "stamp=$stamp" --user "$(id -u):$(id -g)" --network host --pid host --security-opt label=disable \
+  cmp -s "$me" "$own" || { cp "$me" "$own.new" && chmod 755 "$own.new" && mv "$own.new" "$own"; } || fail "$own could not be written"
+  docker run -d --pull=never --name "$name" --label "stamp=$stamp" --user "$(id -u):$(id -g)" --network host --pid host --security-opt label=disable \
     "$@" --mount type=bind,src=/tmp,dst=/tmp --mount "type=bind,src=$session,dst=$session" \
     --mount type=bind,src=/etc/passwd,dst=/etc/passwd,readonly --mount type=bind,src=/etc/group,dst=/etc/group,readonly \
-    --mount "type=bind,src=$here/program,dst=$me,readonly" \
-    -e "HOME=$HOME" -e "OUTSIDE=$has" -e "PLANNOTATOR=$me" -e "XDG_RUNTIME_DIR=$session" -e "DBUS_SESSION_BUS_ADDRESS=unix:path=$session/bus" \
+    --mount "type=bind,src=$here/program,dst=$own,readonly" \
+    -e "HOME=$HOME" -e "OUTSIDE=$has" -e "OUTSIDE_NAME=$name" -e "OUTSIDE_STAYS=$(echo $windows)" -e "PLANNOTATOR=$own" -e "XDG_RUNTIME_DIR=$session" -e "DBUS_SESSION_BUS_ADDRESS=unix:path=$session/bus" \
     "$image" > /dev/null || fail "the container did not start. If its image is gone, build it again: $here/recipe/build"
   for _ in $(seq 50); do docker exec "$name" test -e /opt/outside/bin/.ready 2> /dev/null && return; sleep 0.1; done
   fail "the container did not get ready: $(docker logs "$name" 2>&1 | tail -n 1)"
@@ -59,12 +68,14 @@ fi
 
 at=$(pwd -P)
 case $at/ in "$home"/*|/tmp/*) at=$PWD;; *)
+  # A review of code would show what lies in the container's own folder, and so the wrong work.
+  [ "${1:-}" != review ] || fail "its container sees only your home folder and /tmp, so it cannot review $at"
   echo "plannotator: its container sees your home folder and /tmp, and not $at" >&2; at=/;;
 esac
 # `call` ends the program inside when this process, which becomes `docker exec`, is gone.
-set -- "$name" /opt/outside/call $$ "$me" "$@"
+set -- "$name" /opt/outside/call $$ "$own" "$@"
 for v in $(env -0 | tr '\n' ' ' | tr '\0' '\n' | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
-  case $v in PWD|OLDPWD|SHLVL|_|HOSTNAME|PATH|LD_*|OUTSIDE|PLANNOTATOR|PLANNOTATOR_CONTAINER_*) ;; *) set -- -e "$v" "$@";; esac
+  case $v in PWD|OLDPWD|SHLVL|_|HOSTNAME|PATH|LD_*|OUTSIDE|OUTSIDE_*|PLANNOTATOR|PLANNOTATOR_CONTAINER_*) ;; *) set -- -e "$v" "$@";; esac
 done
 [ ! -t 0 ] || [ ! -t 1 ] || set -- -t "$@"
 exec docker exec -i -w "$at" "$@"

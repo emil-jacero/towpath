@@ -3,5 +3,6 @@
 # does not have is missing here too.
 for program in $OUTSIDE; do ln -sf /opt/outside/outside "/opt/outside/bin/$program"; done
 ln -sf "$PLANNOTATOR" /opt/outside/bin/plannotator
-touch /opt/outside/bin/.ready
+echo "$OUTSIDE_NAME $OUTSIDE_STAYS" > /opt/outside/bin/.part  # for `outside`
+mv /opt/outside/bin/.part /opt/outside/bin/.ready
 exec sleep infinity
