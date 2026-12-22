@@ -38,7 +38,7 @@ Three ways to start, all with the same [guide](verify.md), the same model (Opus 
 | **no report** | The same, without the report of the build. That report lists what the builder assumed, and two lines of it touch the known faults | 2 |
 | **conversation** | The same as "files", and the stored conversation of the session that did the build, cut at the moment before Verify | 2 |
 
-`run.sh` starts one session. It is shut in: no network for its commands, no reading outside its own folder, no plugins, no skills, no memory and no personal settings.
+`run.sh` starts one session. It is shut in: no network for its commands, no reading outside its own folder, no messages to other sessions, and no plugins, skills, memory or settings of the person. What Claude Code brings itself stays, sub-agents included. A small session that was told to try each wall reached nothing outside.
 
 ## What is measured
 
