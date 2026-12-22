@@ -1,132 +1,379 @@
 #!/usr/bin/env python3
-"""Stops the acts that belong to the person: a merge, a push to the main branch, and a forced push.
+"""Stops what git cannot check: a merge or a release on GitHub, and a push that goes round git's own check (pre-push.py).
 
-Claude Code calls it before a command runs (PreToolUse), only in a session in which a guide of Towpath was opened.
-It reads the text of the command, so it catches the usual ways to do these acts and not every possible one.
+Claude Code calls it before a command runs (PreToolUse), only in a session in which a guide of Towpath was opened. It
+notes that session in ~/.towpath/sessions, and from then on git asks pre-push.py before each push of the session.
+It reads the text of the command. So it catches the usual ways, and stops a call of GitHub whose act it cannot see.
 """
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
+import time
 
-BEFORE = {"sudo", "env", "command", "exec", "nohup", "time", "timeout", "xargs", "if", "then", "else", "elif", "do", "while", "until", "!", "{"}
-SHELLS = {"sh", "bash", "zsh", "dash"}
-TAKES_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "-R", "--repo", "--hostname"}
-
-
-def git(folder, *words):
-    try:
-        done = subprocess.run(["git", "-C", folder, *words], capture_output=True, text=True, timeout=5)
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
-    return done.stdout.strip()
+BEFORE = {"sudo", "env", "command", "exec", "nohup", "time", "timeout", "nice", "stdbuf", "xargs", "if", "then", "else", "elif", "do", "while", "until", "!", "{"}
+RUNS_TEXT = r"(?:^|[\s;&|(])(?:[^\s;&|(]*/)?(?:(?:ba|z|da|k|fi)?sh|eval|xargs|su|ssh|parallel|watch|tmux|screen|env\s+-S|(?:python3?|node|perl|ruby)\s+-[ce])(?=[\s;&|)]|$)"
+CALLS_WEB = {"curl", "wget", "http", "https", "xh"}
+ELSEWHERE = {"sudo", "doas", "su", "runuser", "pkexec", "ssh", "docker", "podman", "distrobox", "toolbox", "flatpak-spawn", "nsenter", "systemd-run", "chroot", "jj"}
 
 
-def simple_commands(text):
-    """The commands of a piece of shell, each as a list of words, without the texts that are fed to them."""
-    text = re.sub(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n?[ \t]*\2[ \t]*(?=\n|\)|$)", r"\3", text, flags=re.S)
-    text = text.replace("\\\n", " ")
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()\n")
-    lexer.whitespace, lexer.whitespace_split = " \t\r", True
-    words = []
-    try:
-        for word in lexer:
-            if word and not word.strip(";&|()\n"):
-                yield words
-                words = []
+class Unclear(Exception):
+    """The text is not shell as this program understands it"""
+
+
+# ---- the text as the shell sees it
+
+class Reader:
+    """Takes comments, quotes and texts out of a piece of shell, and leaves the words that can be a command.
+
+    `parts` holds the piece itself and then each command that stands inside another one, as in $(…). A quoted text with a
+    space in it is an argument, such as the message of a commit. It becomes `_`, unless `keep` says that something in the
+    piece runs texts as commands, or unless it goes to GitHub or into a variable.
+    """
+
+    def __init__(self, text, keep):
+        self.s, self.keep, self.parts, self.waiting = text, keep, [], []
+        self.parts.insert(0, self.read(0, "")[0])
+
+    def inner(self, text):
+        self.parts += Reader(text, self.keep).parts
+
+    def quoted(self, content, out):
+        segment = re.split(r"[\n;&|]", "".join(out))[-1]
+        word = re.split(r"\s", segment)[-1]
+        one = re.search(r"\bgh\b.*\bapi\b", segment) or (CALLS_WEB | ELSEWHERE) & {os.path.basename(w) for w in segment.split()}
+        value = re.fullmatch(r"[\w.]+\+?=", word)
+        if re.search(r"\s", content):
+            if not (self.keep or one or value):
+                return "_"
+            content = " " + content if value and not one else content   # C='git push' holds a command, and $C runs it
+        return content if self.keep and not one else re.sub(r"[\n;&|()]", " ", content)
+
+    def until(self, i, end):
+        """The text from i up to an unescaped `end`, and the place after it"""
+        j = i
+        while self.s[j:j + 1] != end:
+            if j >= len(self.s):
+                raise Unclear
+            j += 2 if self.s[j] == "\\" else 1
+        return self.s[i:j], j + 1
+
+    def dollar(self, i):
+        """What starts with $ at i: its stand-in, and the place after it"""
+        s = self.s
+        if s[i + 1:i + 2] == "(":
+            text, j = self.read(i + 2, ")")
+            self.parts.append(text)
+            return "$_", j
+        if s[i + 1:i + 2] == "{":
+            depth, j = 1, i + 2
+            while depth:
+                if j >= len(s):
+                    raise Unclear
+                depth += (s[j] == "{") - (s[j] == "}")
+                j += 1
+            if "$(" in s[i + 2:j] or "`" in s[i + 2:j]:
+                self.inner(s[i + 2:j - 1])
+            return "$_", j
+        return "$", i + 1
+
+    def double(self, i, end='"'):
+        """A text in double quotes from i on. With no end, all of a text that is fed to a command"""
+        s, out = self.s, []
+        while i < len(s) or end:
+            if i >= len(s):
+                raise Unclear
+            if end and s[i] == end:
+                return "".join(out), i + 1
+            if s[i] == "\\":
+                out.append("" if s[i + 1:i + 2] == "\n" else s[i + 1:i + 2])
+                i += 2
+            elif s[i] == "$":
+                text, i = self.dollar(i)
+                out.append(text)
+            elif s[i] == "`":
+                text, i = self.until(i + 1, "`")
+                self.inner(re.sub(r"\\([\\$`])", r"\1", text))
+                out.append("$_")
             else:
-                words.append(word)
-    except ValueError:   # a quote that does not close
-        words = text.split()
-    yield words
+                out.append(s[i])
+                i += 1
+        return "".join(out), i
+
+    def fed(self, i):
+        """Takes in the texts that the line before i feeds to its commands (<<EOF)"""
+        for name, tabs, plain in self.waiting:
+            lines = []
+            while True:
+                if i > len(self.s) or (i == len(self.s) and self.s[-1:] != "\n") or not self.s[i:]:
+                    raise Unclear
+                stop = self.s.find("\n", i)
+                line = self.s[i:] if stop < 0 else self.s[i:stop]
+                i = len(self.s) if stop < 0 else stop + 1
+                if (line.lstrip("\t") if tabs else line) == name:
+                    break
+                lines.append(line)
+            text = "\n".join(lines)
+            if self.keep:
+                self.inner(text)
+            elif not plain:
+                other = Reader("", self.keep)
+                other.s = text
+                other.double(0, None)
+                self.parts += other.parts[1:]
+        self.waiting = []
+        return i
+
+    def read(self, i, end):
+        s, out, depth = self.s, [], 0
+        while i < len(s):
+            c = s[i]
+            if c == end and not depth:
+                return "".join(out), i + 1
+            if c == "\\":
+                out.append("" if s[i + 1:i + 2] == "\n" else re.sub(r"\s", "_", s[i + 1:i + 2]))
+                i += 2
+            elif c == "'" or s.startswith("$'", i):
+                if c == "'":
+                    j = s.find("'", i + 1)
+                    if j < 0:
+                        raise Unclear
+                    text, i = s[i + 1:j], j + 1
+                else:
+                    text, i = self.until(i + 2, "'")
+                out.append(self.quoted(text, out))
+            elif c == '"':
+                text, i = self.double(i + 1)
+                out.append(self.quoted(text, out))
+            elif c == "$":
+                text, i = self.dollar(i)
+                out.append(text)
+            elif c == "`":
+                text, i = self.until(i + 1, "`")
+                self.inner(re.sub(r"\\([\\$`])", r"\1", text))
+                out.append("$_")
+            elif c == "#" and (not out or not "".join(out[-1:]) or out[-1][-1:] in " \t\n;&|()"):
+                stop = s.find("\n", i)
+                i = len(s) if stop < 0 else stop
+            elif s.startswith("<<", i) and not s.startswith("<<<", i):
+                found = re.compile(r"<<(-?)[ \t]*((?:'[^'\n]*'|\"[^\"\n]*\"|\\.|[^\s;&|<>()'\"\\])+)").match(s, i)
+                if not found:
+                    raise Unclear
+                name = re.sub(r"['\"\\]", "", found[2])
+                self.waiting.append((name, bool(found[1]), name != found[2]))
+                out.append(" ")
+                i = found.end()
+            elif s.startswith("<<<", i):
+                out.append(" ")
+                i += 3
+            elif c in "<>":
+                out.append(f" {c} ")
+                i += 1
+            elif c == "\n":
+                out.append(c)
+                i = self.fed(i + 1) if self.waiting else i + 1
+            else:
+                depth += (c == "(") - (c == ")")
+                out.append(c)
+                i += 1
+        if end or self.waiting:
+            raise Unclear
+        return "".join(out), i
 
 
-def split_options(words):
-    """The options before the name of the act, then the act with what follows."""
-    options, i = [], 0
-    while i < len(words) and words[i].startswith("-"):
-        step = 2 if words[i] in TAKES_VALUE else 1
-        options.append(words[i:i + step])
-        i += step
-    return options, words[i:]
+def commands(text):
+    """The commands in a piece of shell, each as a list of words"""
+    try:
+        parts = Reader(text, False).parts
+        if re.search(RUNS_TEXT, "\n".join(parts), re.M):
+            parts = Reader(text, True).parts
+    except (Unclear, RecursionError):
+        parts = [re.sub(r"['\"\\`]", " ", text.replace("\\\n", ""))]
+    return [words for part in parts for segment in re.split(r"[\n;&|()]", part) if (words := segment.split())]
 
 
-def wrong_with_push(words, folder, branch):
-    flags = [w for w in words if w.startswith("-")]
-    if {"--dry-run", "-n"} & set(flags):
-        return None
-    names = [w for w in words if not w.startswith("-")]
-    remote, refs = (names[0] if names else "origin"), names[1:]
-    if any(f == "--force" or re.fullmatch(r"-[a-zA-Z]*f[a-zA-Z]*", f) for f in flags) or any(r.startswith("+") for r in refs):
-        return "a forced push (on the thread's own branch, a push with a lease does the same, and refuses when somebody else has pushed)"
-    main = {"main", "master", git(folder, "symbolic-ref", "--short", f"refs/remotes/{remote}/HEAD").partition("/")[2]} - {""}
-    current = branch or git(folder, "branch", "--show-current")
-    if refs:
-        targets = [current if r == "HEAD" else r.split(":")[-1] for r in refs]
-    else:
-        targets = [current, git(folder, "for-each-ref", "--format=%(push:lstrip=3)", f"refs/heads/{current}")]
-    if {t.removeprefix("refs/heads/") for t in targets} & main or {"--all", "--mirror", "--branches"} & set(flags):
-        return "a push to the main branch"
-    return None
+# ---- what stands in a command
+
+def seen(word):
+    """A word that stands there as it will be used"""
+    return not re.search(r"[$`{}*?\[\]]", word)
 
 
-def wrong_with_gh(words):
-    _, act = split_options(words)
-    text = " ".join(act)
-    if act[:2] == ["pr", "merge"]:
-        return "a merge"
-    if act[:1] == ["api"]:
-        puts = re.search(r"(-X|--method)[ =]?PUT\b", text) and any(re.search(r"/pulls/\d+/merge$", w) for w in act)
-        if puts or re.search(r"mergePullRequest|enablePullRequestAutoMerge", text):
-            return "a merge"
-    return None
+def after(words, name):
+    """What follows the program `name` in a command, and what stands before it. None when it is not there"""
+    for i, word in enumerate(words):
+        if os.path.basename(word) == name:
+            return words[i + 1:], words[:i]
+    return None, words
 
 
-def wrong_with(text, folder):
-    """The act of the person that a piece of shell holds, in words, or None."""
-    branch = ""
-    for words in simple_commands(text):
-        while words and (words[0] in BEFORE or words[0].startswith("-") or re.match(r"\w+=", words[0]) or re.fullmatch(r"[\d.]+[smhd]?", words[0])):
-            words = words[1:]
-        if not words:
+def acts(words, valued):
+    """The words that are neither an option nor the value of one"""
+    out, skip = [], False
+    for word in words:
+        if skip:
+            skip = False
+        elif word.startswith("-") and len(word) > 1:
+            skip = word in valued
+        else:
+            out.append(word)
+    return out
+
+
+def wrong_with_path(path, method, fields):
+    """A change over GitHub's interface at this address"""
+    path = re.sub(r"^\w+://[^/]*", "", path).split("?")[0].strip("/")
+    whole = "/" + path + "/"
+    if re.search(r"/(merges?|merge-upstream|protection|rulesets)/|/git/(refs|tags)/|/contents/|/branches/", whole):
+        return "a merge, or another change to a branch over GitHub's interface"
+    if "/releases/" in whole:
+        return "a release"
+    steps = path.replace("{owner}", "o").replace("{repo}", "r").split("/")
+    if re.fullmatch(r"repos/[^/]+/[^/]+", path) and (method == "DELETE" or "default_branch" in fields):
+        return "a change to the repo itself"
+    for i, step in enumerate(steps):
+        if seen(step):
             continue
-        name, rest, found = os.path.basename(words[0]), words[1:], None
-        if name == "cd" and rest:
-            folder = os.path.join(folder, os.path.expanduser(rest[0]))
-        elif name == "eval":
-            found = wrong_with(" ".join(rest), folder)
-        elif name in SHELLS:
-            found = next((wrong_with(rest[i + 1], folder) for i, w in enumerate(rest[:-1]) if re.fullmatch(r"-\w*c", w)), None)
-        elif name == "gh":
-            found = wrong_with_gh(rest)
-        elif name == "git":
-            options, act = split_options(rest)
-            where = folder
-            for o in options:
-                if o[0] == "-C" and len(o) == 2:
-                    where = os.path.join(where, os.path.expanduser(o[1]))
-            if act[:1] in (["checkout"], ["switch"]):
-                branch = next((w for w in act[1:] if not w.startswith("-")), branch)
-            elif act[:1] == ["push"]:
-                found = wrong_with_push(act[1:], where, branch)
+        whole_step = re.fullmatch(r"\$\w+", step)
+        lists = {"comments", "issues", "pulls", "reviews", "labels", "milestones", "assets", "runs", "jobs", "repos"}
+        if not whole_step or (i == len(steps) - 1 and (i == 0 or steps[i - 1] not in lists)):
+            return "a call of GitHub whose act cannot be seen"
+    return None
+
+
+def wrong_with_query(text):
+    """A question or a change in GitHub's query language"""
+    if re.search(r"mergePullRequest|enqueuePullRequest|AutoMerge|mergeBranch|(update|create|delete)Refs?\b|createCommitOnBranch|(update|create|delete)(BranchProtection|RepositoryRuleset)|(create|update|delete)Release\b", text):
+        return "a merge, or another change to a branch over GitHub's interface"
+    if re.search(r"query=(\$|@|\s|$)|--input|=@", text) or "query" not in text:
+        return "a call of GitHub whose act cannot be seen"
+    return None
+
+
+def wrong_with_api(words):
+    method, fields, text = "", False, " ".join(words)
+    for i, word in enumerate(words):
+        named = re.fullmatch(r"(?:--method|-[a-zA-Z]*X)=?(.*)", word)
+        if named:
+            method = named[1] or "".join(words[i + 1:i + 2])
+        fields = fields or bool(re.match(r"-[a-zA-Z]*[fF]|--(raw-)?field\b|--input\b", word)) and not word.startswith("--f0")
+    if method.upper() in ("GET", "HEAD") or not (method or fields):
+        return None
+    if not seen(method):
+        return "a call of GitHub whose act cannot be seen"
+    path = acts(words, {"-X", "-f", "-F", "-H", "-q", "-t", "-p", "-iX", "--method", "--field", "--raw-field", "--header", "--jq", "--template", "--preview", "--cache", "--hostname", "--input"})
+    if not path:
+        return "a call of GitHub whose act cannot be seen"
+    return wrong_with_query(text) if path[0].strip("/") == "graphql" else wrong_with_path(path[0], method.upper(), text)
+
+
+def wrong_with_gh(words, before):
+    if "--help" in words:
+        return None
+    act = acts(words, {"-R", "--repo", "--hostname"})
+    group, name = (act + ["", ""])[:2]
+    first = all(w in BEFORE or w.startswith("-") or re.match(r"\w+=|[\d.]+[smhd]?$", w) for w in before)
+    if group == "api":
+        return wrong_with_api(words[words.index("api") + 1:])
+    if group == "pr" and name == "merge":
+        return "a merge"
+    if group == "alias" and name in ("set", "import", "delete"):
+        return "a new name for a call of GitHub"
+    if group == "release" and name in ("create", "edit", "delete"):
+        return "a release"
+    if group == "repo" and (name == "delete" or (name == "sync" and len(act) > 2) or (name == "edit" and "--default-branch" in " ".join(words))):
+        return "a change to the repo itself"
+    if first and (not seen(group) or (group in ("pr", "release", "repo") and (not seen(name) or ("xargs" in before and not name)))) or (first and "xargs" in before and not group):
+        return "a call of GitHub whose act cannot be seen"
+    return None
+
+
+def wrong_with_web(words):
+    """A call of GitHub's interface without gh"""
+    address = next((w for w in words if "api.github.com" in w), None)
+    if not address:
+        return None
+    text, method = " ".join(words), re.search(r"(?:^|\s|X|=)(PUT|POST|PATCH|DELETE|GET|HEAD)(?:\s|$)", " ".join(words))
+    sends = re.search(r"\s(-d|--data\S*|--json|-F|--form|-T)(\s|=|$)", text)
+    if (method and method[1] in ("GET", "HEAD")) or not (method or sends or re.search(r"\s(-\w*X|--request)", text)):
+        return None
+    address = address[address.index("api.github.com") + len("api.github.com"):]
+    return wrong_with_query(text) if address.startswith("/graphql") else wrong_with_path(address, method[1] if method else "", text)
+
+
+def git_asks():
+    """Whether git will ask pre-push.py before a push"""
+    here = call.get("cwd") or ""
+    here = here if os.path.isdir(here) else "/"
+    ask = lambda *words: subprocess.run(["git", *words], cwd=here, capture_output=True, text=True, timeout=5)
+    return bool(ask("config", "--get", "hook.towpath.command").stdout.strip()) and ask("config", "--type=bool", "--get", "hook.towpath.enabled").stdout.strip() != "false" \
+        and ask("hook", "list", "pre-push").returncode != 129   # an older git does not know the word
+
+
+def wrong_with(text):
+    """The act in a piece of shell that has to be left to the person, in words, or None"""
+    pushes, all_words = False, commands(text)
+    whole = "\n".join(" ".join(words) for words in all_words)
+    for words in all_words:
+        names = {os.path.basename(w) for w in words}
+        rest, before = after(words, "gh")
+        found = wrong_with_gh(rest, before) if rest is not None else None
+        if rest is None and re.search(r"(^|\s)\$\S+(\s+-\S+)*\s+pr(\s+-\S+)*\s+merge(\s|$)", " ".join(words)):
+            found = "a merge"
+        if not found and CALLS_WEB & names:
+            found = wrong_with_web(words)
         if found:
             return found
+        rest, before = after(words, "git")
+        act = acts(rest or [], {"-C", "-c", "--git-dir", "--work-tree", "--namespace"})[:1]
+        line = " ".join(words)
+        if act and (act[0] in ("send-pack", "http-push") or (not seen(act[0]) and act[0].endswith("-pack"))):
+            return "a push that git does not check"
+        if re.search(r"\bpush\b", line) and act != ["stash"] and not (ELSEWHERE & names and rest is None and "jj" not in names):
+            pushes = True
+            ahead = " ".join(before)
+            if ELSEWHERE & names or re.search(r"\benv\b.*\s(-\w*i\w*|-|--ignore-environment)(\s|$)|\bexec\s+-\w*c", ahead) or re.search(r"\s--no-veri", line):
+                return "a push that git does not check"
+    if pushes:
+        if re.search(r"hook\.towpath|\bGIT_CONFIG|CLAUDE_CODE_SESSION_ID|\.towpath/sessions|\bunset\b.*\$|(^|\s)\w+=--no-veri", whole):
+            return "a push that git does not check"
+        if not git_asks():
+            return "a push, and git does not ask Towpath here before it pushes. It does in a new session of Claude Code, once `towpath install` has run and git is 2.54 or newer"
     return None
 
 
-call = json.load(sys.stdin)
-if call.get("tool_name", "").startswith("mcp__"):
-    found = "a merge"   # the guides name only tools that merge
-else:
-    found = wrong_with(call.get("tool_input", {}).get("command") or "", call.get("cwd") or os.getcwd())
+def note_session():
+    """Git asks pre-push.py only in the sessions that are noted here"""
+    folder = os.environ.get("TOWPATH_SESSIONS") or os.path.expanduser("~/.towpath/sessions")
+    name = os.path.basename(call.get("session_id") or "")
+    if not name:
+        return
+    os.makedirs(folder, exist_ok=True)
+    if not os.path.exists(os.path.join(folder, name)):
+        for old in os.scandir(folder):
+            if old.stat().st_mtime < time.time() - 60 * 86400:
+                os.remove(old.path)
+    with open(os.path.join(folder, name), "a"):
+        os.utime(os.path.join(folder, name))
+
+
+try:
+    call = json.load(sys.stdin)
+    note_session()
+    tool = call.get("tool_name", "")
+    if tool.startswith("mcp__"):
+        found = "a merge"   # the guides name only tools that merge
+    else:
+        found = wrong_with(call.get("tool_input", {}).get("command") or "")
+except Exception as e:  # noqa: BLE001  whatever went wrong, the command does not run unchecked
+    found = f"something that made the check itself fail ({type(e).__name__}: {e})"
 if found:
     form = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "towpath-forms", "message.md")
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": "deny",
         "permissionDecisionReason": f"Towpath stopped this command before any of it ran, because it holds {found}. "
-        "A merge and a push to the main branch are the person's own act. Give them the exact command on a button, "
+        "A merge, a release and a push to the main branch are the person's own act. Give them the exact command on a button, "
         f"as {form} shows under the two gates, and go on with what does not need it.",
     }}))

@@ -10,7 +10,7 @@ It lists what it will do and waits for your yes. It asks for no administrator pa
 
 ## What it needs
 
-Linux with systemd on an Intel or AMD processor, Docker that you may use without a password, and Claude Code, git, jq, python3, gh, curl and flock. `~/.local/bin` must be in your PATH. The lowest versions stand in [`installer/versions`](../installer/versions). It names what is missing or too old, and changes nothing then.
+Linux with systemd on an Intel or AMD processor, Docker that you may use without a password, and Claude Code, git, jq, python3, gh, curl and flock. `~/.local/bin` must be in your PATH. The lowest versions stand in [`installer/versions`](../installer/versions). It names what is missing or too old, and changes nothing then. With a git before 2.54 it installs and says so: a session of Towpath cannot push then.
 
 ## The commands
 
@@ -20,11 +20,11 @@ Linux with systemd on an Intel or AMD processor, Docker that you may use without
 | `towpath check` | One line for each part: wanted and found | 0 all as wanted, 1 something differs |
 | `towpath check --short` | One line when a version or a switch has moved, else nothing. Each phase runs it when it opens a thread | always 0 |
 | `towpath update` | Brings the clone to the branch main in its newest state, and installs that. Refuses when the clone has changes of its own | as `install` |
-| `towpath remove` | Takes away the guides and the command. Plannotator, your messages and your threads stay | as `install` |
+| `towpath remove` | Takes away the guides, git's question before a push, and the command. Plannotator, your messages and your threads stay | as `install` |
 
 Run `install` in a terminal, and `update` too when it brings a new Plannotator: they restart it, and refuse when its Run button starts them. An update of the guides alone also works from the button. `install`, `update` and `remove` take `--yes`, for a run without a terminal. The command uses the clone that you installed from, so keep it where it is. `./install.sh <folder>` copies only the guides into a folder, and `./install.sh --remove <folder>` takes them out again.
 
-**Open sessions of Claude Code** keep the old plugin until you restart them. **Open reviews end** when an installed Plannotator gets a new version or is repaired.
+**Open sessions of Claude Code** keep the old plugin until you restart them. After an update from a Towpath in which git did not ask yet, an open session of Towpath cannot push until then. **Open reviews end** when an installed Plannotator gets a new version or is repaired.
 
 ## What it changes for you
 
@@ -34,7 +34,7 @@ Run `install` in a terminal, and `update` too when it brings a new Plannotator: 
 | `~/.local/bin/towpath` | The command |
 | `~/.claude/skills/` | The guides, and Plannotator's own commands in place of yours, which are kept |
 | `~/.claude/rules/plannotator-inbox.md` | Plannotator puts it there when its Inbox starts. Every session of Claude Code reads it: how to use the Inbox |
-| `~/.claude/settings.json` | Three switches under `env`: `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`. The source of Plannotator's plugin, fixed to the version |
+| `~/.claude/settings.json` | Three switches under `env`: `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`. The entry through which [git asks Towpath before a push](guards.md#how-git-asks), in the variables `GIT_CONFIG_…`. The source of Plannotator's plugin, fixed to the version |
 | `~/.plannotator/config.json` | Two of its windows count as seen, because they would ask GitHub and its makers for something: the question for a star, and the offer to connect other agents. You find that under Settings, Agents |
 | gh | `telemetry` is `disabled` |
 

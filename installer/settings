@@ -3,9 +3,13 @@
 
   settings <file> get <a.b.c>              prints the entry, or nothing
   settings <file> set <a.b.c>=<JSON> ...   writes the file only when something changes
+  settings <file> push-check put <program> <sessions>   git runs the program before a push, in the sessions noted in that folder
+  settings <file> push-check has <program> <sessions>   says by its exit code whether that is so
+  settings <file> push-check drop                       takes it out again
 """
 import json
 import os
+import shlex
 import sys
 import tempfile
 from pathlib import Path
@@ -21,8 +25,28 @@ if does == "get":
         at = at.get(name) if isinstance(at, dict) else None
     if at is not None:
         print(at if isinstance(at, str) else json.dumps(at))
+    sys.exit()
+
+before = json.dumps(data)
+if does == "push-check":
+    # Git reads settings from numbered variables. Whatever else stands there keeps its place in the row.
+    env = data.setdefault("env", {})
+    held = [(env.pop(f"GIT_CONFIG_KEY_{i}", ""), env.pop(f"GIT_CONFIG_VALUE_{i}", "")) for i in range(int(env.pop("GIT_CONFIG_COUNT", 0)))]
+    held = [(key, value) for key, value in held if not key.startswith("hook.towpath.")]
+    if rest[0] != "drop":
+        program, sessions = rest[1:]
+        # The first half stands here and not in the program: so a program that is broken or gone stops no other session.
+        noted = f'[ -n "$CLAUDE_CODE_SESSION_ID" ] && [ -e {shlex.quote(sessions)}/"$CLAUDE_CODE_SESSION_ID" ] || exit 0'
+        held += [("hook.towpath.event", "pre-push"), ("hook.towpath.command", f"{noted}; exec {shlex.quote(program)}")]
+    if held:
+        env["GIT_CONFIG_COUNT"] = str(len(held))
+    for i, (key, value) in enumerate(held):
+        env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"] = key, value
+    if not env:
+        del data["env"]
+    if rest[0] == "has":
+        sys.exit(json.dumps(data, sort_keys=True) != json.dumps(json.loads(before), sort_keys=True))
 else:
-    before = json.dumps(data)
     for change in rest:
         names, value = change.split("=", 1)
         *folders, last = names.split(".")
@@ -30,11 +54,11 @@ else:
         for name in folders:
             at = at.setdefault(name, {})
         at[last] = json.loads(value)
-    if json.dumps(data) != before:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        handle, new = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-        with os.fdopen(handle, "w") as out:
-            out.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
-        if path.exists():
-            os.chmod(new, path.stat().st_mode & 0o777)
-        os.replace(new, path)
+if json.dumps(data) != before:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, new = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    with os.fdopen(handle, "w") as out:
+        out.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    if path.exists():
+        os.chmod(new, path.stat().st_mode & 0o777)
+    os.replace(new, path)

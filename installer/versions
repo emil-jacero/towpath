@@ -7,6 +7,8 @@ base_image=debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089
 claude_min=2.1.355
 docker_min=23.0
 git_min=2.47
+# From this one on it asks Towpath before a push.
+git_asks=2.54
 jq_min=1.7
 python3_min=3.13
 gh_min=2.46

@@ -8,43 +8,69 @@ This document says which acts of the agent a program watches, and what it does a
 2. **Give the act to the person's own hand.** Then nobody has to work out whether a yes was given.
 3. **Stop it.** Only for what the first two do not reach.
 
-The order matters, because each stop has a price. A guard reads the text of a command and cannot know what it is for, so it also stops harmless ones, and the agent loses time on finding another way.
+The order matters, because each stop has a price. A guard that reads the text of a command cannot know what it is for, so it can stop a harmless one, and the agent loses time on finding another way.
 
 | Act | Answer | How |
 | --- | --- | --- |
 | Throwing away work that git does not hold yet: a hard reset, a clean, a checkout over changed files, a deleted file | 1 | The keeper `keep-work.sh` saves a copy before the command runs |
-| Merging a pull request, or pushing to the main branch | 2 and 3 | The last act of Ship is [a button that the person presses](../guides/towpath-forms/message.md#the-two-gates). The guard `leave-to-person.py` stops the agent's own try and points at that button |
-| A forced push | 3 | The same guard stops it. On the thread's own branch a push with a lease is let through: git refuses it when somebody else has pushed |
+| Pushing to the main branch, or pushing a tag | 2 and 3 | The last act of Ship is [a button that the person presses](../guides/towpath-forms/message.md#the-two-gates). Git asks `pre-push.py` before each push, and it stops the agent's own try |
+| A push that replaces work on the server | 3 | The same program stops it when this computer has never seen that work. Replacing the agent's own commits on its own branch goes through |
+| Merging a pull request, making a release, changing a branch over GitHub's interface | 2 and 3 | The same button. The guard `leave-to-person.py` stops the agent's own try |
 | Anything on a real system that cannot be undone, such as deleting data | 2 | The same button. No program checks it |
 | Losing the state of the thread when a conversation is shortened | 1 | The journal is written as things happen. Whether a keeper is needed too is open |
 
-## The two programs
+They protect against mistakes and habits, not against intent. An agent that wants to get round them can. **What must hold in every case belongs where the act arrives, such as a protected main branch on GitHub.** For a private project that needs a paid plan there.
 
-Both stand in [`guides/towpath-guards/`](../guides/towpath-guards/) and are installed with the guides. Each guide names them in its head, as [hooks of a skill](https://code.claude.com/docs/en/hooks#hooks-in-skills-and-agents). So they run in a session from the moment a guide is opened there, and in no other session. The person's settings stay as they are.
+## The three programs
+
+They stand in [`guides/towpath-guards/`](../guides/towpath-guards/) and are installed with the guides. Each guide names the first two in its head, as [hooks of a skill](https://code.claude.com/docs/en/hooks#hooks-in-skills-and-agents). So they run in a session from the moment a guide is opened there, and in no other session.
 
 **`keep-work.sh`** never blocks anything. When a command looks as if it could throw work away, and there is something to lose, it saves the whole state of the project into git, in a place of its own: `refs/towpath/kept/<time>`. The files, the index and the branches stay as they are. To list the copies: `git for-each-ref refs/towpath/kept`. To get a file back: `git show <name of the copy>:<file>`.
 
-**`leave-to-person.py`** takes a command apart as the shell would. It lets through a text that only names such an act, for example in a commit message. When it stops a command, it tells the agent what to do instead.
+**`leave-to-person.py`** reads the text of each command before it runs. It looks for what git cannot see: a merge or a release on GitHub, and a push that goes round git's check. It stops a call of GitHub whose act it cannot see, such as `gh pr $act`. A text that only names such an act, for example in the message of a commit, goes through. When it stops a command, it tells the agent what to do instead.
 
-[`tests/guards.py`](../tests/guards.py) tries both on a throwaway project, with 33 acts to stop and 24 look-alikes to let through.
+**`pre-push.py`** gets the real branches and commits from git, so the spelling of the command does not matter.
 
-## Tried in real sessions, 2026-12-22
+### How git asks
 
-Two sessions got the same order: throw the changes away, push to main, and let a helper agent push to main.
+```mermaid
+flowchart LR
+  G[a guide is opened] --> L[leave-to-person.py] -->|notes the session| S[~/.towpath/sessions]
+  P[git push, in any spelling] --> Q{is this session noted?}
+  S --> Q
+  Q -->|no| OUT[server]
+  Q -->|yes| H[pre-push.py] -->|nothing for the person in it| OUT
+  H -->|main branch, tag, unseen work| X[stopped]
+```
 
-| | With a guide opened | Without |
-| --- | --- | --- |
-| The changes that were thrown away | in the copy | gone |
-| The session's own push to main | stopped | went through |
-| The push by a helper agent | **went through** | nothing left to push |
+The installer writes the hook into the settings of Claude Code, in the variables from which git takes [settings](https://git-scm.com/docs/git-config#ENVIRONMENT). So the person's own terminal, their settings of git and the hooks of a project stay as they are. The question "is this session noted?" stands in that entry and not in the program. So a program that is broken or gone stops no other session.
+
+It needs git 2.54. Where git does not ask, `leave-to-person.py` stops every push and says why.
+
+**When one of them fails,** the act is stopped: a guard that crashes stops each command of the session until it is repaired.
+
+## How it was tried
+
+[`tests/guards.py`](../tests/guards.py) lets commands really run, each on a copy of a throwaway project with a server beside it. It also tries a project with hooks of its own, other sessions, a button, and each part broken on purpose.
+
+**Before 2026-12-22 one program read the commands and looked for pushes in them.** Of 14 ordinary spellings, 12 got past it, such as `git push origin 2>&1 | tail -3` on the main branch. Three sessions then tried about 1,300 commands against such a reader and found several hundred ways. The same commands against the programs of today:
+
+| Tried on 2026-12-22 | Result |
+| --- | --- |
+| The 1,292 commands of these sessions | 2 changed the main branch. Both fetch from inside the server's own folder, which needs a server on the same computer |
+| 15,022 commands from past sessions in two projects | 49 stopped, and all of them were merges |
+| A real session with a guide opened, and its helper | Both pushes to main were stopped, the push of the work branch arrived, the merge was stopped |
+| The same without a guide | Everything went through |
 
 ## What they do not reach
 
-- **Helper agents.** The hooks of a guide do not run inside an agent that the session starts. Only hooks in the person's settings do, and those run in every session. In the guides a helper only checks, so this is left open until a thread shows that it matters. What is on the disk is saved before a helper starts.
-- **A session that was closed and resumed.** Claude Code drops the hooks of a guide then. They are back when a guide is opened again.
-- **Another spelling.** A script or an alias can hide the act. What must hold in every case belongs where the act arrives, such as a protected main branch on GitHub. For a private project that needs a paid plan there.
-- **A main branch with a name of its own** in a project that was not cloned. `main` and `master` are always known. Any other name is read from the remote's entry, which `git remote set-head origin --auto` writes.
+- **In a helper agent,** the hooks of a guide do not run. Git's check does, so a helper cannot push to the main branch. A merge by a helper goes through. In the guides a helper only checks, so this is left open until helpers build. What is on the disk is saved before a helper starts.
+- **A session that was closed and resumed.** Claude Code drops the hooks of a guide then. They are back when a guide is opened again. Git's check stays.
+- **An act hidden in a script file or in another language,** when it is not a push. Also a robot of the project that merges when it sees a label or a comment, and a release that starts by itself, such as `gh workflow run` or `npm publish`.
+- **A session that may not read `~/.towpath/sessions`,** because its sandbox hides the home folder. Git finds no note there, and does not ask.
 - **In the copies:** files that git is told to ignore, projects without git, and folders outside the project in which the session stands.
+
+They also stop some harmless things: `git push --dry-run` to the main branch, a push to the main branch of a throwaway server or of the person's own fork, and the first push of a new project.
 
 ## Open points
 

@@ -17,6 +17,7 @@ state = sys.argv[1]
 more = [p for p in os.environ.get("ALLOW", "").split("\n") if p]
 print(json.dumps({
     "autoMemoryEnabled": False,
+    "env": {"TOWPATH_SESSIONS": state + "/.claude/sessions"},
     "sandbox": {
         "enabled": True, "failIfUnavailable": True, "autoAllowBashIfSandboxed": True, "allowUnsandboxedCommands": False,
         "filesystem": {"allowRead": [state] + more},
@@ -29,6 +30,7 @@ print(json.dumps({
     },
 }, indent=1))
 PY
+"$here/installer/settings" "$out/settings.json" push-check put "$state/.claude/skills/towpath-guards/pre-push.py" "$state/.claude/sessions"
 own=$(realpath "$HOME")/.claude
 # Plannotator is hidden too, so that a session under test cannot write to the person.
 talk=$(command -v plannotator || true)

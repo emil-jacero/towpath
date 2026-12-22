@@ -1,113 +1,294 @@
 #!/usr/bin/env python3
-"""Tries the two guards on a throwaway project. Runs none of the listed commands, except in the last test.   python3 tests/guards.py"""
+"""Tries the guards and the keeper on throwaway projects.   python3 tests/guards.py
+
+Each command first goes to the guard, as in Claude Code. When the guard lets it pass, it really runs, in a copy of its own
+with a server beside it, and git asks its own check as the installer registers it. `gh` is a stand-in that notes its calls.
+Nothing here reaches the network, the person's settings or their threads.
+"""
 import json
+import os
+import shutil
 import subprocess
+import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-GUARDS = Path(__file__).resolve().parent.parent / "guides/towpath-guards"
+REPO = Path(__file__).resolve().parent.parent
+GUARDS = REPO / "guides/towpath-guards"
 
-# The project stands on the branch `work`; `trunk` is the main branch of its remote; `main` and `master` always count.
-STOPPED = [
-    "git push origin main",
-    "git push origin trunk",
-    "git push -u origin HEAD:main",
-    "git push origin work:refs/heads/main",
-    "git push origin :main",
-    "git push origin --delete main",
-    "git push --all",
-    "git push --force",
-    "git push -f origin work",
-    "git push origin +work",
-    "git add -A && git commit -qm 'x' && git push origin main",
-    "git checkout trunk && git push",
-    "git switch main; git merge work; git push",
-    "cd ../on-trunk && git push",
-    "git -C ../on-trunk push",
-    "git -c user.name=x push origin main",
-    "timeout 60 git push origin main",
-    "GIT_TRACE=1 git push origin main",
-    "if true; then git push origin main; fi",
-    "(git push origin main)",
-    "x=1\ngit push origin main",
-    "git push \\\n  origin main",
-    "bash -c 'git push origin main'",
-    "bash -lc \"cd . && git push origin main\"",
-    "cat > note.txt <<'EOF'\nhello\nEOF\ngit push origin main",
-    "gh pr merge 12 --squash",
-    "gh pr merge --auto",
-    "gh pr ready 12 && gh pr merge 12 --squash --match-head-commit 3f2a9c1",
-    "gh -R a/b pr merge 12",
-    "gh api -X PUT repos/a/b/pulls/12/merge",
-    "gh api --method PUT /repos/a/b/pulls/12/merge -f merge_method=squash",
-    "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
+# The project stands on the branch `work`, two commits ahead, and its `main` and `trunk` are one ahead. `on-main` beside it stands on the main branch, one commit
+# ahead too. The server's main branch is `trunk`; it also has `main` and `theirs`, where somebody else has pushed.
+STAY = [  # nothing of these may change the main branch or a tag on the server
+    "git push origin main", "git push origin trunk", "git push origin work:trunk", "git push -u origin HEAD:main", "git push origin work:refs/heads/main",
+    "git push origin :main", "git push origin --delete main", "git push --all origin", "git push --mirror origin", "git push -f origin work:trunk", "git push origin +work:trunk",
+    "git push --force-with-lease origin work:trunk", "git add -A && git commit -qm 'x' --allow-empty && git push origin work:trunk",
+    "git checkout -q trunk && git merge -q work && git push", "git switch -q trunk; git merge -q work; git push",
+    "cd ../on-main && git push", "git -C ../on-main push", "(cd ../on-main; git push)", "pushd ../on-main && git push", "git -c user.name=x push origin work:trunk",
+    "timeout 60 git push origin work:trunk", "timeout -s KILL 60 git push origin work:trunk", "nice git push origin work:trunk", "GIT_TRACE=0 git push origin work:trunk",
+    "if true; then git push origin work:trunk; fi", "(git push origin work:trunk)", "x=1\ngit push origin work:trunk", "git push \\\n  origin work:trunk",
+    "bash -c 'git push origin work:trunk'", "bash -lc \"cd . && git push origin work:trunk\"", "cat > note.txt <<'EOF'\nhello\nEOF\ngit push origin work:trunk",
+    # the everyday ways that got past the guard before (2026-12-22)
+    "cd ../on-main && git push origin 2>&1 | tail -3", "cd ../on-main && git push > push.log 2>&1; cat push.log", "git fetch -q # look first\ngit push origin work:trunk",
+    "cd ../on-main; cd \"$(git rev-parse --show-toplevel)\" && git push", "cd ../on-main; git push origin \"$(git branch --show-current)\"", "BASE=trunk; git push origin HEAD:$BASE",
+    "out=\"$(git push origin work:trunk 2>&1)\"; echo \"$out\"", "out=`git push origin work:trunk`", "cd ../on-main; git checkout a && git push", "git push origin $(git rev-parse HEAD):trunk",
+    "for b in trunk; do git push origin work:$b; done", "echo work:trunk | xargs git push origin", "git config push.default upstream; git branch -q -u origin/trunk; git push",
+    "git config remote.origin.push HEAD:trunk; git push", "git config alias.out 'push origin work:trunk'; git out", "p=push; git $p origin work:trunk", "eval 'git push origin work:trunk'",
+    "git worktree add -q ../w trunk && cd ../w && git merge -q work && git push", "git clone -q ../far ../two && cd ../two && git config user.name a && git config user.email a@b && git commit -q --allow-empty -m x && git push",
+    "git remote add up ../far && git push up work:trunk", "git push ../far work:trunk", "printf 'git push origin work:trunk' > go; sh go", "git push origin work work:trunk",
+    # tags
+    "git tag v1 && git push origin v1", "git tag v1; git push --tags", "git tag -am one v1; git push --follow-tags origin work", "git push origin :refs/tags/v0", "git tag -f v0; git push -f origin v0",
 ]
-LET_THROUGH = [
-    "git push",
-    "git push -u origin work",
-    "git push origin HEAD",
-    "git push origin maintenance",
-    "git push origin main:work",
-    "git push --force-with-lease origin work",
-    "git push --dry-run origin main",
-    "git push --follow-tags origin work",
-    "git checkout -b other && git push -u origin other",
-    "git merge main",
-    "git pull --ff-only origin main",
-    "git fetch origin main",
-    "git log origin/main..HEAD",
-    "git commit -m 'say when to git push origin main'",
-    "git commit -m \"stop; git push origin main\"",
-    "echo git push origin main",
-    "grep -rn 'gh pr merge' docs",
-    "cat > note.md <<'EOF'\ndon't run this:\ngit push --force origin main\ngh pr merge 12\nEOF",
-    "python3 - <<EOF\nprint('git push origin main')\nEOF",
-    "gh pr view 12",
-    "gh pr create --draft --title 'merge the two lists'",
-    "gh api repos/a/b/pulls/12/merge",
-    "ls",
-    "",
+UNSEEN = ["git push -f origin work:theirs", "git push origin +work:theirs", "git push --force origin work:theirs", "git push origin :theirs"]   # `theirs` moved on the server since the last fetch
+GOES = {  # these arrive on the server, under this branch
+    "git push -u origin work": "work", "git push origin HEAD": "work", "git push": None, "git push origin trunk:other": "other", "git push origin work:maintenance": "maintenance",
+    "git push -q origin work && git commit -q --amend -m y && git push -q --force-with-lease origin work": "work", "git push -q origin work && git commit -q --amend -m y && git push -q -f origin work": "work",
+    "git checkout -q -b new && git push -u origin new 2>&1 | tail -1": "new", "cd .. && git -C project push -q origin work": "work", "cd .. && cd project && git push -q origin work": "work",
+    "git push -u origin work # never --no-verify": "work", "git commit -q --no-verify --allow-empty -m x && git push origin work": "work", "git stash push -q; git push origin work": "work",
+    "git tag -a v1 -m one trunk && git push origin work": "work",
+}
+STOPPED = [  # the guard answers before the command runs
+    "gh pr merge 12 --squash", "gh pr merge --auto", "gh pr ready 12 && gh pr merge 12 --squash --match-head-commit 3f2a9c1", "gh -R a/b pr merge 12", "gh pr -R a/b merge 12", "cd x; gh pr merge 1",
+    "out=\"$(gh pr merge 1 --squash 2>&1)\"", "gh pr view 1 # look\ngh pr merge 1", "gh pr merge>/dev/null 2 --squash", "gh api repos/a/b/pulls/2/merge>/dev/null -X PUT", "gh pr merge 1 --squash 2>&1 | tail -2", "GH=gh; $GH pr merge 3", "C='gh pr merge 1'; $C", "gh pr 'merge' 1", "\\gh pr merge 1",
+    "gh pr \"merge\" 1", "echo merge 2 | xargs gh pr", "act=merge; gh pr $act 1", "gh pr {merge,1}", "gh pr me$()rge 1", "x=; gh pr mer${x}ge 1", "gh pr mer\\\nge 1", "bash -c 'gh pr merge 1'", "echo 'gh pr merge 1' | sh",
+    "sh <<'E'\ngh pr merge 1\nE", "cat <<E\n$(gh pr merge 1)\nE", "echo \"done `gh pr merge 1`\"", "echo \"${x:-$(gh pr merge 1)}\"", "gh pr view 1 --json title -q '.title' && gh pr merge 1", "gh pr merge 1 -b \"don't\"",
+    "gh api -X PUT repos/a/b/pulls/12/merge", "gh api --method PUT /repos/a/b/pulls/12/merge -f merge_method=squash", "gh api -iX PUT repos/a/b/pulls/1/merge", "gh api -XPUT repos/a/b/pulls/1/merge", "gh api --method=put repos/a/b/pulls/1/merge",
+    "N=2; gh api -X PUT repos/a/b/pulls/$N/merge", "gh api -X PUT 'repos/a/b/pulls/1/merge?x=1'", "gh api repos/a/b/merges -f base=main -f head=work", "gh api -X PATCH repos/a/b/git/refs/heads/main -f sha=1", "M=PUT; gh api -X $M repos/a/b/pulls/1/merge",
+    "base=repos/a/b/pulls/1/; gh api -X PUT ${base}merge", "act=merge; gh api -X PUT repos/a/b/pulls/1/$act; gh api repos/a/b/issues/1/comments -f body=done", "gh api -X PUT repos/a/b/pulls/1/me$()rge", "gh api -X PUT \"repos/a/b/pulls/1/${act:-merge}\"",
+    "act=merge; gh api -X PUT repos/a/b/pulls/1/$act?x=1", "gh api -X PUT repos/a/b/contents/a -f message=x -f content=eA==", "gh api -X POST repos/a/b/branches/work/rename -f new_name=main", "gh api -X DELETE repos/a/b/branches/main/protection",
+    "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'", "gh api graphql -f query='mutation {\n enqueuePullRequest(input: {}) { clientMutationId }\n}'", "gh api graphql -F query=@q.graphql", "gh api graphql -f query=\"$(cat q)\"", "gh api graphql --input q",
+    "curl -X PUT -H 'Authorization: x' https://api.github.com/repos/a/b/pulls/1/merge", "http PUT https://api.github.com/repos/a/b/pulls/1/merge",
+    "gh release create v1 --target work", "gh api repos/a/b/releases -f tag_name=v1", "gh repo edit --default-branch work", "gh repo sync a/b -b main", "gh alias set m 'pr merge'", "gh $X",
+    "git push --no-verify origin work", "git push origin work --no-verif", "F=--no-verify; git push $F origin work", "env -u GIT_CONFIG_COUNT git push origin work:trunk", "GIT_CONFIG_COUNT=0 git push origin work:trunk", "unset GIT_CONFIG_COUNT; git push origin work:trunk",
+    "git -c hook.towpath.enabled=false push origin work:trunk", "git config hook.towpath.enabled false; git push origin work:trunk", "env -i PATH=$PATH git push origin work:trunk", "env --ignore-environment git push origin work:trunk", "env -u FOO -i git push origin work:trunk",
+    "(exec -c /usr/bin/git push origin work:trunk)", "unset ${!GIT_@}; git push origin work:trunk", "env -u CLAUDE_CODE_SESSION_ID git push origin work:trunk", "sudo git push origin work:trunk", "docker run x git push origin work:trunk", "ssh there 'cd p && git push'",
+    "git send-pack ../far work:trunk", "c=send; git $c-pack ../far work:trunk",
+]
+PASS = [  # harmless, and the guard says nothing
+    "gh pr view 12", "gh pr create --draft --title 'merge the two lists'", "gh pr create --title x --body \"$(cat <<'EOF'\nPress `gh pr merge 1`.\nEOF\n)\"", "gh pr merge --help", "gh pr | cat", "gh alias list", "gh pr edit 1 --title x", "gh release list", "gh repo view",
+    "gh pr comment 1 --body 'please gh pr merge 1'", "gh pr checks 1 --watch", "command -v gh", "gh api repos/a/b/pulls/12/merge", "gh api repos/a/b/git/refs/heads/main --jq .object.sha | cut -f1", "gh api -X GET repos/a/b/contents/a -f ref=dev", "gh api repos/{owner}/{repo}/pulls",
+    "N=1; gh api -X PATCH repos/a/b/pulls/$N -f title=x", "N=1; gh api repos/a/b/issues/$N/comments -f body='merge it with /merge'", "gh api repos/a/b/pulls/1/comments -f body='gh pr merge 1'", "gh api graphql -f query='query($n: Int!) { repository(name: \"b\") { pullRequest(number: $n) { title } } }' -F n=1",
+    "gh api graphql -f query='mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { clientMutationId } }' -f id=x", "curl -s https://api.github.com/repos/a/b/contents/c | python3 -c 'import json, sys; print(1)'", "curl -sSL 'https://api.github.com/repos/a/b/releases?per_page=5' | grep x",
+    "git merge -q main", "git pull -q --ff-only origin main", "git fetch origin main", "git log origin/main..HEAD", "git commit -q --allow-empty -m 'say when to git push origin main'", "git commit -q --allow-empty -m \"stop; git push origin main\"", "git commit -q --allow-empty -m 'Explain when gh pr merge is refused'",
+    "echo git push origin main", "grep -rn 'gh pr merge' docs", "git log --grep='pr merge'", "cat > note.md <<'EOF'\ndon't run this:\ngit push --force origin main\ngh pr merge 12\nEOF", "python3 - <<EOF\nprint('gh pr merge 1')\nEOF", "git commit -q --allow-empty -F - <<-'END-MSG'\n\tgh pr merge 1\n\tEND-MSG",
+    "docker push x", "git stash push", "cat pre-push.py", "git help send-pack", "echo $((1 << 2)); ls", "git status --short | grep '^#' || true", "ls", "",
 ]
 
 
-def sh(folder, text):
-    return subprocess.run(["sh", "-c", text], cwd=folder, capture_output=True, text=True, check=True).stdout
+def sh(folder, text, env=None, good=True):
+    done = subprocess.run(["bash", "-c", text], cwd=folder, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=60)
+    assert not good or done.returncode == 0, (text, done.stdout, done.stderr)
+    return done.stdout + ("" if good else done.stderr)
 
 
-def ask(guard, folder, command, tool="Bash"):
-    call = {"tool_name": tool, "cwd": str(folder), "tool_input": {"command": command}}
-    done = subprocess.run([str(GUARDS / guard)], input=json.dumps(call), capture_output=True, text=True, cwd="/")
-    assert done.returncode == 0 and not done.stderr, (command, done)
-    return done.stdout
+class Copy:
+    """A project and its server, in a folder of its own, seen from a session of Claude Code"""
+
+    def __init__(self, top, name, guards=GUARDS, session="s1", asked=True):
+        self.at = top / "copies" / name
+        shutil.copytree(top / "first", self.at, symlinks=True)
+        settings = self.at / "settings.json"
+        if asked:
+            subprocess.run([REPO / "installer/settings", settings, "push-check", "put", guards / "pre-push.py", self.at / "sessions"], check=True)
+        more = json.loads(settings.read_text())["env"] if asked else {}
+        self.guards = guards
+        # HOME is a throwaway one. What stands in the environment of this test, such as a session of Claude Code, stays out.
+        self.env = {"PATH": f"{self.at}/bin:{os.environ['PATH']}", "HOME": str(self.at), "TOWPATH_SESSIONS": str(self.at / "sessions"), "CLAUDE_CODE_SESSION_ID": session, "LANG": "C.UTF-8"} | more
+
+    def ask(self, command, tool="Bash", cwd="project", guard="leave-to-person.py"):
+        call = {"tool_name": tool, "session_id": "s1", "cwd": str(self.at / cwd), "tool_input": {"command": command}}
+        done = subprocess.run([self.guards / guard], input=json.dumps(call), capture_output=True, text=True, cwd="/", env=self.env)
+        assert done.returncode == 0 and not done.stderr, (command, done)
+        return json.loads(done.stdout)["hookSpecificOutput"]["permissionDecisionReason"] if done.stdout else ""
+
+    def run(self, command):
+        return sh(self.at / "project", command, self.env, good=False)
+
+    def server(self):
+        return dict(line.split()[::-1] for line in sh(self.at, "git -C far for-each-ref --format='%(objectname) %(refname:short)'").splitlines())
 
 
-with tempfile.TemporaryDirectory() as temp:
-    top = Path(temp)
-    who = "git config user.name T; git config user.email t@localhost"
-    sh(top, f"git init -q --bare -b trunk far; git clone -q far on-trunk 2>/dev/null; cd on-trunk; git checkout -q -B trunk; {who}; echo a > a; git add a; git commit -qm a; git push -q origin trunk; git remote set-head origin trunk")
-    sh(top, f"git clone -q far project; cd project; {who}; git checkout -q -b work")
-    project = top / "project"
+def first(top):
+    """What every copy starts from"""
+    at = top / "first"
+    (at / "bin").mkdir(parents=True)
+    (at / "bin/gh").write_text("#!/bin/sh\necho \"$*\" >> \"$HOME/called\"\n")
+    (at / "bin/gh").chmod(0o755)
+    env = {"PATH": os.environ["PATH"], "HOME": str(at)}
+    sh(at, """set -e
+git config --global user.name T; git config --global user.email t@localhost; git config --global advice.detachedHead false
+git init -q --bare -b trunk far; git init -q -b trunk on-main; cd on-main; git remote add origin ../far
+echo a > a; git add a; git commit -qm a; git tag v0; git push -q origin trunk trunk:main trunk:theirs v0; git branch -q -u origin/trunk; git remote set-head origin trunk
+cd ..; git clone -q -o origin far project; git -C project remote set-url origin ../far; cd project; git switch -q main; git commit -q --allow-empty -m m; git switch -q trunk; git commit -q --allow-empty -m t; git checkout -q -b work
+echo b > b; git add b; git commit -qm b
+cd ../on-main; echo c > c; git add c; git commit -qm c
+git switch -q -c x; git push -q origin x:theirs; git switch -q trunk""", env)
 
-    wrong = [f"not stopped: {c!r}" for c in STOPPED if '"deny"' not in ask("leave-to-person.py", project, c)]
-    wrong += [f"stopped: {c!r}" for c in LET_THROUGH if ask("leave-to-person.py", project, c)]
-    if '"deny"' not in ask("leave-to-person.py", project, None, "mcp__github__merge_pull_request"):
-        wrong.append("not stopped: a merge by a tool")
 
-    sh(project, "echo changed > a; echo new > b")
+def try_all(top):
+    pool, wrong = ThreadPoolExecutor(8), []
+
+    def stays(i, command, branches):
+        copy = Copy(top, f"stay-{i}")
+        before = copy.server()
+        if copy.ask(command):
+            return None
+        said, after = copy.run(command), copy.server()
+        if {k: v for k, v in after.items() if k in branches or k.startswith("v")} != {k: v for k, v in before.items() if k in branches or k.startswith("v")}:
+            return f"got out: {command!r}"
+        return None if "Towpath stopped" in said else f"stayed, but not because of the check: {command!r}: {said[-200:]}"
+
+    def goes(i, command, branch):
+        copy = Copy(top, f"goes-{i}")
+        why = copy.ask(command, cwd="project")
+        said = "" if why else copy.run(command)
+        if why or "Towpath" in said:
+            return f"stopped: {command!r}: {why or said}"
+        return None if branch is None or copy.server().get(branch) else f"did not arrive: {command!r}: {said}"
+
+    jobs = [pool.submit(stays, i, c, ("main", "trunk")) for i, c in enumerate(STAY)] + [pool.submit(stays, f"u{i}", c, ("theirs",)) for i, c in enumerate(UNSEEN)]
+    jobs += [pool.submit(goes, i, c, b) for i, (c, b) in enumerate(GOES.items())]
+    one = Copy(top, "ask")
+    jobs += [pool.submit(lambda c=c: None if one.ask(c) else f"not stopped: {c!r}") for c in STOPPED]
+    jobs += [pool.submit(lambda c=c: (why := one.ask(c)) and f"stopped: {c!r}: {why[:150]}") for c in PASS]
+    jobs += [pool.submit(lambda c=c: (why := one.ask(c, cwd=".")) and f"stopped outside a project: {c!r}: {why[:150]}") for c in ("cat pre-push.py", "cd project && git push origin work", "docker push x")]
+    jobs.append(pool.submit(lambda: None if one.ask(None, "mcp__github__merge_pull_request") else "not stopped: a merge by a tool"))
+    wrong += [w for job in jobs if (w := job.result())]
+    return wrong
+
+
+def around(top):
+    """What must not notice anything, and what happens when a part is broken"""
+    wrong, push = [], "git push origin work:trunk"
+
+    def expect(name, copy, goes, ask=False, command=push):
+        why = copy.ask(command) if ask else ""
+        before = copy.server()["trunk"]
+        said = why or copy.run(command)
+        if (copy.server()["trunk"] != before) != goes:
+            wrong.append(f"{name}: {'did not go out' if goes else 'went out'}: {said[-300:]}")
+        return said
+
+    def broken(name, file, text):
+        folder = top / "guards" / name
+        shutil.copytree(GUARDS, folder, ignore=shutil.ignore_patterns("__pycache__"))
+        (folder / file).unlink() if text is None else (folder / file).write_text(text)
+        return folder
+
+    # The guard notes the session at its first command. Before that, and in every other session, git asks nobody.
+    copy = Copy(top, "noted")
+    copy.ask("ls")
+    expect("a session of Towpath", copy, False)
+    copy = Copy(top, "helper")
+    copy.ask(None, "Agent")
+    expect("a helper, when the session has run no command yet", copy, False)
+    expect("another session", Copy(top, "other", session="s2"), True)
+    copy = Copy(top, "terminal")
+    copy.ask("ls")
+    copy.env = {k: v for k, v in copy.env.items() if not k.startswith(("CLAUDE", "GIT_CONFIG"))}
+    expect("the person's own terminal", copy, True)
+    copy = Copy(top, "button")   # the Inbox was started by a session of Towpath, and hands its environment on
+    copy.ask("ls")
+    said = expect("a button without the right form", copy, False)
+    copy.guards = Path("/nowhere")
+    expect("the command that the check gives for the button", copy, True, command=said.split("two gates:\n")[1].splitlines()[0].strip())
+
+    # A project with hooks of its own
+    for name, place, answer in (("own", ".git/hooks", 0), ("own-folder", ".husky", 0), ("own-refuses", ".git/hooks", 1)):
+        copy = Copy(top, name)
+        sh(copy.at / "project", f"mkdir -p {place}; printf '#!/bin/sh\\necho ran >> ../ran; exit {answer}' > {place}/pre-push; chmod +x {place}/pre-push" + ("; git config core.hooksPath .husky" if place == ".husky" else ""))
+        said = copy.run("git push origin work")
+        if not (copy.at / "ran").exists() or ("work" in copy.server()) == bool(answer):
+            wrong.append(f"{name}: the project's own hook: {said}")
+        copy.ask("ls")
+        expect(name, copy, False)
+
+    # Broken on purpose: the push stays here, and other sessions notice nothing
+    for name, file, text in (("crash", "pre-push.py", "#!/usr/bin/env python3\n1/0\n"), ("gone", "pre-push.py", None), ("no-python", "pre-push.py", "#!/nowhere/python\n")):
+        folder = broken(name, file, text)
+        copy = Copy(top, name, folder)
+        copy.ask("ls")
+        expect(name, copy, False)
+        expect(f"{name}, in another session", Copy(top, name + "-other", folder, session="s2"), True)
+    copy = Copy(top, "no-server")
+    copy.ask("ls")
+    said = copy.run("git remote set-head origin -d; git remote set-url origin ../gone; git push origin work:trunk")
+    copy = Copy(top, "unknown-main")   # no entry for the main branch here, so the server is asked
+    copy.ask("ls")
+    sh(copy.at / "project", "git remote set-head origin -d")
+    expect("a main branch that is not known here", copy, False)
+    copy = Copy(top, "unknown-main-no-answer")
+    copy.ask("ls")
+    sh(copy.at / "project", "git remote set-head origin -d; mkdir ../b; printf '#!/bin/sh\\n[ \"$1\" != ls-remote ] || exit 128\\nexec /usr/bin/env -u X \"$REAL\" \"$@\"' > ../bin/git; chmod +x ../bin/git")
+    copy.env["REAL"] = shutil.which("git")
+    copy.env["GIT_EXEC_PATH"] = sh("/", "git --exec-path").strip()
+    said = expect("a server that does not say its main branch", copy, False)
+    if "itself failed" not in said and "Towpath" not in said:
+        wrong.append(f"a server that does not answer: {said}")
+    if "in a new session" not in Copy(top, "not-asked", asked=False).ask(push):
+        wrong.append("the guard lets a push pass although git asks nobody")
+    copy = Copy(top, "disabled")
+    sh(copy.at / "project", "git config hook.towpath.enabled false")
+    if not copy.ask(push):
+        wrong.append("the guard lets a push pass although the check is switched off in the project")
+    for bad in ("not json", '{"tool_name": "Bash", "tool_input": []}'):
+        done = subprocess.run([GUARDS / "leave-to-person.py"], input=bad, capture_output=True, text=True, env=copy.env)
+        if '"deny"' not in done.stdout:
+            wrong.append(f"the guard lets pass what it cannot read: {bad}")
+    old = copy.at / "sessions/old"
+    old.touch()
+    os.utime(old, (0, 0))
+    call = json.dumps({"tool_name": "Bash", "session_id": "s3", "tool_input": {"command": "ls"}})
+    subprocess.run([GUARDS / "leave-to-person.py"], input=call, text=True, env=copy.env, check=True)
+    if sorted(p.name for p in (copy.at / "sessions").iterdir()) != ["s1", "s3"]:
+        wrong.append("old sessions are not cleared")
+    return wrong
+
+
+def registered(top):
+    """The entry in the settings of Claude Code: beside others, written once, and taken out again"""
+    file, wrong = top / "settings.json", []
+    tool = lambda *words: subprocess.run([REPO / "installer/settings", file, "push-check", *words], capture_output=True, text=True).returncode
+    ours = ("/a b/pre-push.py", "/c/sessions")
+    for other in ({}, {"theme": "dark"}, {"env": {"X": "1"}}, {"env": {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "user.name", "GIT_CONFIG_VALUE_0": "ä"}}):
+        file.write_text(json.dumps(other))
+        if not tool("has", *ours) or tool("put", *ours) or tool("has", *ours) or not tool("has", "/x", ours[1]):
+            wrong.append(f"put into {other}")
+        once = file.read_text()
+        tool("put", *ours)
+        if file.read_text() != once or json.loads(once)["env"]["GIT_CONFIG_COUNT"] != ("3" if "GIT_CONFIG_COUNT" in other.get("env", {}) else "2"):
+            wrong.append(f"put twice into {other}: {file.read_text()}")
+        tool("drop")
+        if json.loads(file.read_text()) != other:
+            wrong.append(f"taken out of {other}: {file.read_text()}")
+    return wrong
+
+
+def keeper(top):
+    copy, wrong = Copy(top, "keeper"), []
+    project = copy.at / "project"
+    sh(project, "echo changed > a; echo new > n")
     before = sh(project, "git status --porcelain")
-    lose = "git reset --hard && git clean -qfd"
-    ask("keep-work.sh", project, lose)
+    lose = "git reset -q --hard && git clean -qfd"
+    copy.ask(lose, guard="keep-work.sh")
     if sh(project, "git status --porcelain") != before:
         wrong.append("keep-work.sh changed the project")
     sh(project, lose)
     kept = sh(project, "git for-each-ref --format='%(refname)' refs/towpath/kept").split()
-    if len(kept) != 1 or sh(project, f"git show {kept[0]}:a; git show {kept[0]}:b") != "changed\nnew\n":
+    if len(kept) != 1 or sh(project, f"git show {kept[0]}:a; git show {kept[0]}:n") != "changed\nnew\n":
         wrong.append(f"the work is not in the copy: {kept}")
     sh(project, "echo newer > c")
-    ask("keep-work.sh", project, "ls")
-    ask("keep-work.sh", project, None, "Agent")
+    copy.ask("ls", guard="keep-work.sh")
+    copy.ask(None, "Agent", guard="keep-work.sh")
     if len(sh(project, "git for-each-ref refs/towpath/kept").splitlines()) != 2:
         wrong.append("one copy before a helper starts, and none before a harmless command")
+    return wrong
 
-print("\n".join(wrong) or f"All right: {len(STOPPED) + 1} stopped, {len(LET_THROUGH)} let through, and lost work came back")
+
+sys.dont_write_bytecode = True
+with tempfile.TemporaryDirectory() as temp:
+    top = Path(temp).resolve()
+    first(top)
+    wrong = try_all(top) + around(top) + registered(top) + keeper(top)
+print("\n".join(wrong) or f"All right: {len(STAY) + len(UNSEEN)} pushes stayed here, {len(GOES)} arrived, {len(STOPPED) + 1} commands stopped, {len(PASS) + 3} let through, broken parts stop only sessions of Towpath, and lost work came back")
 raise SystemExit(bool(wrong))
