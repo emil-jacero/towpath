@@ -6,8 +6,8 @@ The running list of subjects to look into before they are designed. Add a new su
 
 | Subject | What to find out | Note or source | Added |
 | --- | --- | --- | --- |
-| Verify in one session or two | Whether one session can hold the work to its rules and also use it as a person, or whether that takes two. Use a case that the writer of the guide has not seen. | [Starting from files](experiments/start-from-files/README.md) | 2026-12-22 |
-| Build and Ship from files alone | Whether these two phases can start from the thread folder as Verify can, and what else they need in it. | [Starting from files](experiments/start-from-files/README.md) | 2026-12-22 |
+| A harder example for Verify | Every run finds all 8 faults in the laundry room, so it cannot show whether a change to the guide helps. Make one whose faults are missed half of the time. | [The first guides](experiments/first-guides/README.md) | 2026-12-22 |
+| A fair test of the Idea guide | It was changed after seeing the laundry room. Try it on a project that it was not written against, and up to the finished plan. | [The first guides](experiments/first-guides/README.md) | 2026-12-22 |
 | The plan: OpenSpec or a form of our own | Write the plan of the same two tasks both ways, a small one and a large one, and compare what the person must read and what the agent uses. | [First sketch](first-sketch-2026-12-21.md) | 2026-12-22 |
 | The second example | Which work that is not software makes a good recorded thread. The owner wants one of each, and the software one first. | | 2026-12-22 |
 | How results are compared | What the eval suite measures: known faults found, questions asked, time that the person waits or is waited for, and tokens. | [How many runs it takes](eval-tools.md#how-many-runs-a-comparison-needs) | 2026-12-22 |
@@ -23,6 +23,8 @@ The running list of subjects to look into before they are designed. Add a new su
 
 | Subject | Result | Where it is written | Settled |
 | --- | --- | --- | --- |
+| Verify in one session or two | Two jobs. On a hard case each finds real faults that the other misses | [The first guides](experiments/first-guides/README.md#one-job-or-two) | 2026-12-22 |
+| All four phases from files alone | They can | [The first guides](experiments/first-guides/README.md) | 2026-12-22 |
 | A tool to run the recordings | Harbor, when a pretend person is needed. A short script until then | [Eval tools](eval-tools.md) | 2026-12-22 |
 | Starting Verify from files alone | It works. What is found depends on the job that the guide gives | [The experiment](experiments/start-from-files/README.md) | 2026-12-22 |
 | What Plannotator can do | A list of every feature, and when each came | [Features](plannotator/features.md), [history](plannotator/history.md) | 2026-12-21 |

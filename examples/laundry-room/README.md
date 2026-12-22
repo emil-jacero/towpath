@@ -31,7 +31,7 @@ The people, the house and the answers in the journal are invented. The outputs i
 | `build` | The same | `thread/` with the plan, and the journal up to the first gate |
 | `verify` | Two commits: before the work, and after it | `thread/` with everything |
 
-The out folder holds no guide, so add the one that you want to try. [`run.sh`](../../research/experiments/start-from-files/run.sh) of the first experiment starts a session that is shut in. Name this repo in its `DENY`, so that the session cannot read `answers/`.
+[`evals/run.sh`](../../evals/run.sh) puts the guides in and starts a session that is shut in. It cannot see this repo, and so not `answers/` either. What the first runs did is in [the first guides](../../research/experiments/first-guides/README.md).
 
 `answers/person.md` is for the one who plays the person in Idea. The session under test never gets it.
 

@@ -165,4 +165,3 @@ This uses a real thread, so its files stay on one computer. The result and the s
 | **`/goal` of Claude Code** keeps the agent going until something is true. A person has to type it | Try it for Build, where "done" can be stated | An experiment |
 | **Which acts are guarded** | Throwing away work that is not saved, a forced push, a merge, and anything that leaves the computer before gate 2 | The design of the guards |
 | **How much one thread reads of the project knowledge** | Little: an index first, and the rest when it is needed | The recordings of the eval suite |
-| **Verify: one session or two?** Holding the work to its rules and using it as a person are two jobs, and [each finds something else](../research/experiments/start-from-files/README.md#both-guides-side-by-side) | Two short jobs, the rules first | A case that the writer of the guide has not seen |
