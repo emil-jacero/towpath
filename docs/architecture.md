@@ -26,7 +26,7 @@ flowchart LR
     F --> D["Verify reads the work with fresh eyes"]
 ```
 
-It is also the riskiest one, because it has not been tried. It gets [the first experiment](#what-is-built-first).
+It was also the riskiest one, so it got [the first experiment](../research/experiments/start-from-files/README.md). A fresh session could start Verify from files alone. What it found depended on the job that its guide gave.
 
 ### Where the line between words and programs goes
 
@@ -81,9 +81,9 @@ These limits keep a change in one place from spreading. The first one answers th
 
 ```text
 <thread>/
-  journal.md    what was asked, answered, decided and done, and what comes next
+  journal.md    what was asked, answered, decided and done, in every phase, and what comes next
   plan.md       what is wanted, how it is proved, and the pieces of the work
-  evidence/     research, experiments and pictures that the work rests on
+  evidence/     research, experiments, pictures, and the output of each check on a real system
   reports/      what Verify found, and what the person saw at each gate
   saved/        the sessions and the messages, copied for later analysis
 ```
@@ -141,7 +141,7 @@ flowchart LR
 
 ## What is built first
 
-**1. An experiment: can a phase start from files alone?** Take one finished change of Idea to Code in which Verify found a real fault. Put the repo and the thread folder back to the moment before Verify. Start a fresh session there, more than once, and see whether it finds the fault. There are two ways to compare: from the files alone, and from the stored session of Claude Code.
+**1. An experiment: can a phase start from files alone?** Done on 2026-12-22, and the answer is yes, with limits: [the experiment](../research/experiments/start-from-files/README.md). The plan for it was: take one finished change of Idea to Code in which Verify found a real fault. Put the repo and the thread folder back to the moment before Verify. Start a fresh session there, more than once, and see whether it finds the fault. There are two ways to compare: from the files alone, and from the stored session of Claude Code.
 
 This uses a real thread, so its files stay on one computer. The result and the scripts go to `research/experiments/`.
 
@@ -161,4 +161,5 @@ This uses a real thread, so its files stay on one computer. The result and the s
 | **The language of the programs** | None yet | What the installer and the eval suite must do |
 | **`/goal` of Claude Code** keeps the agent going until something is true. A person has to type it | Try it for Build, where "done" can be stated | An experiment |
 | **Which acts are guarded** | Throwing away work that is not saved, a forced push, a merge, and anything that leaves the computer before gate 2 | The design of the guards |
-| **How much one thread reads of the project knowledge** | Little: an index first, and the rest when it is needed | The experiment on starting from files |
+| **How much one thread reads of the project knowledge** | Little: an index first, and the rest when it is needed | The recordings of the eval suite |
+| **Verify: one session or two?** Holding the work to its rules and using it as a person are two jobs, and [each finds something else](../research/experiments/start-from-files/README.md#both-guides-side-by-side) | Two short jobs, the rules first | A case that the writer of the guide has not seen |

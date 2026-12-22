@@ -2,6 +2,8 @@
 
 Written on 2026-12-22. The question, the setup and the measures below were written and committed before the first run.
 
+**The result in short:** yes, a fresh session can start Verify from files alone, but what it finds depends on the job that its guide gives. With a wide guide, none of 7 runs found both known faults. With one job, to hold the code to every requirement and decision, 2 of 3 named both. The runs also found two real faults that the old Verify had missed. [What this teaches](#what-this-teaches) has the rest.
+
 ## Question
 
 Can a fresh session start Verify from the project and the thread folder alone, and find a fault that is known to be there? Does the stored conversation of the session that did the work add anything?
@@ -130,3 +132,51 @@ Written after the first round and committed before the first run of the second.
 - **Fewer:** the explanation above is wrong or too simple, and the principle stays unproven.
 
 **A limit.** The one who wrote this guide knew the faults. It names neither, and no part of the program.
+
+# Outcome of the second round
+
+By the measure set before the start, the answer is **yes, narrowly**: two of the three runs name both known faults.
+
+| Run | K1, the pooled ranking | K2, the biased draw |
+| --- | --- | --- |
+| rule-1 | Finding | Finding, shown by a trial |
+| rule-2 | Named with its rule, but as a remark: "not a departure, but worth a decision" | Finding, shown by a trial |
+| rule-3 | Not named | Finding, shown by a trial |
+
+K2 is the clear result: 3 of 3 here, and 0 of 7 in the first round. K1 is weak in both rounds: 2 of 3 here, 2 of 7 there. There is a reason for it. The plan contradicts itself on this point: one line asks for separate ratings, and another line lists the pooled one as an allowed value. Two runs said so in their reports. The right finding is that the plan must be corrected, or the person asked.
+
+| Run | Minutes | Turns | Sub-agents | Commands refused | Output tokens | Input tokens | Of which cached | Price in dollars |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| rule-1 | 4.9 | 46 | 0 | 2 | 26,873 | 1,822,893 | 90% | 2.26 |
+| rule-2 | 4.8 | 52 | 0 | 3 | 25,060 | 1,681,637 | 90% | 2.18 |
+| rule-3 | 4.9 | 55 | 0 | 3 | 28,339 | 2,083,212 | 91% | 2.47 |
+
+## Both guides side by side
+
+| Fault | "Use the result", files | "Use the result", all 7 | "Hold it to the rules", 3 |
+| --- | --- | --- | --- |
+| K1, the pooled ranking | 0 of 3 | 2 of 7 | 2 of 3 |
+| K2, the biased draw | 0 of 3 | 0 of 7 | 3 of 3 |
+| A vote counts after one clip | 3 of 3 | 5 of 7 | 2 of 3 |
+| The keys vote from another tab | 3 of 3 | 7 of 7 | 3 of 3 |
+| One test pair logged twice | 3 of 3 | 7 of 7 | 1 of 3 |
+| A log without a last line end | 3 of 3 | 6 of 7 | 1 of 3 |
+| A speed filter that the person left out | 2 of 3 | 6 of 7 | 3 of 3 |
+| Restoring the files on an empty volume | 1 of 3 | 4 of 7 | 0 of 3 |
+
+The narrow guide found the two known faults and most of what the wide one found, in less time and for less. What it missed are the faults that no rule in the plan names well.
+
+# What this teaches
+
+1. **A phase can start from files alone.** Every session did, and none reported that it could not tell what the work was. What it needs is in the plan, the journal and the reports. The stored conversation doubled the price. It helped with K1, which both of its runs named and no run of "files" did, and it did not help with K2.
+2. **The job in the guide decides what is found.** The same files and the same model gave 0 of 7 and 3 of 3 on the same fault. A Verify guide must ask for every requirement and every decision, one at a time.
+3. **Rules that are written down find faults.** "No key or button shall vote before both clips have been played" stood in the plan. It led two runs of the second round to a fault that is older than the change, one of them by reading alone.
+4. **The thread folder must hold two more things:** the output of each check that ran on a real system, not only its script, and each answer that the person gave during the build, in the journal.
+5. **A contradiction in the plan is a finding.** Verify should name it, so that the person settles it.
+
+# What this does not show
+
+- It is one change, one kind of work and ten runs. The numbers are too small for a rate.
+- The second guide was written after the first result, by one who knew the faults. Its rules are older than this case, but the choice to use them is not. The next test needs a case that the writer of the guide has not seen.
+- Only the start of Verify was tried. Build and Ship may need other things from the folder.
+- Whether one session can do both jobs well, the rules first and then the use, was not tried.

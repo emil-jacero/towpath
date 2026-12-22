@@ -6,7 +6,8 @@ The running list of subjects to look into before they are designed. Add a new su
 
 | Subject | What to find out | Note or source | Added |
 | --- | --- | --- | --- |
-| Starting a phase from files alone | Whether a fresh session can start Verify from the repo and the thread folder, and find a fault that is known to be there. Compare with a session that starts from the stored conversation. | [Architecture](../docs/architecture.md#what-is-built-first) | 2026-12-22 |
+| Verify in one session or two | Whether one session can hold the work to its rules and also use it as a person, or whether that takes two. Use a case that the writer of the guide has not seen. | [Starting from files](experiments/start-from-files/README.md) | 2026-12-22 |
+| Build and Ship from files alone | Whether these two phases can start from the thread folder as Verify can, and what else they need in it. | [Starting from files](experiments/start-from-files/README.md) | 2026-12-22 |
 | The plan: OpenSpec or a form of our own | Write the plan of the same two tasks both ways, a small one and a large one, and compare what the person must read and what the agent uses. | [First sketch](first-sketch-2026-12-21.md) | 2026-12-22 |
 | Example projects for the recordings | Which small project is new and which already has code, so that a recorded thread is short, real enough, and free of private data. | | 2026-12-22 |
 | How results are compared | What the eval suite measures: known faults found, questions asked, time that the person waits or is waited for, and tokens. How many runs it takes before a difference means something. | [Advice from Anthropic](advice-from-anthropic.md) | 2026-12-22 |
@@ -23,6 +24,7 @@ The running list of subjects to look into before they are designed. Add a new su
 
 | Subject | Result | Where it is written | Settled |
 | --- | --- | --- | --- |
+| Starting Verify from files alone | It works. What is found depends on the job that the guide gives | [The experiment](experiments/start-from-files/README.md) | 2026-12-22 |
 | What Plannotator can do | A list of every feature, and when each came | [Features](plannotator/features.md), [history](plannotator/history.md) | 2026-12-21 |
 | Who writes the question cards | The agent, in Plannotator's own format, with a short form to follow | [The options at work](idea-to-code/plannotator-options-at-work.md) | 2026-12-21 |
 | What to cut from Idea to Code | Start over with four short guides, forms and guards | [What to remove](idea-to-code/what-to-remove.md) | 2026-12-22 |
