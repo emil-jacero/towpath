@@ -13,7 +13,7 @@ Small work is one thread with one agent. Work that is too large for one plan, or
 4. All parts are designed at once. A part builds when you approved its plan, when what it needs is ready, and when not too many build already.
 5. When all are ready, they are checked together. One yes, or one press, brings all of them out in the right order. When one merge fails, the rest stops, and you see what is out and what is not.
 
-The checklist at the bottom of the main thread shows each part. You never have to open the thread of a part to know how it stands.
+The checklist at the bottom of the main thread shows each part. You never have to open the thread of a part to know how it stands. The list itself has a box for each part, ticked when it is out. A part that you give up loses its box, so GitHub and OpenSpec count the work as complete at the end.
 
 **To change something on the way,** write it into the main thread. When it changes what several parts agreed on, each part that uses it is told, and a part that you had approved asks you again.
 
@@ -21,11 +21,12 @@ The checklist at the bottom of the main thread shows each part. You never have t
 
 ## When an agent stops
 
-A small program, the watcher, compares the list with what the agents do. When an agent stands still while its part is at work by the list, it tells the main agent within two minutes. The part goes on from its files, with the same agent or a new one. When the main agent does not help either, the watcher writes to you.
+A small program, the watcher, compares the list with what the agents do. When an agent stands still while its part is at work by the list, it tells the main agent within two minutes. It does the same when a part waits for you and nothing is open for you any more. The part goes on from its files, with the same agent or a new one. When the main agent does not help either, the watcher writes to you.
 
 ## What it needs
 
 - The Inbox of Plannotator must run. The agents are started and reached through it, so the parts do not work without it.
+- The agents have to be Claude Code. `parts.py start` takes another one with `agent=`, and Codex 0.179 was tried on 2026-12-23: it reads the guides, but it cannot do a part yet. Plannotator turns down its changes of files without asking you, and its sandbox closes the thread folders, `.git` and the Inbox.
 - Your approval counts for a version. The rules of each repo about review and shipping hold for its parts too, and no setting of the workspace loosens them.
 
 ## Where things are
