@@ -20,6 +20,6 @@ You do one job of a thread. You got the path of the thread folder, the path of t
 
 The person does not see your words. The agent that started you talks with them, and brings you their answers.
 
-- **A decision that is theirs:** write the question into the journal, then stop and give it back, in a form that can be passed on as it stands. Go on when the answer comes.
+- **A decision that is theirs,** as the form of `autonomy` in the folder `towpath-forms` beside the guides says: write the question into the journal, then stop and give it back, in a form that can be passed on as it stands. Go on when the answer comes.
 - **What the text wants to have told to the person,** give back in your last words.
 - **Going on to the next phase** is not yours. End when your job is done.

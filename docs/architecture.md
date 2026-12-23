@@ -47,9 +47,9 @@ The question to ask is: *if the agent gets this wrong once, can you take it back
 | --- | --- | --- |
 | **Installer** | Puts Towpath and its Plannotator on the computer, in a fixed version. Checks them, updates them, removes them. Asks for a lowest version of what the computer brings itself | A program |
 | **Guides** | One short text for each phase: what to reach, what must hold, and why | Text |
-| **Forms** | One short pattern each for the journal, a question, a message, a plan, a report and the text of a pull request | Text |
+| **Forms** | One short pattern each for the journal, a question, a message, a plan, a report and the text of a pull request. One more says how far the agent goes by itself | Text |
 | **Guards** | Stop an act that cannot be taken back | Small programs that Claude Code and git call before an act |
-| **Settings** | Say how Towpath behaves in one repo: who reviews and ships, which model builds and verifies, where decisions are kept. Every field is in [the reference](configuration.md) | The file `towpath.toml` in the repo, and one program that reads it |
+| **Settings** | Say how Towpath behaves in one repo: how far the agent goes by itself, who reviews and ships, which model builds and verifies, where decisions are kept. Every field is in [the reference](configuration.md) | The file `towpath.toml` in the repo, and one program that reads it |
 | **Helper type** | `towpath-worker`: does one job of a phase, such as the whole of Build, with the model that the repo names. It talks with the agent that started it, never with the person | Text, with the guards and the keeper in its head |
 | **Keepers** | Save what must not be lost, such as the state of the thread before a conversation is shortened | Small programs that Claude Code calls at fixed moments |
 | **Thread folder** | Everything about one piece of work | Files |
@@ -65,6 +65,7 @@ Three things in the picture are not part of Towpath: Claude Code, Plannotator, a
 These limits keep a change in one place from spreading. The first one answers the problem that started this project: Plannotator changes often, and each change cost work in Idea to Code.
 
 - **Only the forms know how Plannotator writes a question.** A guide says "ask", and never how. When Plannotator changes its format, one form changes. When Plannotator is off, the same question goes to the chat.
+- **Only the form of `autonomy` says when the agent asks, waits and goes on.** The guides point to it. So a new step changes one form.
 - **Only the form for a pull request knows how GitHub is told about it.** A guide says when it is opened and what it shows.
 - **One program reads the settings,** `repo.py`, for the guides and for the guards. So the two cannot understand the file differently.
 - **Only `repo.py` brings work out for the agent.** A guide never writes a push to the main branch or a merge itself.
@@ -174,6 +175,9 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | Build runs in a helper only when the repo names a model or an effort for it | A running session cannot change its own model. A repo without a file works as before |
 | Idea and Ship have no model of their own | Idea's session runs already when it reads the file, and Ship is mostly a talk with the person |
 | No setting is taken from `i2c.yaml` | It belongs to another tool. In trials the agent weighed the two against each other, and once did not ship because of it |
+| How far the agent goes is one value for the whole thread, and no program checks it. In trials the agent kept to it | A program sees a merge, but not whether a choice was a critical one |
+| Critical decisions go to the person at every step of autonomy | A wrong one costs more than a question |
+| A value of `autonomy` that is not understood counts as `phases` | A wrong letter must not open a door |
 | No field for the name of the main branch | The server knows it |
 
 ## Open points

@@ -97,6 +97,8 @@ The example: tenants of a house shall be able to swap laundry bookings.
 | `"design"` | That bookings can be swapped, and that nobody ever loses one without agreeing | Also how long an offer stays open, and what the button says. It names such choices in the plan or the summary |
 | `"full"` | The idea | Everything else, and names what a tenant would notice |
 
+**Critical decisions** come to you at every value, also at `"full"`: what cannot be undone or what others see, what costs money, a change of something that was decided, security and private data, what breaks for those who use the project today, and a new dependency.
+
 One value counts for a whole thread. No program checks it: the agent keeps to it, as to every other word of the guides.
 
 ## `[<kind>.build]`, `[<kind>.verify]`
