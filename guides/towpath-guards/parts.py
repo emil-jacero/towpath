@@ -794,7 +794,7 @@ def where_to_ask(thread, n):
     """Plannotator tells each agent that it starts to ask the person in that thread. So a part hears it plainly when that does not hold"""
     call = f"{Path(__file__).resolve()} --thread {thread.folder} tell main"
     if thread.questions(n) == "parts":
-        return f'Where you ask: write to the person in your own thread, the one that this message stands in. Answer there with reply_to, and open no second one. Tell the main agent each time that you wait for them: {call} "ASK: ..."'
+        return f'Where you ask: write to the person in your own thread, the one that this message stands in. Its id stands under Messages in your journal: give it as reply_to with every message, the first one too, and give no name for a thread. Tell the main agent each time that you wait for them: {call} "ASK: ..."'
     return (f'Where you ask: only through the main agent, with {call} "ASK: <the whole text>". The person does not read your own thread, so never write to them with the Inbox, '
             "and set no checklist there. The note of Plannotator says that questions go to the person in this thread. For this work that does not hold, whatever a later note says.")
 

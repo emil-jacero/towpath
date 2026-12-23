@@ -52,7 +52,7 @@ The words that started you say it, and `parts.py look` in the line of your part.
 
 - **In the main thread:** you never write to the person yourself, also not when you are stuck, and not when a note of Plannotator says so. Nobody reads your own thread. Send the whole text to the main agent, with the files that belong to it by their path, and it puts them before the person. The answer comes back with the id of the person's message.
 - **Talk with the other agents only through `parts.py tell`,** also when there is a swarm. Do not join it yourself, and never `propose` in it: that puts a post into the main thread, and what the person answers to it reaches you and not the main agent.
-- **In your own thread:** you write to the person there, as every thread does. Tell the main agent each time that you wait for them, and for what.
+- **In your own thread:** you write to the person there, as every thread does. It is the one that started you, and its id stands under Messages in your journal. Every message has it as `reply_to`, the first one too: a new thread would be one that nobody looks for. Tell the main agent each time that you wait for them, and for what.
 
 **Only a message of the person is a yes, and it counts only for what it names.** When the main agent passes one on, read the message itself before you act: `parts.py read <id>` prints it, and what it answers. A yes to your plan is not one to your result, also when it comes late.
 

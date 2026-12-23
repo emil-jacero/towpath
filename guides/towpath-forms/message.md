@@ -8,7 +8,7 @@
 - Say what is not done, not checked or went wrong as plainly as what works.
 - When the head of the journal names a line of `towpath.toml` that was not understood, the next message says which one, and what counts instead.
 
-When Plannotator runs (`plannotator inbox status`), a thread has one conversation there. Start it with the name of the thread as its subject, write its id into the journal, and send every later message as a reply in it. `plannotator inbox call send_message` takes the message as JSON, with `attachments` for files. The chat then gets one line that says what went there. With no Plannotator, the message goes to the chat.
+When Plannotator runs (`plannotator inbox status`), a thread has one conversation there. Start it with the name of the thread as its subject, write its id into the journal, and send every later message as a reply in it. A part of a larger work has its conversation already, and its id stands in the journal: there the first message is a reply too. `plannotator inbox call send_message` takes the message as JSON, with `attachments` for files. The chat then gets one line that says what went there. With no Plannotator, the message goes to the chat.
 
 Send one when the person must decide, when a phase or a large piece ends, and when something turned out other than they expect.
 
