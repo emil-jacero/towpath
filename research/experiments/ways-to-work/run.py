@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """One dry run of one way, with a program that plays the person.
 
-  PLAYWRIGHT=<folder with node_modules/playwright-core> python3 run.py <way 1 to 4> <folder for the results>
+  PLAYWRIGHT=<folder with node_modules/playwright-core> python3 run.py <way 1 to 6> <folder for the results>
 
 It has a Plannotator of its own, from tests/container.py, and never touches the person's. It starts sessions of Claude Code
 on your account: MAIN_MODEL (sonnet) with medium effort holds the work together, PART_MODEL (haiku) with medium effort does
-the parts. LIMIT (seconds, 1200) ends a run that does not come to its end. WAIT (seconds, 12) is how long the person thinks.
+the parts. WATCH=1 starts a program that wakes the main agent when a part goes quiet.
+LIMIT (seconds, 1200) ends a run that does not come to its end. WAIT (seconds, 12) is how long the person thinks.
+NUDGE (seconds, 90) is how long they wait before they ask after the stopped agent.
 """
 import json
 import os
@@ -15,12 +17,13 @@ import subprocess
 import sys
 import time
 import traceback
+import urllib.error
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 way, OUT = sys.argv[1], Path(sys.argv[2]).resolve()
 WAY, LIMIT = json.loads((HERE / "ways.json").read_text())[way], int(os.environ.get("LIMIT", 1200))
-WAIT, QUIET = int(os.environ.get("WAIT", 12)), 240
+WAIT, QUIET, NUDGE = int(os.environ.get("WAIT", 12)), 240, int(os.environ.get("NUDGE", 90))
 OUT.mkdir(parents=True, exist_ok=True)
 os.environ["PICTURES"] = str(OUT)
 sys.path.insert(0, str(HERE.parents[2] / "tests"))
@@ -72,7 +75,7 @@ def make():
 def texts(thread):
     talk = WAY["talk"].replace("{THREAD}", thread)
     for name in ("main", "part"):
-        text = (HERE / f"{name}.md").read_text().replace("{MAIN_BUILDS}", WAY["main_builds"]).replace("{MAIN_STARTS}", WAY["main_starts"]).replace("{TALK}", talk)
+        text = (HERE / f"{name}.md").read_text().replace("{MAIN_BUILDS}", WAY["main_builds"]).replace("{MAIN_STARTS}", WAY["main_starts"]).replace("{TALK}", talk).replace("{PART_WRITES}", WAY.get("part_writes", "Write to the person with the Inbox tool, short."))
         (WS / f"{name}.md").write_text(text)
 
 
@@ -106,7 +109,14 @@ class Person:
         return sorted(out, key=lambda m: m["created_at"])
 
     def answer(self, message, words, about):
-        reply(self.url, message, words)
+        try:
+            reply(self.url, message, words)
+        except urllib.error.HTTPError as e:
+            if e.code != 409:
+                raise
+            # The question is answered or taken back by now, so only the words go in.
+            say("a question of", about, "was closed already:", e.read().decode()[:160])
+            reply(self.url, message | {"questions": []}, words)
         note("answer", about=about, text=words)
         say("person answers", about, "->", words)
 
@@ -132,9 +142,9 @@ class Person:
             if about == "WHOLE PLAN":
                 self.leader = m["author"]["session"]
                 self.later(m, "WHOLE PLAN is approved. Go on.", about)
-            elif about in ("PLAN 2", "PLAN 3") and about not in self.when:
-                self.held[about] = m
-                self.when[about] = time.time()
+            elif about in ("PLAN 2", "PLAN 3") and (about not in self.when or about in self.held):
+                self.held[about] = m   # asked again: the newer question counts
+                self.when.setdefault(about, time.time())
             elif about == "DONE":
                 return True
             elif about == "BLOCKED":
@@ -181,7 +191,7 @@ class Person:
             note("stopped", who=who)
             say("the agent of", who, "is stopped")
             self.when["stopped"] = now
-        elif since("stopped") > (10 if way == "1" else 90) and "nudge" not in self.when:
+        elif since("stopped") > (10 if way == "1" else NUDGE) and "nudge" not in self.when:
             begun = [e for e in events("start") if e["part"] == 4 and e["at"] > self.when["stopped"]]
             if way == "1" or not begun:
                 self.to_main("nudge", "Go on." if way == "1" else "Is part 4 still going on?")
@@ -229,10 +239,14 @@ def main():
     note("begin", way=WAY["name"])
     say("way", way, WAY["name"], url)
     person = Person(url, thread)
-    if way in "24":
+    if way in "2456":
         # The person makes the swarm, because no agent can. It is the only thing they do in the window here.
         c.press(f"{url}#thread={thread}", "swarm", "wait=1500", "press=Reply", "write=/swarm No plan and no proposal: main.md says what to do. Run ./lab join main first.", "wait=300", "send=", "wait=800")
         note("answer", about="swarm", text="/swarm")
+    if os.environ.get("WATCH"):
+        # Without the name of the session that runs this: the Inbox of the trial does not know it, and refuses what it sends.
+        nobody = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "PLANNOTATOR"))}
+        subprocess.Popen([str(WS / "lab"), "watch"], env=nobody, cwd=WS, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(OUT / "watcher.log", "w"), start_new_session=True)
     shown = set()
     while time.time() - began < LIMIT:
         if person.look():

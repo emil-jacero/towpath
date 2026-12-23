@@ -17,4 +17,4 @@ Write down in `parts/<number>.md` where you are, after each step, so that anothe
 
 {TALK}
 
-Write to the person with the Inbox tool, short. Never ask them in the terminal. Use no other tool than the Inbox tool, `./lab`, git, and what reads and writes files here. Do not look for skills.
+{PART_WRITES} Never ask them in the terminal. Use no other tool than the Inbox tool, `./lab`, git, and what reads and writes files here. Do not look for skills.

@@ -55,6 +55,18 @@ def state(change=None):
         return out
 
 
+def overview(text):
+    """The checklist of the main thread, one line for each part, made from the list so that both say the same"""
+    steps = []
+    for m in re.finditer(r"^- \[.\] \**(\d.*?)$(.*?)(?=^- \[.\]|^## |\Z)", text, re.M | re.S):
+        now = re.search(r"State:\W*(.+?)\s*(?:·|$)", m[2], re.M)
+        now = now[1].strip(" *`.") if now else "?"
+        how = "waiting" if now.startswith("waits for you") else "done" if now == "out" else "todo" if now.startswith(("waits", "can")) else "doing"
+        steps.append({"step": re.sub(r"[`*]", "", m[1])[:78], "status": how, "note": now[:78]})
+    said = run(START, "inbox", "call", "steps", json.dumps({"thread_id": state()["agents"]["main"][-1]["thread"], "steps": steps}), good=False) if steps else "no parts"
+    note("overview", steps=steps, said=said[:200])
+
+
 def part(word):
     if word not in "1234" or len(word) != 1:
         sys.exit("a part is 1, 2, 3 or 4")
@@ -119,8 +131,33 @@ def entered(who, out):
     sys.exit("the agent was started and does not show up in the list")
 
 
+def watch():
+    """Wakes the main agent when a part is at work by the list and its agent is not. Goes on until the last part is out"""
+    quiet, told = {}, set()
+    while (WS / "lab.py").exists() or (LAB / "lab.py").exists():
+        time.sleep(5)
+        now = (LAB / "issue.md").read_text() if (LAB / "issue.md").exists() else ""
+        listed = dict(re.findall(r"^- \[.\] \**(\d).*?State:\W*(\w+)", now, re.M | re.S))
+        if listed and set(listed.values()) == {"out"}:
+            return
+        try:
+            runs = alive()
+        except Exception:
+            continue
+        for n, says in listed.items():
+            if says != "building" or runs.get(n, "gone") in ("working", "waiting"):
+                quiet.pop(n, None)
+                told.discard(n)
+            elif time.time() - quiet.setdefault(n, time.time()) > 25 and n not in told:
+                told.add(n)
+                main = state()["agents"]["main"][-1]["launch"]
+                said = run(START, "inbox", "agents", "message", main, f"This is the watcher, a program. By the list part {n} is building, and its agent has done nothing for 25 s "
+                    f"(it is {runs.get(n, 'gone')}). Look at its folder. Then correct the list, or tell the agent to go on, or start a new one with ./lab start {n}.", good=False)
+                note("watcher", part=n, state=runs.get(n, "gone"), said=said)
+
+
 def tell(who, text):
-    if WAY in "24":
+    if WAY in "2456":
         name = state().get("names", {}).get(who) or sys.exit(f"{who} is not in the swarm yet")
         print(run(START, "inbox", "swarm", "say", text, "--to", name, "--thread", state()["agents"]["main"][-1]["thread"]))
     elif WAY == "3":
@@ -194,6 +231,8 @@ def main(does="", *rest):
         text = Path(rest[1]).read_text()
         (LAB / "issue.md").write_text(text)
         note("issue", text=text)
+        if WAY == "6":
+            overview(text)
         print("The list is replaced")
     elif does == "issue" and not rest:
         print((LAB / "issue.md").read_text() if (LAB / "issue.md").exists() else "The list is empty")
@@ -204,7 +243,7 @@ def main(does="", *rest):
         start(part(rest[0]))
     elif does == "agents" and not rest:
         print("\n".join(f"{who}: {how}" for who, how in alive().items()))
-    elif does == "join" and len(rest) == 1 and WAY in "24":
+    elif does == "join" and len(rest) == 1 and WAY in "2456":
         name = "Main" if rest[0] == "main" else f"Part {part(rest[0])}"
         thread = state()["agents"]["main"][-1]["thread"]
         out = run(START, "inbox", "swarm", "join", thread, "--as", name, good=False)
@@ -228,6 +267,8 @@ def main(does="", *rest):
         pr(part(rest[0]), rest[1])
     elif does == "merge" and len(rest) == 1:
         merge(rest[0].lstrip("#"))
+    elif does == "watch" and not rest:
+        watch()
     elif does == "check" and not rest:
         check()
     else:
