@@ -1,8 +1,7 @@
 ---
 name: towpath-ship
-description: Towpath, phase 4. Get the finished work approved, bring it out, and keep what was learned.
+description: Towpath, phase 4. Get the finished work approved, bring it out, and keep what was learned. Only for a thread of Towpath that has a folder with a journal, never for an ordinary request.
 argument-hint: "[the name of a thread]"
-disable-model-invocation: true
 hooks:
   PreToolUse:
     - matcher: "Bash|Monitor|Agent"

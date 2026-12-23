@@ -1,8 +1,7 @@
 ---
 name: towpath-build
-description: Towpath, phase 2. Do the work of an approved plan, piece by piece.
+description: Towpath, phase 2. Do the work of an approved plan, piece by piece. Only for a thread of Towpath that has a folder with a journal, never for an ordinary request.
 argument-hint: "[the name of a thread]"
-disable-model-invocation: true
 hooks:
   PreToolUse:
     - matcher: "Bash|Monitor|Agent"
@@ -46,4 +45,4 @@ You, unless the settings of the repo name `build.model` or `build.effort`. Then 
 
 Work alone through the pieces. The person hears from you when a large piece is finished, in [the message form](../towpath-forms/message.md), and is asked only when the plan turns out wrong.
 
-**Done** when every piece is proved and `reports/build.md` stands, in [the report form](../towpath-forms/report.md). Go on with `../towpath-verify/SKILL.md` without being asked.
+**Done** when every piece is proved and `reports/build.md` stands, in [the report form](../towpath-forms/report.md). Go on without being asked: open the guide `towpath-verify` with the Skill tool, with the name of the thread. Where the settings say `autonomy = phases`, the person starts it: tell them to type `/towpath-verify <thread>`, and stop.

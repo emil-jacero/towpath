@@ -285,6 +285,7 @@ ok_guards() { guards has "$claude/skills/towpath-guards" "$sessions"; }
 say_guards() {
   echo "  Guards        watch pushes, merges and releases, in sessions in which a guide was opened. Your other sessions notice nothing."
   echo "                Restart the sessions of Towpath that are open"
+  echo "                Claude Code lets the agent open the guides of Build, Verify and Ship without asking you, in all projects"
   git_knows || echo "                Your git is $(number git). Before $git_asks it cannot ask, and such sessions cannot push"
 }
 do_guards() {

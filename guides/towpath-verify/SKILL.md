@@ -1,8 +1,7 @@
 ---
 name: towpath-verify
-description: Towpath, phase 3. Find out whether the finished work does what the plan says.
+description: Towpath, phase 3. Find out whether the finished work does what the plan says. Only for a thread of Towpath that has a folder with a journal, never for an ordinary request.
 argument-hint: "[the name of a thread]"
-disable-model-invocation: true
 hooks:
   PreToolUse:
     - matcher: "Bash|Monitor|Agent"
@@ -40,4 +39,4 @@ They are apart because each one crowds out the other. A session that was told to
 - When the plan contradicts itself, ask the person which side holds, and correct the plan.
 - A remark that breaks nothing goes into `findings.md`.
 
-**Done** when `reports/verify.md` stands, in [the report form](../towpath-forms/report.md): what holds and how that was seen, what was fixed, what is left, and what could not be checked here. Go on with `../towpath-ship/SKILL.md` without being asked.
+**Done** when `reports/verify.md` stands, in [the report form](../towpath-forms/report.md): what holds and how that was seen, what was fixed, what is left, and what could not be checked here. Go on without being asked: open the guide `towpath-ship` with the Skill tool, with the name of the thread. Where the settings say `autonomy = phases`, the person starts it: tell them to type `/towpath-ship <thread>`, and stop.
