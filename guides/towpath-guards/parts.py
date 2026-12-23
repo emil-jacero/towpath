@@ -4,7 +4,9 @@
   parts.py --thread <main thread> show                 prints the list as it stands now
   parts.py --thread <main thread> make <file> approved=<message> [questions=main|parts]
                                                        begins the list with the text that the person approved. <message> is
-                                                       the id of their yes in the Inbox, or their words when it is off
+                                                       the id of their yes in the Inbox, or their words when it is off.
+                                                       For a list on a server, call it once without approved= before you
+                                                       ask: it prints the text, and says who can read it there
   parts.py --thread <main thread> set <n> [state=...] [needs=...] [pull=...] [questions=...] [why=...]
                                                        changes one part, in the list and in the overview
   parts.py --thread <main thread> agree <from> <to> "<text>" [why="..."]
@@ -13,13 +15,16 @@
                                                        starts the agent of a part, in a worktree and a thread of its own
   parts.py --thread <main thread> tell <n or main> "<text>"
                                                        writes to the agent of a part, or from a part to the main agent
+  parts.py --thread <main thread> read <message>       prints a message of the person in the main thread, and what it answers
   parts.py --thread <main thread> look                 says of each part what its agent does, and where it asks
   parts.py --thread <main thread> check                lays the versions of all parts beside each other, to try the whole
   parts.py --thread <main thread> out approved=<message>
                                                        brings out the parts that are ready, each by the rules of its repo, or
                                                        prints the command for the person's button. Call it again after the press
   parts.py --thread <main thread> out <n> why="..."    brings out one part before the rest, where the plan says so
-  parts.py --thread <main thread> end                  stops the agents and the watcher, and removes the worktrees
+  parts.py --thread <main thread> end [approved=...]   stops the agents and the watcher, removes the worktrees, and closes the
+                                                       issue or brings the entry onto the main branch of its store. That takes
+                                                       the yes to the whole, when `out` did not get one
 
 <main thread> is the name of its thread folder, or the path. Several numbers are written 2,3, and none is `needs=nothing`.
 The states: designing, "waits for you: <what>", can start, building, checking, ready, out, "stopped: <why>", "dropped: <why>".
@@ -230,7 +235,203 @@ class File:
         return str(self.at)
 
 
-PLACES = {"file": File}
+class Away:
+    """A list that stands on a server. What it said last is kept in parts.json, so that the work goes on when the server does
+    not answer, and is written there with the next change"""
+
+    def __init__(self, thread):
+        self.thread, self.kept = thread, thread.kept.setdefault("away", {})
+
+    def read(self):
+        if not self.kept.get("at"):
+            return None
+        try:
+            text = self.fetch().replace("\r\n", "\n")
+        except (Stop, subprocess.TimeoutExpired) as e:
+            print(f"{self} DOES NOT ANSWER: {' '.join(str(e).split())}. The list goes on in the thread folder, and is written there with the next change")
+            return self.kept["text"]
+        if self.kept.get("late"):
+            if print_of(text) == self.kept["there"]:
+                return self.kept["text"]
+            ours = self.thread.folder / "parts-not-written.md"
+            ours.write_text(self.kept["text"])
+            print(f"Somebody changed {self} while it did not answer. What it says there counts. What this thread changed meanwhile stands in {ours}: say it again with set and agree")
+            self.kept.pop("late")
+        self.kept |= {"text": text, "there": print_of(text)}
+        return text
+
+    def write(self, text):
+        self.kept["text"] = text
+        try:
+            self.send(text)
+            self.kept["there"] = print_of(text)
+            self.kept.pop("late", None)
+        except (Stop, subprocess.TimeoutExpired) as e:
+            self.kept["late"] = True
+            print(f"{self} IS OLDER THAN THE LIST: {' '.join(str(e).split())}. The next change writes it there")
+
+    def make(self, text):
+        self.kept["at"] = self.create(text)
+        self.kept |= {"text": text, "there": print_of(text)}
+        self.thread.keep()
+
+    def title(self):
+        return (self.thread.folder / "journal.md").read_text().splitlines()[0].lstrip("# ").strip()
+
+
+class Issue(Away):
+    """The text of an issue on GitHub. `at` is its number"""
+
+    def gh(self, *words, **more):
+        return repo.run(["gh", *words, "-R", self.thread.kept["where"]], self.thread.folder, **more)[1]
+
+    def fetch(self):
+        return json.loads(self.gh("issue", "view", self.kept["at"], "--json", "body"))["body"]
+
+    def send(self, text):
+        self.gh("issue", "edit", self.kept["at"], "--body", text)
+
+    def create(self, text):
+        return re.findall(r"/issues/(\d+)", self.gh("issue", "create", "--title", self.title(), "--body", text))[-1]
+
+    def close(self):
+        self.gh("issue", "close", self.kept["at"])
+        return "is closed"
+
+    def leave(self):
+        pass
+
+    def readers(self):
+        seen = json.loads(repo.run(["gh", "repo", "view", self.thread.kept["where"], "--json", "visibility"], self.thread.folder)[1])["visibility"].lower()
+        return f'a new issue in {self.thread.kept["where"]}, with the title "{self.title()}". That repo is {seen}' + (", so everybody can read it" if seen == "public" else "")
+
+    def __str__(self):
+        return f"issue {self.thread.kept['where']}#{self.kept.get('at', '?')}"
+
+
+class Store(Away):
+    """An entry in an OpenSpec store: `tasks.md` of a change, on a branch with a draft pull request. OpenSpec counts its boxes.
+    The checkout of the person is never touched. `at` is the branch, and `pull` the number of the pull request"""
+
+    def __init__(self, thread):
+        super().__init__(thread)
+        self.name = thread.folder.name
+        self.tasks = f"openspec/changes/{self.name}/tasks.md"
+
+    def root(self):
+        if not self.kept.get("root"):
+            there = json.loads(repo.run(["openspec", "store", "list", "--json"], self.thread.folder)[1])["stores"]
+            found = [s["root"] for s in there if s["id"] == self.thread.kept["where"]]
+            if not found:
+                raise Stop(f"OpenSpec knows no store {self.thread.kept['where']} on this computer. It knows: {', '.join(s['id'] for s in there) or 'none'}")
+            self.kept["root"] = found[0]
+        return Path(self.kept["root"])
+
+    def tree(self):
+        return Path(self.thread.project).expanduser().resolve() / ".towpath" / self.name / "store"
+
+    def newest(self):
+        """The branch as the server has it, or as it is here when the store has no server"""
+        remote, branch = repo.the_remote(self.root()), self.kept["at"]
+        if not remote:
+            return f"refs/heads/{branch}"
+        repo.git(self.root(), "fetch", "--quiet", "--no-tags", remote, f"+refs/heads/{branch}:refs/remotes/{remote}/{branch}", timeout=60)
+        return f"refs/remotes/{remote}/{branch}"
+
+    def fetch(self):
+        return repo.git(self.root(), "show", f"{self.newest()}:{self.tasks}") + "\n"
+
+    def push(self):
+        if remote := repo.the_remote(self.root()):
+            repo.git(self.tree(), "push", "--quiet", remote, f"HEAD:refs/heads/{self.kept['at']}", timeout=60)
+
+    def send(self, text):
+        newest, tree = self.newest(), self.tree()
+        if tree.exists():
+            repo.git(tree, "reset", "--quiet", "--hard", newest)   # only this program writes here, and `text` holds all that it has to say
+        else:
+            repo.git(self.root(), "worktree", "add", "--quiet", "--force", "-B", self.kept["at"], str(tree), newest)
+        (tree / self.tasks).write_text(text)
+        if repo.git(tree, "status", "--porcelain"):
+            repo.git(tree, "commit", "--quiet", "--message", f"docs({self.name}): bring the list of the parts up to date", "--", self.tasks)
+            self.push()
+
+    def create(self, text):
+        root, tree = self.root(), self.tree()
+        begin = repo.newest(root)[0]
+        if not begin:
+            raise Stop(f"the store {root} has no main branch yet")
+        if repo.git(root, "ls-tree", begin, "--", f"openspec/changes/{self.name}"):
+            raise Stop(f"the store has an entry {self.name} already")
+        tree.parent.mkdir(parents=True, exist_ok=True)
+        (tree.parents[1] / ".gitignore").write_text("*\n")
+        repo.git(root, "worktree", "add", "--quiet", "--no-track", "-b", self.name, str(tree), begin)
+        self.kept["at"] = self.name
+        try:
+            repo.run(["openspec", "new", "change", self.name], tree)
+            (tree / self.tasks).write_text(text)
+            (tree / self.tasks).with_name("proposal.md").write_text(self.proposal(text))
+            repo.git(tree, "add", f"openspec/changes/{self.name}")
+            repo.git(tree, "commit", "--quiet", "--message", f"docs({self.name}): begin the entry")
+            self.push()
+        except (Stop, subprocess.TimeoutExpired):   # so that the next try can begin anew
+            self.leave()
+            repo.git(root, "branch", "-D", self.name)
+            raise
+        try:
+            main = repo.server(root, repo.the_remote(root))[0]
+            said = repo.gh(root, "pr", "create", "--draft", "--head", self.name, "--base", main, "--title", f"docs({self.name}): {self.title()}", "--body", self.proposal(text))
+            self.kept["pull"] = re.findall(r"/pull/(\d+)", said)[-1]
+        except (Stop, subprocess.TimeoutExpired) as e:
+            print(f"The entry has no pull request: {' '.join(str(e).split())}. It stands on the branch {self.name} of the store")
+        return self.name
+
+    def proposal(self, text):
+        return f"# {self.title()}\n\n## Why\n\n{text.partition('## ')[0].strip()}\n\n## What Changes\n\n- The parts, what passes between them and what changed on the way stand in `tasks.md`.\n"
+
+    def close(self):
+        """Brings the entry onto the main branch, by the rules of the repo of the store"""
+        root, tree, pull = self.root(), self.tree(), self.kept.get("pull")
+        if self.kept.get("late") or not tree.exists():
+            self.send(self.kept["text"])
+        if pull and json.loads(repo.gh(root, "pr", "view", pull, "--json", "state"))["state"] == "MERGED":
+            return "is merged"
+        begin = repo.newest(root)[0]
+        if not repo.contains(tree, "HEAD", begin):
+            repo.git(tree, "merge", "--quiet", "--no-edit", begin)
+            self.push()
+        head = repo.git(tree, "rev-parse", "HEAD")
+        other = [f for f in repo.git(tree, "diff", "--name-only", f"{begin}...{head}").split("\n") if not f.startswith(f"openspec/changes/{self.name}/")]
+        if other:
+            raise Stop(f"its branch holds more than the entry: {', '.join(other)}. The person decides about that")
+        if pull:
+            repo.gh(root, "pr", "ready", pull)
+        if self.thread.kept.get("yes") and not repo.notes(root, head):   # the yes to the whole, whose summary named the list
+            repo.note(root, "approved", self.name, "default", head)
+        who, what = way_of(root, head, pull)
+        if who == "agent":
+            repo.ship(root, what)
+            return "is on the main branch of the store"
+        return f"waits for the person, who brings it onto the main branch. Give them a button with exactly this command:\n\n{what}\n"
+
+    def leave(self):
+        if self.tree().exists():
+            repo.git(self.root(), "worktree", "remove", "--force", str(self.tree()))
+
+    def readers(self):
+        root = self.root()
+        try:
+            seen = json.loads(repo.gh_repo(root, "visibility"))["visibility"].lower()
+            who = f"in a draft pull request to {repo.on_github(root)}. That repo is {seen}" + (", so everybody can read it" if seen == "public" else "")
+        except (Stop, subprocess.TimeoutExpired):
+            who = "on a branch of its own, without a pull request, because the store is not on GitHub"
+        return f'a new entry "{self.name}" in the store {self.thread.kept["where"]}, {who}'
+
+    def __str__(self):
+        return f"the entry {self.name} in the store {self.thread.kept['where']}"
+
+
+PLACES = {"file": File, "issue": Issue, "store": Store}
 
 
 class Thread:
@@ -354,23 +555,30 @@ def approval(thread, message):
     if not re.fullmatch(r"msg_\w+", message):
         return
     try:
-        said = json.loads(inbox("call", "read_thread", json.dumps({"thread_id": thread.inbox, "format": "full", "limit": 100})))["thread"]["messages"]
+        words_of_person(thread, message)
     except Stop as e:
         raise Stop(f"the yes could not be looked at: {e}. When the Inbox is off, write the words of the person: approved=\"...\"") from e
-    if not any(m["id"] == message and m["author"]["kind"] != "agent" for m in said):
-        raise Stop(f"{message} is no message of the person in the thread {thread.inbox}")
 
 
-def make(thread, file, approved=None, questions=None):
-    values, tell = thread.settings()
-    if thread.place().read() is not None:
-        raise Stop(f"there is a list already, in {thread.place()}")
-    if not approved:
-        raise Stop("the list is made when the person has approved the plan of the whole. Name their yes: approved=<the id of their message>")
-    if questions not in (None, "main", "parts"):
-        raise Stop("questions=main or questions=parts")
-    approval(thread, approved)
-    parts = List(Path(file).read_text())
+def words_of_person(thread, message):
+    """A message of the person in the main thread, and the one that it answers"""
+    said = {m["id"]: m for m in json.loads(inbox("call", "read_thread", json.dumps({"thread_id": thread.inbox, "format": "full", "limit": 100})))["thread"]["messages"]}
+    if message not in said or said[message]["author"]["kind"] == "agent":
+        raise Stop(f"{message} is no message of the person in the main thread, {thread.inbox}")
+    return said[message], said.get(said[message].get("reply_to"))
+
+
+def read(thread, message):
+    """So a part sees the words themselves, and to what they were said"""
+    words, before = words_of_person(thread, message)
+    print(f"The person wrote this in the main thread, {words.get('created_at', '')}:\n\n{words['body']}")
+    if before:
+        print(f"\n---- It answers this message:\n\n{before['body']}")
+
+
+def begun(text):
+    """The list as it begins, from the text of the plan"""
+    parts = List(text)
     for n in list(parts.parts):
         if not parts.parts[n].state:
             parts.parts[n].state = "designing"
@@ -378,7 +586,30 @@ def make(thread, file, approved=None, questions=None):
     parts = List(parts.text())
     if parts.wrong:
         raise Stop("Not made: " + "; ".join(parts.wrong))
-    thread.kept |= {"list": values["list"], "approved": approved, "questions": questions or values["questions"]}
+    return parts
+
+
+def make(thread, file, approved=None, questions=None):
+    values, tell = thread.settings()
+    if thread.place().read() is not None:
+        raise Stop(f"there is a list already, in {thread.place()}")
+    text = Path(file).read_text()
+    thread.kept |= {"list": values["list"], "where": values.get("place")}
+    if values["list"] != "file" and not approved:
+        parts = begun(text)
+        thread.kept["shown"] = print_of(parts.text())
+        print(f"Nothing is made yet. The list would be {thread.place().readers()}.\nTell the person that, and show them this text with the plan:\n\n{parts.text()}")
+        thread.keep()
+        return
+    if not approved:
+        raise Stop("the list is made when the person has approved the plan of the whole. Name their yes: approved=<the id of their message>")
+    if questions not in (None, "main", "parts"):
+        raise Stop("questions=main or questions=parts")
+    approval(thread, approved)
+    parts = begun(text)
+    if values["list"] != "file" and thread.kept.get("shown") != print_of(parts.text()):
+        raise Stop(f"the list goes to {values['place']}, and the person has to see its text before. Call make without approved= first: it prints the text and says who can read it there")
+    thread.kept |= {"approved": approved, "questions": questions or values["questions"]}
     thread.place().make(parts.text())
     thread.seen(parts)
     print("".join(line + "\n" for line in tell) + f"The list stands in {thread.place()}, with {len(parts.parts)} parts")
@@ -433,7 +664,7 @@ def change(thread, n, **new):
     p = parts.part(n)
     print(f"Part {n}: {p.state}. It needs {said(p.needs)}")
     if "questions" in new:
-        print(f"Its questions come in {'its own' if new['questions'] == 'parts' else 'the main'} thread. Tell it so")
+        print(f"Its questions come in {'its own' if new['questions'] == 'parts' else 'the main'} thread. Tell it this: {where_to_ask(thread, n)}")
     if p.state == "building" and old not in WORKS:
         for need in p.needs:
             if thread.of(need).get("repo") == thread.of(n).get("repo") and thread.of(need).get("branch") and parts.parts[need].state != "out":
@@ -545,8 +776,17 @@ def part_folder(thread, p):
         (folder / "journal.md").write_text(
             f"# {what}\n\n**Project:** {mine['repo']} · **Branch:** {mine['branch']}, in the worktree {mine['tree']} · **Pull request:** none yet · **Messages:** Plannotator Inbox, not known yet\n"
             f"**Part of:** part {p.n} of the main thread {thread.folder}. What is different for a part stands in {FORM}\n"
-            f"**Next:** Idea: read the list of the parts, then design this one\n\n## Idea\n{what}\n")
+            f"**Next:** Idea: read the list of the parts, then design this one as {FORM.parent.parent}/towpath-idea/SKILL.md says\n\n## Idea\n{what}\n")
     mine["folder"] = str(folder)
+
+
+def where_to_ask(thread, n):
+    """Plannotator tells each agent that it starts to ask the person in that thread. So a part hears it plainly when that does not hold"""
+    call = f"{Path(__file__).resolve()} --thread {thread.folder} tell main"
+    if thread.questions(n) == "parts":
+        return f'Where you ask: write to the person in your own thread. Tell the main agent each time that you wait for them: {call} "ASK: ..."'
+    return (f'Where you ask: only through the main agent, with {call} "ASK: <the whole text>". The person does not read your own thread, so never write to them with the Inbox, '
+            "and set no checklist there. The note of Plannotator says that questions go to the person in this thread. For this work that does not hold, whatever a later note says.")
 
 
 def start(thread, n, **how):
@@ -569,7 +809,7 @@ def start(thread, n, **how):
         raise Stop(f"the Inbox does not know {space} as a project. Send the messages of the main thread with project_path set to it")
     again = " Another agent worked on it before you. Go on from what the journal says, and do nothing twice." if mine.get("agents") else ""
     words = (f"You do part {n} of a large piece of work: {p.name}. Your thread folder is {mine['folder']}. Read its journal.md first, then {FORM}, and go on at Next.{again} "
-             f"Do all work in {mine['tree']}, and read the rules of that repo there first, such as AGENTS.md and CLAUDE.md.")
+             f"Do all work in {mine['tree']}, and read the rules of that repo there first, such as AGENTS.md and CLAUDE.md.\n\n{where_to_ask(thread, n)}")
     # An open thread holds its name in the Inbox, so the one of the agent before is archived, and the new one gets a number.
     count = len(mine.get("agents", []))
     name = cut(f"{n}. {p.name}") if not count else cut(f"{n}. ({count + 1}) {p.name}")
@@ -636,7 +876,7 @@ def through_swarm(thread, whom, text):
             return "that agent is not in the swarm yet"
         inbox("swarm", "say", text, "--to", names[whom]["name"], "--thread", thread.inbox)
     except Stop as e:
-        return "the main thread is no swarm" if "not_a_swarm" in str(e) else "that agent is not in the swarm yet" if "member_not_found" in str(e) else f"the swarm refused it ({e})"
+        return "the main thread is no swarm" if "not_a_swarm" in str(e) else "swarms are off in Plannotator (Settings, Capabilities)" if "swarm_off" in str(e) else "that agent is not in the swarm yet" if "member_not_found" in str(e) else f"the swarm refused it ({e})"
 
 
 def look(thread):
@@ -649,8 +889,11 @@ def look(thread):
               + (f" · Inbox: {mine['inbox']} · folder: {mine['folder']} · worktree: {mine['tree']}" if mine.get("agents") else ""))
 
 
-def end(thread):
+def end(thread, approved=None):
     parts = thread.read()
+    if approved:
+        approval(thread, approved)
+        thread.kept["yes"] = approved
     left = [n for n, p in parts.parts.items() if status(p.state) not in ("done", "dropped")]
     if left:
         raise Stop(f"part {said(left)} is not out and not dropped. Say first what becomes of it")
@@ -658,13 +901,22 @@ def end(thread):
     dirty = [n for n, at in trees.items() if repo.git(at, "status", "--porcelain")]
     if dirty:
         raise Stop(f"the worktree of part {said(dirty)} holds work that is not committed: {', '.join(str(trees[n]) for n in dirty)}")
+    open = [n for n in parts.parts if thread.of(n).get("folder") and not re.search(r"\bclosed\b", (Path(thread.of(n)["folder"]) / "journal.md").read_text().strip().splitlines()[-1], re.I)]
+    if open:
+        raise Stop(f"part {said(open)} has not closed its thread: the last line of its journal does not say so. Tell it that it is out, and when its agent is gone, close the thread yourself: {', '.join(thread.of(n)['folder'] for n in open)}")
     thread.kept["ended"] = True
     thread.keep()
-    there = agents()
-    for mine in thread.kept["parts"].values():
-        for id in mine.get("agents", []):
-            if does(there.get(id)) not in ("gone", "stopped"):
-                inbox("agents", "stop", id)
+    ours = [id for mine in thread.kept["parts"].values() for id in mine.get("agents", [])]
+    for _ in range(6):   # an agent that has only just begun goes on after the first stop
+        there = agents()
+        alive = [id for id in ours if does(there.get(id)) not in ("gone", "stopped")]
+        for id in alive:
+            inbox("agents", "stop", id)
+        if not alive:
+            break
+        time.sleep(EVERY / 5)
+    else:
+        print(f"These agents do not stop: {', '.join(alive)}")
     for n, at in trees.items():
         repo.git(Path(thread.of(n)["repo"]), "worktree", "remove", str(at))
         at.parent.rmdir()
@@ -672,12 +924,19 @@ def end(thread):
         repo.git(at, "worktree", "remove", "--force", str(at))   # `check` made it, and it holds nobody's work
         if not any(at.parent.iterdir()):
             at.parent.rmdir()
+    if hasattr(thread.place(), "close"):
+        try:
+            print(f"{thread.place()} {thread.place().close()}")
+        except (Stop, subprocess.TimeoutExpired) as e:
+            print(f"{thread.place()} IS NOT CLOSED: {' '.join(str(e).split())}. Put that right, and call end again")
+        thread.place().leave()
+        thread.keep()
     top = Path(thread.project).expanduser().resolve() / ".towpath"
     for folder in (top / thread.folder.name, top):
         if folder.is_dir() and not [f for f in folder.iterdir() if f.name != ".gitignore"]:
             (folder / ".gitignore").unlink(missing_ok=True)
             folder.rmdir()
-    print(f"{len(there and trees)} worktrees are removed, and the agents and the watcher are stopped. The branches and the thread folders stay")
+    print(f"{len(trees)} worktrees are removed, and the agents and the watcher are stopped. The branches and the thread folders stay")
 
 
 # ---- the check of the whole, and the way out
@@ -767,32 +1026,31 @@ def is_out(thread, p, head):
     return repo.contains(project, repo.newest(project)[0], head)
 
 
-def way_of(thread, p, head):
-    """How a part goes out: ("agent", what to give to repo.ship) or ("person", the command of the button). Raises Stop when it may not"""
-    project = Path(thread.of(p.n)["repo"])
+def way_of(project, head, number):
+    """How a version goes out, `number` is that of its pull request: ("agent", what to give to repo.ship) or ("person", the command of the button). Raises Stop when it may not"""
     remote = repo.the_remote(project)
     main_branch, now = repo.server(project, remote)
     file = repo.settings_in(project, repo.newest(project)[0])
     kinds = {kind for kind, _, _ in repo.notes(project, head)}
     push = file.of(next(iter(kinds)) if len(kinds) == 1 and kinds <= set(file.kinds) else "default")["ship.way"] == "push"
-    if not push and not pull_of(p):
+    if not push and not number:
         raise Stop("the list names no pull request for it. Give it with pull=<owner/repo#number>")
     try:
         if push:
             repo.may_go_out(project, head, now, "push")
-        elif (pull := repo.may_merge(project, pull_of(p)))["headRefOid"] != head:
+        elif (pull := repo.may_merge(project, number))["headRefOid"] != head:
             raise Stop(f"its pull request stands at {pull['headRefOid'][:12]}, and {head[:12]} was checked")
-        return "agent", head if push else pull_of(p)
+        return "agent", head if push else number
     except Stop as e:
         if not e.person:
             raise
     if push:
         return "person", f"env -u GIT_CONFIG_COUNT git -C {shlex.quote(str(project))} push {remote} {head}:{main_branch}"
     how = json.loads(repo.gh_repo(project, "viewerDefaultMergeMethod"))["viewerDefaultMergeMethod"].lower()
-    pull = json.loads(repo.gh(project, "pr", "view", pull_of(p), "--json", "headRefOid,isDraft"))
+    pull = json.loads(repo.gh(project, "pr", "view", number, "--json", "headRefOid,isDraft"))
     if pull["headRefOid"] != head or pull["isDraft"]:
         raise Stop("its pull request is still a draft" if pull["isDraft"] else f"its pull request stands at {pull['headRefOid'][:12]}, and {head[:12]} was checked")
-    return "person", f"gh pr merge {pull_of(p)} -R {repo.on_github(project)} --{how} --match-head-commit {head}"
+    return "person", f"gh pr merge {number} -R {repo.on_github(project)} --{how} --match-head-commit {head}"
 
 
 def bring_out(thread, only=None, approved=None, why=None):
@@ -843,7 +1101,7 @@ def bring_out(thread, only=None, approved=None, why=None):
     for p in going:
         if p.n not in within:
             try:
-                ways[p.n] = way_of(thread, p, versions[p.n])
+                ways[p.n] = way_of(Path(thread.of(p.n)["repo"]), versions[p.n], pull_of(p))
             except Stop as e:
                 refused.append(f"part {p.n}: {e}")
     if refused:
@@ -855,6 +1113,8 @@ def bring_out(thread, only=None, approved=None, why=None):
         if not approved:
             raise Stop("the whole goes out with the yes of the person to it: approved=<the id of their message>")
         approval(thread, approved)
+        thread.kept["yes"] = approved
+        thread.keep()
     button, waiting, gone = [], [], [n for n, p in parts.parts.items() if p.state == "out"]
     for p in going:
         if p.n in within:
@@ -952,7 +1212,7 @@ def watch(folder):
                 asked.pop(n, None)
                 continue
             first = since.setdefault(n, now)
-            what = {"waiting": "its agent waits for the person", "asks in its own window": "its agent asks for something in its own window, where nobody sees it"}.get(doing, f"its agent has done nothing for {int(now - first)} seconds (it is {doing})")
+            what = {"waiting": "its agent has a question to the person open, which the list does not say", "asks in its own window": "its agent asks for something in its own window, where nobody sees it"}.get(doing, f"its agent has done nothing for {int(now - first)} seconds (it is {doing})")
             if now - first >= QUIET and now - told.get(n, 0) >= AGAIN:
                 told[n], asked[n] = now, 1
                 if not to_main(folder, main_inbox, f"By the list part {n} is {state}, and {what}. Look at it with `look` and in its folder. Then tell it to go on, start a new agent with `start {n}`, or correct the list.", log):
@@ -1019,14 +1279,16 @@ def main(words):
         start(thread, int(plain[0]), **named)
     elif what == "tell" and len(plain) == 2:
         tell(thread, *plain)
+    elif what == "read" and len(plain) == 1:
+        read(thread, plain[0])
     elif what == "look" and not rest:
         look(thread)
     elif what == "check" and not rest:
         check(thread)
     elif what == "out" and (not plain and set(named) <= {"approved"} or number and set(named) <= {"why"}):
         bring_out(thread, int(plain[0]) if plain else None, **named)
-    elif what == "end" and not rest:
-        end(thread)
+    elif what == "end" and not plain and set(named) <= {"approved"}:
+        end(thread, **named)
     else:
         sys.exit(__doc__)
     keep_watch(thread)

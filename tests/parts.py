@@ -13,8 +13,10 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
@@ -48,7 +50,7 @@ if a[:2] == ["call", "steps"]:
     assert all(len(s["step"]) <= 80 and len(s.get("note", "")) <= 80 and s["status"] in ("todo", "doing", "done", "waiting", "dropped") for s in steps["steps"]), steps
     (home / "steps.json").write_text(json.dumps(steps["steps"]))
 elif a[:2] == ["call", "read_thread"]:
-    answer({"thread": {"messages": [{"id": "msg_plan", "author": {"kind": "agent"}}, {"id": "msg_yes", "author": {"kind": "person"}}]}})
+    answer({"thread": {"messages": [{"id": "msg_plan", "author": {"kind": "agent"}, "body": "The plan of the whole, for your yes"}, {"id": "msg_yes", "author": {"kind": "person"}, "body": "Approved.", "reply_to": "msg_plan"}]}})
 elif a[:2] == ["call", "send_message"]:
     now["said"].append({"by": me, "how": "person", **json.loads(a[2])})
     answer({"ok": True})
@@ -103,17 +105,47 @@ import json, os, subprocess, sys
 from pathlib import Path
 home, a = Path(os.environ["HOME"]), sys.argv[1:]
 where = (a[a.index("-R") + 1] if "-R" in a else a[2]).split("/")[-1]
+if a[0] == "issue" or "visibility" in a and where == "list":   # the tracker is the repo house/list, with its issues in one file
+    assert where == "list", a
+    if (home / "gh-down").exists():
+        sys.exit("error connecting to api.github.com")
+    file = home / "issues.json"
+    issues = json.loads(file.read_text()) if file.exists() else {}
+    if a[0] == "repo":
+        print(json.dumps({"visibility": "PUBLIC" if (home / "public").exists() else "PRIVATE"}))
+    elif a[1] == "create":
+        number = str(len(issues) + 7)
+        issues[number] = {"title": a[a.index("--title") + 1], "body": a[a.index("--body") + 1], "state": "OPEN"}
+        print(f"https://github.com/house/list/issues/{number}")
+    elif a[1] == "view":
+        print(json.dumps({"body": issues[a[2]]["body"]}))
+    elif a[1] == "edit":
+        issues[a[2]]["body"] = a[a.index("--body") + 1]
+    elif a[1] == "close":
+        issues[a[2]]["state"] = "CLOSED"
+    file.write_text(json.dumps(issues))
+    sys.exit()
 far = home / f"{where}.git"
 file = home / "pulls.json"
 all = json.loads(file.read_text())
 WHO = {f"GIT_{r}_{f}": "g@localhost" for r in ("AUTHOR", "COMMITTER") for f in ("NAME", "EMAIL")}
 git = lambda *w: subprocess.run(["git", "-C", str(far), *w], check=True, capture_output=True, text=True, env=os.environ | WHO).stdout.strip()
 if a[:2] == ["repo", "view"]:
-    print(json.dumps({"viewerDefaultMergeMethod": all[where].get("method", "SQUASH")}))
+    print(json.dumps({"viewerDefaultMergeMethod": all[where].get("method", "SQUASH"), "visibility": "PRIVATE"}))
+    sys.exit()
+if a[:2] == ["pr", "create"]:
+    assert "--draft" in a, a
+    all[where]["pulls"]["9"] = {"branch": a[a.index("--head") + 1], "draft": True, "body": a[a.index("--body") + 1]}
+    file.write_text(json.dumps(all))
+    print(f"https://github.com/house/{where}/pull/9")
     sys.exit()
 pull = all[where]["pulls"][a[2]]
 head = pull.get("merged") or git("rev-parse", "refs/heads/" + pull["branch"])
-if a[1] == "merge":
+git("update-ref", f"refs/pull/{a[2]}/head", head)
+if a[1] == "ready":
+    pull["draft"] = False
+    file.write_text(json.dumps(all))
+elif a[1] == "merge":
     with open(home / "merges", "a") as log:
         log.write(where + "#" + a[2] + "\n")
     assert a[a.index("--match-head-commit") + 1] == head, "Head branch was modified. Review and try the merge again."
@@ -165,7 +197,7 @@ class Try:
         (self.home / "bin/plannotator").chmod(0o755)
         (self.home / "bin/gh").write_text(GH)
         (self.home / "bin/gh").chmod(0o755)
-        (self.home / "gitconfig").write_text(f'[url "{self.home}/"]\n\tinsteadOf = git@github.invalid:house/\n')
+        (self.home / "gitconfig").write_text(f'[url "{self.home}/"]\n\tinsteadOf = git@github.invalid:house/\n[user]\n\tname = t\n\temail = t@localhost\n')
         self.space = self.home / "house"
         self.space.mkdir()
         if settings:
@@ -233,6 +265,10 @@ class Try:
         sh(self.tree[n], f"echo {text} >> work; git add .; git commit -qm '{text}'; GIT_CONFIG_GLOBAL={self.home}/gitconfig git push -q origin HEAD:greetings-{n}; git -C {self.home}/{self.tree[n].name}.git update-ref refs/pull/{n}/head refs/heads/greetings-{n}")
         if noted:
             self.note(n)
+
+    def close(self):
+        for journal in self.home.glob(".towpath/threads/*/greetings-?/journal.md"):
+            journal.write_text(journal.read_text() + "\n**The thread is closed.**\n")
 
     def note(self, n):
         sh(self.tree[n], f"GIT_CONFIG_GLOBAL={self.home}/gitconfig {PROGRAM.parent}/repo.py note approved --thread greetings-{n} HEAD")
@@ -361,6 +397,137 @@ def by_hand():
         bad.no(f"a first list with {name}", "make", str(bad.home / "text.md"), says=says)
 
 
+def in_an_issue():
+    """The list stands in an issue. Nothing is made before the person saw its text, and nothing is lost when GitHub is away"""
+    t = Try(settings='[workspace]\nlist = "issue"\nplace = "house/list"\n')
+    text, file = str(t.home / "text.md"), t.home / "issues.json"
+    issues = lambda: json.loads(file.read_text())
+    t.no("its text was not shown", "make", text, "approved=msg_yes", says="has to see its text before")
+    (t.home / "public").touch()
+    said = t.call("make", text, "approved=")   # as the agent calls it before it asks
+    for words in ("Nothing is made yet", "a new issue in house/list", 'the title "Greetings"', "is public, so everybody can read it", "- [ ] 1. greeter: gives"):
+        if words not in said.stdout:
+            wrong.append(f"before the yes it does not say \"{words}\": {said.stdout} {said.stderr}")
+    if file.exists() and issues():
+        wrong.append("an issue was made before the yes")
+    changed = t.home / "changed.md"
+    changed.write_text(TEXT.replace("- docs: names", "- shop: names"))
+    t.no("another text than the one that was shown", "make", str(changed), "approved=msg_yes", says="has to see its text before")
+    t.list = SimpleNamespace(read_text=lambda: issues()["7"]["body"], exists=lambda: file.exists() and "7" in issues())   # from here on `same` reads the issue
+    t.ok("make", "make", text, "approved=msg_yes", says=["The list stands in issue house/list#7, with 4 parts"])
+    t.no("a second list", "make", text, "approved=msg_yes", says="there is a list already")
+    if (t.folder / "parts.md").exists():
+        wrong.append("the list stands in a file as well")
+    t.ok("a state", "set", "1", "state=can start")
+    if "State: can start" not in issues()["7"]["body"]:
+        wrong.append("the state is not in the issue")
+    def by_hand(old, new):
+        now = issues()
+        assert old in now["7"]["body"], now
+        now["7"]["body"] = now["7"]["body"].replace(old, new).replace("\n", "\r\n")
+        file.write_text(json.dumps(now))
+    by_hand("- docs: names no greeting", "- docs: names no greeting\n- shop: closed")
+    t.no("a change by hand", "set", "1", "state=building", says="changed the list by hand")
+    t.ok("it is shown", "show", says=["- shop: closed", "Somebody changed it by hand", "It stands in issue house/list#7"])
+    # GitHub is away: the work goes on, the overview too, and the next change writes it there
+    away = t.home / "gh-down"
+    away.touch()
+    t.ok("GitHub is away", "set", "1", "state=building", says=["issue house/list#7 DOES NOT ANSWER", "IS OLDER THAN THE LIST", "Part 1: building"], steps=False)
+    t.ok("and once more", "set", "1", "state=checking", says=["IS OLDER THAN THE LIST"], steps=False)
+    if json.loads((t.home / "steps.json").read_text())[0]["note"] != "checking" or "State: can start" not in issues()["7"]["body"]:
+        wrong.append("while GitHub is away the overview has to go on, and the issue cannot")
+    away.unlink()
+    t.ok("it is back", "set", "1", "state=ready", says=["Part 1: ready"])
+    if "State: ready" not in issues()["7"]["body"] or "- shop: closed" not in issues()["7"]["body"]:
+        wrong.append(f"the issue did not get what happened meanwhile: {issues()}")
+    # the person changes the issue while the program cannot see it
+    away.touch()
+    t.ok("away again", "set", "2", "state=can start", steps=False)
+    by_hand("- shop: closed", "- shop: closed on Monday")
+    away.unlink()
+    t.no("both changed it", "set", "2", "state=building", says="changed the list by hand")
+    t.ok("the words of the person count", "show", says=["closed on Monday", "Somebody changed it by hand"])
+    kept = t.folder / "parts-not-written.md"
+    if not kept.exists() or "2. page: shows the greeting\n  - State: can start" not in kept.read_text():
+        wrong.append("what the thread changed meanwhile is lost")
+    t.ok("and it is said again", "set", "2", "state=can start")
+    for n in "1234":
+        t.ok("dropped", "set", n, "state=dropped: x")
+    t.ok("end", "end", says=["issue house/list#7 is closed"])
+    if issues()["7"]["state"] != "CLOSED" or len(issues()) != 1:
+        wrong.append(f"at the end the issue is not closed, or there are several: {issues()}")
+
+
+OPENSPEC = r"""#!/usr/bin/env python3
+# OpenSpec with one store. What it answers was copied from 2.1.1 on 2026-12-23
+import json, os, sys
+from pathlib import Path
+if sys.argv[1:4] == ["store", "list", "--json"]:
+    print(json.dumps({"stores": [{"id": "designs", "root": os.environ["HOME"] + "/store"}], "status": []}))
+elif sys.argv[1:3] == ["new", "change"]:
+    at = Path("openspec/changes") / sys.argv[3]
+    at.mkdir(parents=True)
+    (at / ".openspec.yaml").write_text("schema: spec-driven\\n")
+else:
+    sys.exit("unknown")
+"""
+
+
+def in_a_store(settings):
+    """The list is an entry in a store. The checkout of the person stays as it is, and the entry goes out by the rules of its repo"""
+    t = Try(settings='[workspace]\nlist = "store"\nplace = "designs"\n')
+    (t.home / "bin/openspec").write_text(OPENSPEC)
+    (t.home / "bin/openspec").chmod(0o755)
+    (t.home / "pulls.json").write_text(json.dumps({"store": {"pulls": {}}}))
+    sh(t.home, f"git init -q --bare -b main store.git; git clone -q store.git store; cd store; git switch -q -c main; mkdir -p openspec/changes; echo x > openspec/config.yaml; printf '%s' '{settings}' > towpath.toml; git add .; git commit -qm a; git push -q origin main; git remote set-head origin -a; git remote set-url origin git@github.invalid:house/store.git")
+    text, tasks = str(t.home / "text.md"), "openspec/changes/greetings/tasks.md"
+    there = lambda branch="greetings": subprocess.run(["git", "-C", t.home / "store.git", "show", f"{branch}:{tasks}"], capture_output=True, text=True).stdout
+    said = t.call("make", text)
+    before = t.call("make", text, "approved=")
+    if 'a new entry "greetings" in the store designs, in a draft pull request to github.invalid/house/store. That repo is private' not in before.stdout or there():
+        wrong.append(f"before the yes: {said.stderr} {before.stdout} {before.stderr}")
+    hook = t.home / "store.git/hooks/pre-receive"
+    hook.write_text("#!/bin/sh\necho closed >&2; exit 1\n")
+    hook.chmod(0o755)
+    broken = t.call("make", text, "approved=msg_yes")
+    if "closed" not in broken.stderr or sh(t.home / "store", "git branch; git worktree list | wc -l").split() != ["*", "main", "1"]:
+        wrong.append(f"a server that refuses the entry leaves something behind: {broken.stderr}")
+    hook.unlink()
+    t.list = SimpleNamespace(read_text=there, exists=lambda: bool(there()))
+    t.ok("make", "make", text, "approved=msg_yes", says=["The list stands in the entry greetings in the store designs, with 4 parts"])
+    pull = json.loads((t.home / "pulls.json").read_text())["store"]["pulls"]["9"]
+    if not pull["draft"] or "Every place that greets" not in pull["body"]:
+        wrong.append(f"the draft pull request: {pull}")
+    t.no("a second one", "make", text, "approved=msg_yes", says="there is a list already")
+    t.ok("a state", "set", "1", "state=can start")
+    # the person changes it on the branch, as in the window of GitHub
+    sh(t.home, f"git clone -q -b greetings store.git edit; cd edit; sed -i 's/names no greeting/names no greeting at all/' {tasks}; git commit -qam hand; git push -q origin greetings")
+    t.no("a change by hand", "set", "1", "state=building", says="changed the list by hand")
+    t.ok("it is shown", "show", says=["names no greeting at all", "It stands in the entry greetings"])
+    # the server is away
+    (t.home / "store.git").rename(t.home / "away.git")
+    t.ok("the server is away", "set", "1", "state=building", says=["DOES NOT ANSWER", "IS OLDER THAN THE LIST"], steps=False)
+    (t.home / "away.git").rename(t.home / "store.git")
+    t.ok("it is back", "set", "1", "state=checking")
+    if "State: checking" not in there() or "at all" not in there():
+        wrong.append(f"the entry did not get what happened meanwhile: {there()}")
+    for n in "1234":
+        t.ok("dropped", "set", n, "state=dropped: x")
+    if sh(t.home / "store", "git status --porcelain; git branch --show-current; ls openspec/changes") != "main\n":
+        wrong.append("the checkout of the person changed")
+    if settings:
+        t.ok("no yes to the whole yet", "end", says=["IS NOT CLOSED", "nobody has noted this version as approved", "call end again"], steps=False)
+        t.ok("end", "end", "approved=msg_yes", says=["is on the main branch of the store"], steps=False)
+        if there("main").count("dropped") < 4:
+            wrong.append(f"the entry is not on the main branch: {there('main')}")
+    else:
+        said = t.ok("the person brings it out", "end", says=["waits for the person", "gh pr merge 9 -R github.invalid/house/store --squash --match-head-commit"], steps=False)
+        if there("main") or json.loads((t.home / "pulls.json").read_text())["store"]["pulls"]["9"]["draft"]:
+            wrong.append(f"it went out without the person, or is a draft still: {said}")
+    if (t.space / ".towpath").exists() or "greetings" in sh(t.home / "store", "git worktree list"):
+        wrong.append("the worktree of the store is left")
+
+
 def every_state():
     """Each state that the guide knows comes into the list and the overview, and nothing else does"""
     for state, shown in (("designing", "doing"), ("waits for you: a question", "waiting"), ("can start", "todo"), ("building", "doing"), ("checking", "doing"), ("ready", "doing"), ("out", "done"), ("stopped: x", "waiting"), ("dropped: x", "dropped")):
@@ -436,7 +603,9 @@ def the_agents(swarm):
     t.no("a second agent", "start", "1", says="part 1 has an agent: it is working")
     for n in "234":
         t.ok("all are designed at the same time", "start", n)
-    t.ok("one asks elsewhere", "set", "3", "questions=main", says=["Its questions come in the main thread"])
+    if "write to the person in your own thread" not in t.inbox()["agents"]["lch_3"]["words"] or f"{t.folder} tell main" not in t.inbox()["agents"]["lch_3"]["words"]:
+        wrong.append(f"a part does not hear where it asks: {t.inbox()['agents']['lch_3']['words']}")
+    t.ok("one asks elsewhere", "set", "3", "questions=main", says=["Its questions come in the main thread", "never write to them with the Inbox"])
     looked = t.ok("look", "look")
     if looked.count("asks in the thread of the part") != 3 or "msg_part3" not in looked or looked.count("agent: working") != 4:
         wrong.append(f"look: {looked}")
@@ -447,6 +616,8 @@ def the_agents(swarm):
     t.ok("from a part", "tell", "main", "my plan is written", says=["behind the ghost" if swarm else "Written into the main thread, where the person sees it too, because the main thread is no swarm"])
     if (t.inbox()["said"][-1]["text"], t.inbox()["said"][-1]["to"]) != ("Part 2: my plan is written", "Main" if swarm else "msg_1"):
         wrong.append(f"what the part said: {t.inbox()['said'][-1]}")
+    t.ok("a part reads the yes itself", "read", "msg_yes", says=["The person wrote this", "Approved.", "It answers this message", "The plan of the whole"])
+    t.no("a message of an agent is no yes", "read", "msg_plan", says="msg_plan is no message of the person")
     t.no("a part writes the list", "set", "2", "state=ready", says="only the main agent does that, and you are the agent of part 2")
     t.no("a part starts another one", "start", "3", says="only the main agent")
     t.list.write_text(t.list.read_text() + "\nby hand\n")
@@ -496,6 +667,8 @@ def the_agents(swarm):
         t.ok("out", "set", n, "state=out")
     t.no("work that is not committed", "end", says="the worktree of part 1 holds work that is not committed")
     (tree / "half").unlink()
+    t.no("a part that has not closed its thread", "end", says="part 1, 2, 3 and 4 has not closed its thread")
+    t.close()
     t.ok("end", "end", says=["4 worktrees are removed"])
     if (t.space / ".towpath").exists() or any(a["run"] != "stopped" and a["state"] != "ended" for a in t.inbox()["agents"].values()) or "greetings-1" not in sh(t.space / "greeter", "git branch"):
         wrong.append(f"after the end: {t.inbox()['agents']}")
@@ -543,6 +716,7 @@ def way_out():
         if (t.home / "merges").read_text().split() != ["greeter#1", "bot#3", "page#4"] or t.server("page") != "part 2\npart 4\n":
             wrong.append(f"{method}: merged {(t.home / 'merges').read_text().split()}, and the page has {t.server('page')}")
         t.ok("nothing is left", "out", "approved=msg_yes", says=["Every part is out already"])
+        t.close()
         t.ok("end", "end")
         if (t.space / ".towpath").exists() or "whole" in sh(t.space / "page", "git worktree list"):
             wrong.append("the check of the whole left something behind")
@@ -719,8 +893,17 @@ def watcher():
 
 
 with tempfile.TemporaryDirectory() as TEMP, ThreadPoolExecutor(8) as pool:
-    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (every_state,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (stops,), (button,))]
-    for job in jobs:
-        job.result()
+    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (stops,), (button,))]
+    try:
+        for job in jobs:
+            if e := job.exception():
+                wrong.append("".join(traceback.format_exception(e))[-1500:])
+    finally:   # a work that was not ended keeps its watcher, and that would write into the folder while it goes
+        for lock in Path(TEMP).glob("*/.towpath/threads/*/*/watch.lock"):
+            for _ in range(50):
+                if not program.watched(SimpleNamespace(folder=lock.parent)):
+                    break
+                os.kill(int(lock.read_text()), signal.SIGTERM)
+                time.sleep(0.1)
 print("\n".join(wrong) or f"All right: {count} calls did what they should, the overview said the same as the list after each one, and each agent that stood still was noticed")
 sys.exit(bool(wrong))

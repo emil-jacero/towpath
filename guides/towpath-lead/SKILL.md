@@ -37,7 +37,7 @@ Then end your turn. You are woken when a part, the person or the watcher writes.
 
 - **The list first.** What you hear changes the list before you do anything else with it. Several messages at once: all of them into the list, then act.
 - **A part builds when its plan is approved and the list lets it.** Say `can start` when the person approved its plan. When `building` is refused, somebody else is at work or something is missing. When a part gets ready, look which one can begin now, and tell it at once.
-- **You pass on, and you do not decide.** A question of a part goes to the person as it stands, with the number of the part in front and with its files, and their answer goes back with the id of their message. A yes of yours is none, and you never write one that sounds like theirs.
+- **You pass on, and you do not decide.** A question of a part goes to the person as it stands, with the number of the part in front and with its files, and their answer goes back with the id of their message, so that the part can `read` it. A yes of yours is none, and you never write one that sounds like theirs.
 - **When something that parts agreed on changes,** `parts.py agree` first. It names who has to be told: tell each of them what is different now. Questions that the change made old are taken back in the Inbox, with `supersedes` and the reason. Parts that do not use it hear nothing.
 - **When a part needs something else than before,** change that with the reason. When it changes what the person approved, ask them first.
 - **When the watcher writes,** look into the folder of that part before you act. An agent that has stopped goes on when you `tell` it to. When it is gone, `start` gives the part a new one, which goes on from the journal.
@@ -51,3 +51,15 @@ The overview at the bottom of the thread is set by the program, so you send no m
 - something that they approved turns out wrong,
 - a part is blocked or stopped, and you cannot help it,
 - the whole is ready.
+
+## When all parts are ready
+
+1. **Check the whole.** `parts.py check` lays the versions of all parts beside each other in one folder. Give a helper that starts fresh, of the type `towpath-worker`, that folder, the plan of the whole, and [the job of a user](../towpath-verify/use.md). It looks for what no part could see alone: whether they fit together. Write `reports/verify.md` in [the report form](../towpath-forms/report.md). A fault goes to the part that it belongs to, as a change. That part asks again for its new version, and then you check again.
+2. **Get the yes to the whole.** One summary of everything, as [Ship](../towpath-ship/SKILL.md) describes it under "Gate 2". Do not repeat what the person approved part by part: say what the parts are together, what was tried, and what is left. `parts.py out` prints the command for the button when the person ships. When the agent ships some of the parts, end the message with the question instead.
+3. **Bring it out.** `parts.py out approved=<id of their yes>` does it, in the right order, each part by the rules of its repo. After a press of the button call it again: it sees what arrived. When it stops in the middle, it says what is out and what is not. Tell the person both, then put right what stopped it. Nothing else brings a part out, also no part itself.
+4. **Look at the real place,** as Ship says. Then tell each part that it is out, so that it closes its thread.
+5. **End.** When the threads of the parts are closed, `parts.py end` stops the agents and removes the worktrees. Close your own thread as Ship says.
+
+A part that the approved plan lets out before the rest goes with `parts.py out <n> why="<the words of the plan>"`, as soon as it is ready.
+
+**Done** when every part is out or dropped, the whole was seen to work in its real place, `end` left nothing behind, and the last line of the journal says that the thread is closed.

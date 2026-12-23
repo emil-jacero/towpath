@@ -83,4 +83,4 @@ Then look at the real place to see that the result arrived and works there, and 
 
 Copy the messages with the person and the files of the sessions into `saved/`, because Claude Code deletes its own after some time. In `findings.md`, mark what is about Towpath itself, such as a guide that got in the way, with `Towpath:`, so that it can be found among many threads.
 
-**Done** when the result was seen to work in its real place and the last line of the journal says that the thread is closed.
+**Done** when the result was seen to work in its real place and the last line of the journal says that the thread is closed, in this word.

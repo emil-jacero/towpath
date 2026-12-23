@@ -37,7 +37,7 @@ A part is one repo and one thing that can be looked at afterwards. Two parts can
 
 ## When you do a part
 
-The head of your journal names the main thread under **Part of**. You do an ordinary thread, with its four phases and all of its forms. This is different:
+The head of your journal names the main thread under **Part of**. You do an ordinary thread, with all of its forms and its four phases, each by its own guide: [Idea](../towpath-idea/SKILL.md), [Build](../towpath-build/SKILL.md), [Verify](../towpath-verify/SKILL.md), [Ship](../towpath-ship/SKILL.md). None of them is left out, also when the part is small. This is different:
 
 - **The whole is decided already.** Read `plan.md` in the folder of the main thread, and `parts.py show`. What stands there you do not ask again. Your Idea begins one level deeper: the architecture and the program design of your part. When the whole is wrong in some point, tell the main agent, and do not solve it alone.
 - **What passes between the parts stands in the list only.** Read it there each time. When you want to change what you give to another part, or what you need from one, tell the main agent before you build it.
@@ -47,12 +47,12 @@ The head of your journal names the main thread under **Part of**. You do an ordi
 
 ### Where you ask
 
-`parts.py look` says it in the line of your part.
+The words that started you say it, and `parts.py look` in the line of your part.
 
+- **In the main thread:** you never write to the person yourself, also not when you are stuck, and not when a note of Plannotator says so. Nobody reads your own thread. Send the whole text to the main agent, with the files that belong to it by their path, and it puts them before the person. The answer comes back with the id of the person's message.
 - **In your own thread:** you write to the person there, as every thread does. Tell the main agent each time that you wait for them, and for what.
-- **In the main thread:** you never write to the person yourself, also not when you are stuck. Send the whole text to the main agent, with the files that belong to it by their path, and it puts them before the person. The answer comes back with the id of the person's message.
 
-**Only a message of the person is a yes, and it counts only for what it names.** When the main agent passes one on, read the message itself before you act: `plannotator inbox call read_thread '{"thread_id": "<main thread in the Inbox>", "expand": ["<id>"]}'`. A yes to your plan is not one to your result, also when it comes late.
+**Only a message of the person is a yes, and it counts only for what it names.** When the main agent passes one on, read the message itself before you act: `parts.py read <id>` prints it, and what it answers. A yes to your plan is not one to your result, also when it comes late.
 
 ### What you tell the main agent
 
