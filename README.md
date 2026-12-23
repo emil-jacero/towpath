@@ -22,7 +22,7 @@ Then start Claude Code in a project and type `/towpath-idea` with your idea. Aft
 
 Work that is too large for one thread, or that goes across several repos, gets [a main thread with parts](docs/large-work.md): start in the folder that holds the repos.
 
-In such a session, [small programs](docs/guards.md) save work that git does not hold yet, and leave merges, releases and pushes to the main branch to you, unless the repo's own file `towpath.toml` says that the agent does them, or you allow it to one thread with a button. It also says how you review finished work and which model builds. [The reference](docs/configuration.md) has every setting.
+In such a session, [small programs](docs/guards.md) save work that git does not hold yet, and leave merges, releases and pushes to the main branch to you, unless the repo's own file `towpath.toml` says that the agent does them, or you allow it to one thread with a button. It also says how you review finished work, which model builds, and how many helpers the agent uses. [The reference](docs/configuration.md) has every setting.
 
 ## Layout
 

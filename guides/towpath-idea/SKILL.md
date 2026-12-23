@@ -30,6 +30,8 @@ Start or open the thread as [the journal form](../towpath-forms/journal.md) says
 
 Read what the project already knows: its decisions, its words, its standards, how it is started and tried. Then look at the thing itself. A question that a file can answer costs the person's attention for nothing. When the idea claims something, such as a cause or a limit, check it before you build on it.
 
+Where the settings say `helpers = pieces`, give each larger search, such as reading through many files or a topic on the web, to a helper of the type `towpath-worker`, and keep what it found with its places.
+
 ## One thread, or a main thread with parts
 
 Most work is one thread with one agent, also a small change that touches two repos. When it is too large for one plan that a person reads in a few minutes, or when several repos each get work of their own, propose **a main thread with parts**: each part is one repo and one thing to look at, with a thread and an agent of its own. Say which of the two you propose and why. The person picks.

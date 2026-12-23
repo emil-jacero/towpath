@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parent.parent
 PROGRAM = REPO / "guides/towpath-guards/repo.py"
 SIX = "irreversible, spending, decided, security, breaking, dependency"
 DEFAULTS = {
-    "autonomy": "gates", "ask": SIX,
+    "autonomy": "gates", "ask": SIX, "helpers": "checks",
     "ship.review": "guided", "ship.shipped_by": "person", "ship.way": "pull-request", "ship.release.dedicated": "person", "ship.release.unified": "person",
     "ship.release.branches": "none", "ship.release.titles": "none", "design.decisions": "the place in use, else docs/decisions.md", "design.words": "the place in use, else docs/words.md",
 } | {f"{phase}.{field}": "that of the session" for phase in ("build", "verify") for field in ("model", "effort")}
@@ -31,6 +31,7 @@ EVERY = """
 [default]
 autonomy = "design"
 ask = ["dependency", "spending"]
+helpers = "build"
 [default.build]
 model = "sonnet"
 effort = "high"
@@ -58,7 +59,7 @@ decisions = "docs/adr/"
 words = "GLOSSARY.md"
 """
 IS_WORKSPACE = {"workspace.questions": "main", "workspace.at_once": "2", "workspace.list": "file"}
-IS_EVERY = {"autonomy": "design", "ask": "dependency, spending", "build.model": "sonnet", "build.effort": "high", "verify.model": "opus", "verify.effort": "max", "ship.review": "approval", "ship.shipped_by": "agent", "ship.way": "push",
+IS_EVERY = {"autonomy": "design", "ask": "dependency, spending", "helpers": "build", "build.model": "sonnet", "build.effort": "high", "verify.model": "opus", "verify.effort": "max", "ship.review": "approval", "ship.shipped_by": "agent", "ship.way": "push",
             "ship.release.dedicated": "agent", "ship.release.unified": "person", "ship.release.branches": "release-please--*", "ship.release.titles": "feat*, fix*", "design.decisions": "docs/adr/", "design.words": "GLOSSARY.md"}
 
 # what it is, the text, the kind that is asked for, what differs from a repo without a file, what is named as not understood
@@ -118,6 +119,14 @@ CASES = [
     ("the same leaves the other work alone", '[default]\nask = []\n' + DOCS + 'ask = ["x"]\n', "default", {"ask": "none"}, ["docs.ask"]),
     ("a wrong letter in autonomy leaves ask alone", '[default]\nautonomy = "ful"\nask = []\n', "default", {"autonomy": "phases", "ask": "none"}, ["default.autonomy"]),
     ("ask written wrong in a kind", '[default]\nautonomy = "full"\nask = []\n' + DOCS + 'asks = ["spending"]\n', "docs", SLOW, ["docs.asks"]),
+    *((f"helpers = {value}", f'[default]\nhelpers = "{value}"\n' + LOOSE, "default", IS_LOOSE | {"helpers": value}, []) for value in ("none", "checks", "build", "pieces")),
+    ("a kind has helpers of its own", '[default]\nhelpers = "none"\n' + DOCS + 'helpers = "pieces"\n', "docs", {"helpers": "pieces"}, []),
+    ("a kind takes helpers from the default", '[default]\nhelpers = "none"\n' + DOCS, "docs", {"helpers": "none"}, []),
+    ("a wrong letter in helpers leaves all else alone", '[default]\nautonomy = "full"\nask = []\nhelpers = "piece"\n' + LOOSE, "default", IS_LOOSE | {"autonomy": "full", "ask": "none"}, ["default.helpers"]),
+    ("helpers as a number", '[default]\nhelpers = 0\n', "default", {}, ["default.helpers"]),
+    ("a mistake in helpers in one kind", '[default]\nhelpers = "none"\n' + DOCS + 'helpers = true\n', "docs", {}, ["docs.helpers"]),
+    ("a kind takes the model of the repo away", '[default.build]\nmodel = "sonnet"\neffort = "low"\n' + DOCS + '[docs.build]\nmodel = "session"\n', "docs", {"build.effort": "low"}, []),
+    ("helpers in [default.build]", '[default]\nautonomy = "full"\n[default.build]\nhelpers = "none"\n', "default", {"autonomy": "full"}, ["default.build.helpers"]),
     ("ask in [default.ship]", '[default.ship]\nask = ["spending"]\n', "default", SLOW, ["default.ship.ask"]),
     *((f"autonomy in [{table}]", f'[{table}]\nautonomy = "phases"\n', "default", SLOW, [name]) for table, name in
       (("default.build", "default.build.autonomy"), ("default.ship", "default.ship.autonomy"), ("default.ship.release", "default.ship.release.autonomy"), ("build", "build: "), ("design", "design.autonomy"), ("Default", "Default: "))),
@@ -292,6 +301,8 @@ def reference(top):
                 wrong.append(f"the reference is wrong about what is looser: {name}: {says}")
             if not isinstance(good, tuple) and (not repo.looser(name, ["a", "b"], ["a"]) or repo.looser(name, ["a"], ["a", "b"]) != ("any other" in says)):
                 wrong.append(f"the reference is wrong about what is looser: {name}: {says}")
+    if f'| A value of `helpers` that is not known | `"{repo.DEFAULTS["helpers"]}"` for that kind |' not in text:
+        wrong.append("the reference is wrong about a mistake in helpers")
     whole, example = re.findall(r"```toml\n(.*?)```", text, re.S)
     shown = repo.Settings(whole.encode())
     fields = {f"{table}.{field}".removeprefix("<kind>.") for table in repo.FIELDS for field in repo.FIELDS[table]}
