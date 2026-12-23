@@ -764,7 +764,7 @@ def show(folder, kind, thread=None):
     for line in [*file.wrong, *(thread.wrong if thread else [])]:
         print(f"Not understood: {line}")
     try:
-        across, tell = (file.workspace, []) if file.there else workspace(folder)   # a folder that is no git repo has it on the disk
+        across, tell = (file.workspace, []) if file.there and the_remote(folder) else workspace(folder)   # without a server it is read from the disk
     except Stop:   # git is damaged, and that stands in the first line already
         across, tell = None, []
     if across is not None:

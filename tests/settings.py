@@ -213,6 +213,11 @@ def places(top):
     (held / "towpath.toml").write_text("[workspace]\nat_once = 9\n")
     if read(held)[1].get("workspace.at_once") != "3":
         wrong.append("a workspace in a git repo is read from the disk and not from the server")
+    alone = top / "no-server"
+    alone.mkdir()
+    sh(alone, "git init -q -b main; printf '[workspace]\\nat_once = 3\\n' > towpath.toml; git add .; git commit -qm a; printf '[workspace]\\nat_once = 9\\n' > towpath.toml")
+    if read(alone)[1].get("workspace.at_once") != "9":
+        wrong.append("a workspace in a git repo without a server is not read from the disk")
     goes("a folder without git", "gates", top / "plain")
     lost = put(top / "lost", LOOSE)
     sh(lost, "f=$(git rev-parse origin/trunk:towpath.toml); rm -f .git/objects/${f:0:2}/${f:2}")

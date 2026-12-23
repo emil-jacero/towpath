@@ -50,12 +50,14 @@ The overview at the bottom of the thread is set by the program, so you send no m
 - a part waits for them. When it asks in its own thread, one line with the link to that thread is enough. Several parts at once: one message,
 - something that they approved turns out wrong,
 - a part is blocked or stopped, and you cannot help it,
+- the agents talk in this thread and not behind the ghost. `parts.py tell` prints the reason. Say it once, with what they can do about it,
+- GitHub or the store does not answer, or the issue or entry is older than the list. `parts.py` prints that. Say it once, and once more when it is up to date again,
 - the whole is ready.
 
 ## When all parts are ready
 
 1. **Check the whole.** `parts.py check` lays the versions of all parts beside each other in one folder. Give a helper that starts fresh, of the type `towpath-worker`, that folder, the plan of the whole, and [the job of a user](../towpath-verify/use.md). It looks for what no part could see alone: whether they fit together. Write `reports/verify.md` in [the report form](../towpath-forms/report.md). A fault goes to the part that it belongs to, as a change. That part asks again for its new version, and then you check again.
-2. **Get the yes to the whole.** One summary of everything, as [Ship](../towpath-ship/SKILL.md) describes it under "Gate 2". Do not repeat what the person approved part by part: say what the parts are together, what was tried, and what is left. `parts.py out` prints the command for the button when the person ships. When the agent ships some of the parts, end the message with the question instead.
+2. **Get the yes to the whole.** One summary of everything, as [Ship](../towpath-ship/SKILL.md) describes it under "Gate 2". Do not repeat what the person approved part by part: say what the parts are together, what was tried, and what is left. Name what happens to the list too: `end` closes its issue, or brings its entry onto the main branch of the store by the rules of that repo. `parts.py out` prints the command for the button when the person ships. When the agent ships some of the parts, end the message with the question instead.
 3. **Bring it out.** `parts.py out approved=<id of their yes>` does it, in the right order, each part by the rules of its repo. After a press of the button call it again: it sees what arrived. When it stops in the middle, it says what is out and what is not. Tell the person both, then put right what stopped it. Nothing else brings a part out, also no part itself.
 4. **Look at the real place,** as Ship says. Then tell each part that it is out, so that it closes its thread.
 5. **End.** When the threads of the parts are closed, `parts.py end` stops the agents and removes the worktrees. Close your own thread as Ship says.

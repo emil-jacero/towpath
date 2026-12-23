@@ -257,14 +257,23 @@ class Away:
         if self.kept.get("late"):
             if print_of(text) == self.kept["there"]:
                 return self.kept["text"]
-            ours = self.thread.folder / "parts-not-written.md"
-            ours.write_text(self.kept["text"])
-            print(f"Somebody changed {self} while it did not answer. What it says there counts. What this thread changed meanwhile stands in {ours}: say it again with set and agree")
+            self.not_written(self.kept["text"])
             self.kept.pop("late")
         self.kept |= {"text": text, "there": print_of(text)}
         return text
 
     def write(self, text):
+        """Looks once more before it writes, because between the reading and now somebody can have changed it, or the reading failed"""
+        try:
+            now = self.fetch().replace("\r\n", "\n")
+        except (Stop, subprocess.TimeoutExpired):
+            now = None   # the writing says why
+        if now is not None and print_of(now) != self.kept["there"]:
+            if self.kept.pop("late", None):
+                self.not_written(self.kept["text"])
+            self.kept |= {"text": now, "there": print_of(now)}
+            self.thread.keep()
+            raise Stop(f"Not changed: somebody changed {self} by hand meanwhile. Look at it with show, take over what it says, and then do this again")
         self.kept["text"] = text
         try:
             self.send(text)
@@ -273,6 +282,11 @@ class Away:
         except (Stop, subprocess.TimeoutExpired) as e:
             self.kept["late"] = True
             print(f"{self} IS OLDER THAN THE LIST: {' '.join(str(e).split())}. The next change writes it there")
+
+    def not_written(self, text):
+        ours = self.thread.folder / "parts-not-written.md"
+        ours.write_text(text)
+        print(f"Somebody changed {self} while it did not answer. What it says there counts. What this thread changed meanwhile stands in {ours}: say it again with set and agree")
 
     def make(self, text):
         self.kept["at"] = self.create(text)
@@ -334,23 +348,22 @@ class Store(Away):
     def tree(self):
         return Path(self.thread.project).expanduser().resolve() / ".towpath" / self.name / "store"
 
-    def newest(self):
-        """The branch as the server has it, or as it is here when the store has no server"""
-        remote, branch = repo.the_remote(self.root()), self.kept["at"]
-        if not remote:
-            return f"refs/heads/{branch}"
-        repo.git(self.root(), "fetch", "--quiet", "--no-tags", remote, f"+refs/heads/{branch}:refs/remotes/{remote}/{branch}", timeout=60)
-        return f"refs/remotes/{remote}/{branch}"
+    def last(self):
+        """The branch as it was fetched last, or as it is here when the store has no server"""
+        remote = repo.the_remote(self.root())
+        return f"refs/remotes/{remote}/{self.kept['at']}" if remote else f"refs/heads/{self.kept['at']}"
 
     def fetch(self):
-        return repo.git(self.root(), "show", f"{self.newest()}:{self.tasks}") + "\n"
+        if remote := repo.the_remote(self.root()):
+            repo.git(self.root(), "fetch", "--quiet", "--no-tags", remote, f"+refs/heads/{self.kept['at']}:{self.last()}", timeout=60)
+        return repo.git(self.root(), "show", f"{self.last()}:{self.tasks}") + "\n"
 
     def push(self):
         if remote := repo.the_remote(self.root()):
             repo.git(self.tree(), "push", "--quiet", remote, f"HEAD:refs/heads/{self.kept['at']}", timeout=60)
 
     def send(self, text):
-        newest, tree = self.newest(), self.tree()
+        newest, tree = self.last(), self.tree()   # not fetched anew: what came there after `write` looked, the server holds against the push
         if tree.exists():
             repo.git(tree, "reset", "--quiet", "--hard", newest)   # only this program writes here, and `text` holds all that it has to say
         else:
@@ -397,7 +410,9 @@ class Store(Away):
         """Brings the entry onto the main branch, by the rules of the repo of the store"""
         root, tree, pull = self.root(), self.tree(), self.kept.get("pull")
         if self.kept.get("late") or not tree.exists():
-            self.send(self.kept["text"])
+            self.write(self.kept["text"])
+            if self.kept.get("late"):
+                raise Stop("the list there is older than the one here")
         if pull and json.loads(repo.gh(root, "pr", "view", pull, "--json", "state"))["state"] == "MERGED":
             return "is merged"
         begin = repo.newest(root)[0]
@@ -460,9 +475,10 @@ class Thread:
         """The number of the part whose agent calls, or "main". The session tells it, so that no agent has to say it. Agents other
         than Claude Code hand on no session, so there it is the place that they call from: the worktree or the folder of a part"""
         session = (os.environ.get("PLANNOTATOR_SESSION_TAG") or os.environ.get("CLAUDE_CODE_SESSION_ID") or "").rpartition(":")[2]
+        here = Path.cwd().resolve()
+        by_place = next((n for n, p in self.kept["parts"].items() if any(p.get(k) and here.is_relative_to(Path(p[k]).resolve()) for k in ("tree", "folder"))), "main")
         if not session:
-            here = Path.cwd().resolve()
-            return next((n for n, p in self.kept["parts"].items() if any(p.get(k) and here.is_relative_to(Path(p[k]).resolve()) for k in ("tree", "folder"))), "main")
+            return by_place
         if not self.kept["parts"]:
             return "main"
         known = self.kept.setdefault("sessions", {})
@@ -471,7 +487,7 @@ class Thread:
                 id = json.loads(inbox("agents", "show", session, "--json"))["agent"]["id"]
             except (Stop, subprocess.TimeoutExpired) as e:
                 if "agent_not_found" not in str(e):
-                    return "main"
+                    return by_place
                 id = session
             known[session] = next((n for n, p in self.kept["parts"].items() if id in p.get("agents", [])), "main")
             self.keep()
@@ -520,6 +536,11 @@ class Thread:
     def seen(self, parts):
         self.kept["seen"] = print_of(parts.text())
         self.kept["states"] = {str(n): p.state for n, p in parts.parts.items()}   # the watcher reads them here
+        for n, p in parts.parts.items():   # whether the plan of a part is approved, also while its state says something else
+            if re.fullmatch(APPROVED, p.state) or p.state in WORKS + THERE:
+                self.of(n)["plan"] = True
+            elif re.fullmatch(r"designing|waits for you: .*\bplan\b.*", p.state):
+                self.of(n).pop("plan", None)
         self.keep()
         self.show_person(parts)
 
@@ -558,14 +579,22 @@ def show(thread):
         thread.seen(parts)
 
 
-def approval(thread, message):
-    """Looks whether the message that is named as the yes is one of the person's, in this thread"""
+def approval(thread, message, after=None):
+    """Looks whether the message that is named as the yes is one of the person's, in this thread. `after`: when it was checked what the yes is for"""
     if not re.fullmatch(r"msg_\w+", message):
-        return
+        try:
+            if not thread.inbox:
+                return
+            inbox("call", "read_thread", json.dumps({"thread_id": thread.inbox, "limit": 1}))
+        except (Stop, subprocess.TimeoutExpired):
+            return
+        raise Stop(f'"{message}" is no id of a message. The Inbox is on, so name the message in which the person said yes: approved=msg_...')
     try:
-        words_of_person(thread, message)
+        at = words_of_person(thread, message)[0].get("created_at")
     except Stop as e:
         raise Stop(f"the yes could not be looked at: {e}. When the Inbox is off, write the words of the person: approved=\"...\"") from e
+    if after and at and datetime.fromisoformat(at.replace("Z", "+00:00")) <= datetime.fromisoformat(after):
+        raise Stop(f"{message} is older than the check of the whole, so it is a yes to something else. Send the summary, and name the yes that answers it")
 
 
 def words_of_person(thread, message):
@@ -648,9 +677,9 @@ def change(thread, n, **new):
             state += f": {new['why']}"
         if status(state) is None:
             raise Stop(f'"{state}" is no state. See --help' if state not in ("stopped", "dropped", "waits for you") else f'"{state}" has to say why: state="{state}: ..."')
+        if state in (*WORKS, "ready") and not thread.of(n).get("plan"):
+            raise Stop(f'the plan of part {n} is not approved yet. When the person has approved it, say state="can start"')
         if state in WORKS and p.state not in WORKS:
-            if p.state == "designing":
-                raise Stop(f'the plan of part {n} is not approved yet. When the person has approved it, say state="can start"')
             if parts.missing(p):
                 raise Stop(f"part {n} needs {said(parts.missing(p))}, which is not ready yet")
             limit, busy = thread.settings()[0]["at_once"], [q.n for q in parts.parts.values() if q.state in WORKS]
@@ -876,21 +905,28 @@ def tell(thread, whom, text):
         print(f"It had stopped, and now it is {now}." + ("" if now in ("working", "waiting", "idle") else f" It does not start again, so give the part a new agent: start {whom}"))
 
 
+def join(thread):
+    """Gives this session its name in the swarm, when it has none yet"""
+    names, session = thread.kept.setdefault("names", {}), os.environ.get("PLANNOTATOR_SESSION_TAG") or os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if names.get(thread.me, {}).get("session") == session:
+        return
+    name = "Main" if thread.me == "main" else f"Part {thread.me}"
+    for count in range(1, 9):
+        try:
+            inbox("swarm", "join", thread.inbox, "--as", name + (f" ({count})" if count > 1 else ""))
+            break
+        except Stop as e:   # an agent that is gone keeps its name in the swarm
+            if "name_taken" not in str(e):
+                raise
+    names[thread.me] = {"session": session, "name": name + (f" ({count})" if count > 1 else "")}
+    thread.keep()
+
+
 def through_swarm(thread, whom, text):
     """None when it is said there, else why it is not"""
-    names, session = thread.kept.setdefault("names", {}), os.environ.get("PLANNOTATOR_SESSION_TAG") or os.environ.get("CLAUDE_CODE_SESSION_ID")
+    names = thread.kept.setdefault("names", {})
     try:
-        if names.get(thread.me, {}).get("session") != session:
-            name = "Main" if thread.me == "main" else f"Part {thread.me}"
-            for count in range(1, 9):
-                try:
-                    inbox("swarm", "join", thread.inbox, "--as", name + (f" ({count})" if count > 1 else ""))
-                    break
-                except Stop as e:   # an agent that is gone keeps its name in the swarm
-                    if "name_taken" not in str(e):
-                        raise
-            names[thread.me] = {"session": session, "name": name + (f" ({count})" if count > 1 else "")}
-            thread.keep()
+        join(thread)
         if whom not in names:
             return "that agent is not in the swarm yet"
         inbox("swarm", "say", text, "--to", names[whom]["name"], "--thread", thread.inbox)
@@ -908,10 +944,19 @@ def look(thread):
               + (f" · Inbox: {mine['inbox']} · folder: {mine['folder']} · worktree: {mine['tree']}" if mine.get("agents") else ""))
 
 
+def not_closed(folder):
+    """What a thread lacks at its end, or nothing"""
+    last = (folder / "journal.md").read_text().strip().splitlines()[-1]
+    if not re.search(r"\bclosed\b", last, re.I) or re.search(r"\b(not|yet|before|when|until)\b", last, re.I):
+        return "the last line of its journal does not say that it is closed"
+    if not any(f.is_file() for f in (folder / "saved").rglob("*")):
+        return "its folder saved/ holds no copy of the messages and sessions"
+
+
 def end(thread, approved=None):
     parts = thread.read()
     if approved:
-        approval(thread, approved)
+        approval(thread, approved, (thread.kept.get("checked") or {}).get("at"))
         thread.kept["yes"] = approved
     left = [n for n, p in parts.parts.items() if status(p.state) not in ("done", "dropped")]
     if left:
@@ -920,9 +965,9 @@ def end(thread, approved=None):
     dirty = [n for n, at in trees.items() if repo.git(at, "status", "--porcelain")]
     if dirty:
         raise Stop(f"the worktree of part {said(dirty)} holds work that is not committed: {', '.join(str(trees[n]) for n in dirty)}")
-    open = [n for n in parts.parts if thread.of(n).get("folder") and not re.search(r"\bclosed\b", (Path(thread.of(n)["folder"]) / "journal.md").read_text().strip().splitlines()[-1], re.I)]
+    open = {n: why for n in parts.parts if thread.of(n).get("folder") and (why := not_closed(Path(thread.of(n)["folder"])))}
     if open:
-        raise Stop(f"part {said(open)} has not closed its thread: the last line of its journal does not say so. Tell it that it is out, and when its agent is gone, close the thread yourself: {', '.join(thread.of(n)['folder'] for n in open)}")
+        raise Stop("; ".join(f"part {said(n for n in open if open[n] == why)} has not closed its thread: {why}" for why in dict.fromkeys(open.values())) + f". {FORM.parent.parent}/towpath-ship/SKILL.md says how, under \"Close the thread\". Tell it that it is out, and when its agent is gone, close the thread yourself: {', '.join(thread.of(n)['folder'] for n in open)}")
     for n in parts.parts:   # what the person allowed a part ends with it, also when its agent did not come to that
         own = thread.of(n).get("folder") and repo.Thread(thread.of(n)["repo"], thread.of(n)["folder"])
         if own and (own.file.exists() or own.record.exists()):
@@ -1013,7 +1058,9 @@ def check(thread):
                     repo.git(at, "merge", "--abort", good=(0, 128))
                     raise Stop(f"part {p.n} does not fit onto what is there and the parts before it: {e}. It has to take that in, and then ask again") from e
         print(f"{Path(project).name}: {place} at {commit[:12]}" + "".join(f", with part {p.n} at {versions[p.n][:12]}" for p in held(thread, parts) if thread.of(p.n)["repo"] == project))
-    thread.kept["checked"] = {"versions": {str(n): v for n, v in versions.items()}, "mains": mains}
+    before, new = thread.kept.get("checked") or {}, {str(n): v for n, v in versions.items()}
+    since = before.get("at") if before.get("versions") == new else None   # a yes to the same versions holds, also when it was checked again
+    thread.kept["checked"] = {"versions": new, "mains": mains, "at": since or datetime.now().astimezone().isoformat()}
     thread.keep()
     print(f"They lie beside each other in {top}. Try the whole there. `out` brings out only these versions")
 
@@ -1049,17 +1096,22 @@ def is_out(thread, p, head):
     return repo.contains(project, repo.newest(project)[0], head)
 
 
-def way_of(project, head, number, by_file=False):
-    """How a version goes out, `number` is that of its pull request: ("agent", what to give to repo.ship) or ("person", the command of the button). Raises Stop when it may not.
-
-    `by_file`: what the person allowed the thread does not count, because the press named another repo than this one"""
-    remote = repo.the_remote(project)
-    main_branch, now = repo.server(project, remote)
-    file = repo.settings_in(project, repo.newest(project)[0])
-    noted = repo.notes(project, head)
+def rules(project, head):
+    """What counts for a version: the values of the repo, and the same with those of the thread that noted it"""
+    file, noted = repo.settings_in(project, repo.newest(project)[0]), repo.notes(project, head)
     kinds = {kind for kind, _, _ in noted}
     kind = next(iter(kinds)) if len(kinds) == 1 and kinds <= set(file.kinds) else "default"
-    values = file.of(kind) if by_file else repo.values_of(file, kind, repo.threads_of(project, noted)[0])
+    return file.of(kind), repo.values_of(file, kind, repo.threads_of(project, noted)[0])
+
+
+def way_of(project, head, number, by_file=False, person=False):
+    """How a version goes out, `number` is that of its pull request: ("agent", what to give to repo.ship) or ("person", the command of the button). Raises Stop when it may not.
+
+    `by_file`: what the person allowed the thread does not count, because the press named another repo than this one.
+    `person`: this version holds another part, which the person ships"""
+    remote = repo.the_remote(project)
+    main_branch, now = repo.server(project, remote)
+    values = rules(project, head)[0 if by_file else 1]
     push = values["ship.way"] == "push"
     if not push and not number:
         raise Stop("the list names no pull request for it. Give it with pull=<owner/repo#number>")
@@ -1068,7 +1120,7 @@ def way_of(project, head, number, by_file=False):
             repo.may_go_out(project, head, now, "push")
         elif (pull := repo.may_merge(project, number))["headRefOid"] != head:
             raise Stop(f"its pull request stands at {pull['headRefOid'][:12]}, and {head[:12]} was checked")
-        if by_file and values["ship.shipped_by"] == "person":
+        if person or by_file and values["ship.shipped_by"] == "person":
             raise Stop("the person ships in this repo", person=True)
         return "agent", head if push else number
     except Stop as e:
@@ -1131,7 +1183,8 @@ def bring_out(thread, only=None, approved=None, why=None):
     for p in going:
         if p.n not in within:
             try:
-                ways[p.n] = way_of(Path(thread.of(p.n)["repo"]), versions[p.n], pull_of(p))
+                project = Path(thread.of(p.n)["repo"])
+                ways[p.n] = way_of(project, versions[p.n], pull_of(p), person=any(last_of(within, n) == p.n and rules(project, versions[n])[1]["ship.shipped_by"] == "person" for n in within))
             except Stop as e:
                 refused.append(f"part {p.n}: {e}")
     if refused:
@@ -1142,7 +1195,7 @@ def bring_out(thread, only=None, approved=None, why=None):
     if only is None and any(who == "agent" for who, _ in ways.values()):
         if not approved:
             raise Stop("the whole goes out with the yes of the person to it: approved=<the id of their message>")
-        approval(thread, approved)
+        approval(thread, approved, checked.get("at"))
         thread.kept["yes"] = approved
         thread.keep()
     button, waiting, gone = [], [], [n for n, p in parts.parts.items() if p.state == "out"]
@@ -1217,7 +1270,7 @@ def watch(folder):
     lock.truncate(0)
     print(os.getpid(), file=lock, flush=True)
     main_inbox = re.findall(r"\*\*Messages:\*\*.*?\b(msg_\w+)", (folder / "journal.md").read_text())[0]
-    since, told, asked, passed, began = {}, {}, {}, set(), datetime.now().astimezone()
+    since, told, asked, passed, began, looked, shown = {}, {}, {}, set(), datetime.now().astimezone(), 0, None
     log = lambda text: print(time.strftime("%Y-%m-%d %H:%M:%S"), text, flush=True)
     log("begins")
     while (folder / "parts.json").exists():
@@ -1232,6 +1285,8 @@ def watch(folder):
             there = None
         if there is not None:
             astray(folder, main_inbox, kept, passed, began, log)
+            if now - looked >= (0 if kept.get("list", "file") == "file" else QUIET):   # a server is not asked at every round
+                looked, shown = now, by_hand(folder, main_inbox, shown, log)
         for n, state in states.items() if there is not None else ():
             mine = kept["parts"].get(n, {})
             if not mine.get("agents"):
@@ -1241,7 +1296,8 @@ def watch(folder):
             own = (mine.get("questions") or kept.get("questions")) == "parts"
             asker = there.get(mine["agents"][-1]) if own else next((a for a in there.values() if (a.get("thread") or {}).get("id") == main_inbox), None)
             nothing_open = state.startswith("waits for you") and doing == "idle" and asker and does(asker) == "idle"   # an agent whose question is open is "waiting"
-            if doing != "asks in its own window" and not nothing_open and (not at_work or doing in ("working", "starting")):
+            lost = own and state.startswith("waits for you") and doing == "gone"   # a stopped one is started by the answer
+            if doing != "asks in its own window" and not nothing_open and not lost and (not at_work or doing in ("working", "starting")):
                 for known in (since, told):
                     known.pop(n, None)
                 asked.pop(n, None)
@@ -1250,15 +1306,17 @@ def watch(folder):
             what = {"waiting": "its agent has a question to the person open, which the list does not say", "asks in its own window": "its agent asks for something in its own window, where nobody sees it"}.get(doing, f"its agent has done nothing for {int(now - first)} seconds (it is {doing})")
             if nothing_open:
                 what = f"nothing is open for the person in {'its' if own else 'the main'} thread: they may have answered already, or nobody has asked them"
+            if lost:
+                what = "its agent is gone, so nobody reads what the person answers in its thread"
             if now - first >= QUIET and now - told.get(n, 0) >= AGAIN:
                 told[n], asked[n] = now, 1
                 if not to_main(folder, main_inbox, f"By the list part {n} is {state}, and {what}. Look at it with `look` and in its folder. Then tell it to go on, start a new agent with `start {n}`, or correct the list.", log):
                     asked[n] = 3
-                    to_person(main_inbox, n, state, what, log)
+                    stands_still(main_inbox, n, state, what, log)
             elif asked.get(n) in (1, 2) and now - told[n] >= 2 * QUIET * asked[n] and not any((a.get("thread") or {}).get("id") == main_inbox and a["state"] == "working" for a in there.values()):
                 asked[n] += 1
                 if asked[n] == 3:
-                    to_person(main_inbox, n, state, what, log)
+                    stands_still(main_inbox, n, state, what, log)
                 else:
                     to_main(folder, main_inbox, f"Part {n} still stands still: {what}. When a word to it did not help, give it a new agent with `start {n}`, or correct the list.", log)
         time.sleep(EVERY)
@@ -1276,7 +1334,29 @@ def astray(folder, main_inbox, kept, passed, began, log):
         n = of.get((m.get("delivery") or {}).get("session"))
         if m["author"]["kind"] != "agent" and n and m["id"] not in passed and datetime.fromisoformat(m["created_at"].replace("Z", "+00:00")) > began:
             passed.add(m["id"])
-            to_main(folder, main_inbox, f"The person wrote {m['id']} in the main thread, and Plannotator gave it to the agent of part {n}, because it answers a message of that part. Look at it with `read {m['id']}`, and act on it as on every message to you.", log)
+            if not to_main(folder, main_inbox, f"The person wrote {m['id']} in the main thread, and Plannotator gave it to the agent of part {n}, because it answers a message of that part. Look at it with `read {m['id']}`, and act on it as on every message to you.", log):
+                to_person(main_inbox, f"**The main agent has not got your message \"{cut(m.get('body') or '')}\".** Plannotator gave it to the agent of part {n}, and the main agent could not be told. Open the session of the main agent, or write to it again here.", log)
+
+
+def by_hand(folder, main_inbox, shown, log):
+    """Nobody is woken when the person changes the list by hand. So the overview is set by it here, and the main agent hears of it. Gives back what was told last"""
+    thread = Thread(str(folder))
+    try:
+        text = thread.place().read()
+        new = print_of(text) if text else shown
+        if new in (None, shown, thread.kept.get("seen")):
+            return shown
+        parts = List(text)
+        if not parts.wrong:
+            thread.show_person(parts)
+    except (Stop, subprocess.TimeoutExpired, ValueError) as e:
+        log(f"the list could not be read: {e}")
+        return shown
+    finally:
+        thread.lock.close()   # nobody else can call while it is held
+    if not to_main(folder, main_inbox, "Somebody changed the list by hand. Look at it with `show`, carry out what they meant, and tell the parts that it changes something for.", log):
+        to_person(main_inbox, "**You changed the list by hand, and the main agent could not be told.** Your change stands there, and nothing overwrites it. Open the session of the main agent, so that it acts on it.", log)
+    return new
 
 
 def to_main(folder, main_inbox, text, log):
@@ -1292,10 +1372,14 @@ def to_main(folder, main_inbox, text, log):
         return False
 
 
-def to_person(main_inbox, n, state, what, log):
+def stands_still(main_inbox, n, state, what, log):
+    to_person(main_inbox, f"**Part {n} stands still, and the main agent has not brought it back.** By the list it is '{state}', and {what}. Write here what shall happen, or open the session of the main agent.", log)
+
+
+def to_person(main_inbox, text, log):
     """The last way: when the main agent cannot be woken, or does not help, the person reads it in the main thread"""
     try:
-        inbox("call", "send_message", json.dumps({"reply_to": main_inbox, "body": f"**Part {n} stands still, and the main agent has not brought it back.** By the list it is '{state}', and {what}. Write here what shall happen, or open the session of the main agent.\n\nThis comes from the watcher of Towpath, a program."}))
+        inbox("call", "send_message", json.dumps({"reply_to": main_inbox, "body": f"{text}\n\nThis comes from the watcher of Towpath, a program."}))
         log("told the person")
     except (Stop, subprocess.TimeoutExpired) as e:
         log(f"the person could not be told: {e}")
@@ -1315,6 +1399,11 @@ def main(words):
         named, plain = {}, rest
     note_session()
     thread = Thread(words[1])
+    if thread.me == "main" and thread.kept.get("names", {}).get("main"):   # a new session of the main agent: from now on the parts reach this one
+        try:
+            join(thread)
+        except (Stop, subprocess.TimeoutExpired):
+            pass   # `tell` says why, when it matters
     number = len(plain) == 1 and plain[0].isdigit()
     if what in ("make", "set", "agree", "start", "check", "out", "end"):
         thread.only_main()

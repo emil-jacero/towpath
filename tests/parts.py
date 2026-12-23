@@ -50,7 +50,7 @@ if a[:2] == ["call", "steps"]:
     assert all(len(s["step"]) <= 80 and len(s.get("note", "")) <= 80 and s["status"] in ("todo", "doing", "done", "waiting", "dropped") for s in steps["steps"]), steps
     (home / "steps.json").write_text(json.dumps(steps["steps"]))
 elif a[:2] == ["call", "read_thread"]:
-    answer({"thread": {"messages": [{"id": "msg_plan", "author": {"kind": "agent"}, "body": "The plan of the whole, for your yes"}, {"id": "msg_yes", "author": {"kind": "person"}, "body": "Approved.", "reply_to": "msg_plan"}, *(json.loads((home / "more").read_text()) if (home / "more").exists() else [])]}})
+    answer({"thread": {"messages": [{"id": "msg_plan", "author": {"kind": "agent"}, "body": "The plan of the whole, for your yes"}, {"id": "msg_yes", "author": {"kind": "person"}, "body": "Approved.", "reply_to": "msg_plan", "created_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}, {"id": "msg_early", "author": {"kind": "person"}, "body": "Approved.", "reply_to": "msg_plan", "created_at": "2026-01-01T10:00:00.000Z"}, *(json.loads((home / "more").read_text()) if (home / "more").exists() else [])]}})
 elif a[:2] == ["call", "send_message"]:
     now["said"].append({"by": me, "how": "person", **json.loads(a[2])})
     answer({"ok": True})
@@ -118,6 +118,9 @@ if a[0] == "issue" or "visibility" in a and where == "list":   # the tracker is 
         issues[number] = {"title": a[a.index("--title") + 1], "body": a[a.index("--body") + 1], "state": "OPEN"}
         print(f"https://github.com/house/list/issues/{number}")
     elif a[1] == "view":
+        if (home / "gh-hiccup").exists():
+            (home / "gh-hiccup").unlink()
+            sys.exit("HTTP 502")
         print(json.dumps({"body": issues[a[2]]["body"]}))
     elif a[1] == "edit":
         issues[a[2]]["body"] = a[a.index("--body") + 1]
@@ -269,6 +272,8 @@ class Try:
     def close(self):
         for journal in self.home.glob(".towpath/threads/*/greetings-?/journal.md"):
             journal.write_text(journal.read_text() + "\n**The thread is closed.**\n")
+            (journal.parent / "saved").mkdir(exist_ok=True)
+            (journal.parent / "saved/messages.json").write_text("[]")
 
     def note(self, n):
         sh(self.tree[n], f"HOME={self.home} GIT_CONFIG_GLOBAL={self.home}/gitconfig {PROGRAM.parent}/repo.py note approved --thread greetings-{n} HEAD")
@@ -468,6 +473,15 @@ def in_an_issue():
     if not kept.exists() or "2. page: shows the greeting\n  - State: can start" not in kept.read_text():
         wrong.append("what the thread changed meanwhile is lost")
     t.ok("and it is said again", "set", "2", "state=can start")
+    # GitHub fails only while it is read, and the person has changed the issue just before
+    by_hand("- shop: closed on Monday", "- shop: closed on Tuesday")
+    (t.home / "gh-hiccup").touch()
+    done = t.call("set", "3", "state=can start")
+    if "somebody changed issue house/list#7 by hand meanwhile" not in done.stderr or "closed on Tuesday" not in issues()["7"]["body"]:
+        wrong.append(f"the words of the person in the issue were overwritten: {done.stdout} {done.stderr}")
+    t.no("and nobody has read them yet", "set", "3", "state=can start", says="changed the list by hand")
+    t.ok("they are shown", "show", says=["closed on Tuesday"])
+    t.ok("then it goes on", "set", "3", "state=can start")
     for n in "1234":
         t.ok("dropped", "set", n, "state=dropped: x")
     t.ok("end", "end", says=["issue house/list#7 is closed"])
@@ -558,6 +572,25 @@ def every_state():
             wrong.append(f"{state} is shown as {got}")
 
 
+def the_plan():
+    """Nothing is built before the plan of the part is approved, whatever its state is called meanwhile"""
+    t = Try()
+    t.ok("make", "make", str(t.home / "text.md"))
+    for before in ("designing", "waits for you: approve its plan", "waits for you: a question", "stopped: x"):
+        t.ok(before, "set", "1", f"state={before}")
+        for state in ("building", "checking", "ready"):
+            t.no(f"{state} after {before}", "set", "1", f"state={state}", says="the plan of part 1 is not approved yet")
+    t.ok("approved", "set", "1", "state=can start")
+    t.ok("it builds", "set", "1", "state=building")
+    t.ok("a question on the way", "set", "1", "state=waits for you: which colour")
+    t.ok("and it goes on", "set", "1", "state=building")
+    t.ok("its plan changes", "set", "1", "state=waits for you: its changed plan")
+    t.no("that needs a yes", "set", "1", "state=building", says="the plan of part 1 is not approved yet")
+    t.list.write_text(t.list.read_text().replace("State: waits for you: its changed plan", "State: can start"))
+    t.ok("the person writes it into the list", "show")
+    t.ok("and that is a yes too", "set", "1", "state=building")
+
+
 def many():
     """Fourteen parts, and long names"""
     text = "Much.\n\n## Parts\n\n" + "".join(f"- [ ] {n}. repo-{n}: {'`words` ' * 20}\n  - State: designing · Needs: nothing\n" for n in range(1, 15))
@@ -592,7 +625,8 @@ def around():
     t.no("not approved", "make", str(t.home / "text.md"), "questions=main", says="when the person has approved")
     t.no("a message of the agent as the yes", "make", str(t.home / "text.md"), "approved=msg_plan", says="is no message of the person")
     t.no("a message that is not there", "make", str(t.home / "text.md"), "approved=msg_9", says="is no message of the person")
-    t.ok("the words of the person", "make", str(t.home / "text.md"), "approved=Yes, go on")
+    t.no("words as the yes, although the Inbox is on", "make", str(t.home / "text.md"), "approved=Yes, go on", says="name the message in which the person said yes")
+    t.ok("the message of the person", "make", str(t.home / "text.md"), "approved=msg_yes")
     t = Try()
     (t.folder / "journal.md").write_text("# Greetings\n\n**Project:** house · **Messages:** msg_1\n")
     t.no("no whole path of the workspace", "make", str(t.home / "text.md"), says="does not name the workspace folder")
@@ -692,6 +726,24 @@ def the_agents(swarm):
     t.ok("4 is approved", "set", "4", "state=can start")
     t.ok("4 begins", "set", "4", "state=building", says=["take in its branch first: greetings-2"])
 
+    # an agent that nobody knows yet, while the Inbox is off: its place says who it is
+    (t.home / "down").touch()
+    t.session = "s-unknown"
+    done = t.call("set", "1", "state=out", at=tree)
+    if "only the main agent does that, and you are the agent of part 1" not in done.stderr:
+        wrong.append(f"a part changes the list while the Inbox is off: {done.stdout} {done.stderr}")
+    (t.home / "down").unlink()
+    t.session = "s-main"
+
+    if swarm:   # a new session of the main agent only looks, and from then on it is the one that the parts reach
+        t.session = "s-main-2"
+        t.ok("a new main agent", "look")
+        t.session = "s-3"
+        t.ok("a part writes to it", "tell", "main", "z", says=["behind the ghost"])
+        if t.inbox()["said"][-1]["to"] != "Main (2)":
+            wrong.append(f"the parts still write to the main agent before: {t.inbox()['said'][-1]}")
+        t.session = "s-main-2"
+
     # the end
     t.no("not all are out", "end", says="part 2, 3 and 4 is not out and not dropped")
     for n in "234":
@@ -699,6 +751,12 @@ def the_agents(swarm):
     t.no("work that is not committed", "end", says="the worktree of part 1 holds work that is not committed")
     (tree / "half").unlink()
     t.no("a part that has not closed its thread", "end", says="part 1, 2, 3 and 4 has not closed its thread")
+    for journal in t.home.glob(".towpath/threads/*/greetings-?/journal.md"):
+        journal.write_text(journal.read_text() + "\nThe thread is not closed yet, the messages are still to be copied.\n")
+    t.no("it says that it is not closed", "end", says="part 1, 2, 3 and 4 has not closed its thread: the last line")
+    for journal in t.home.glob(".towpath/threads/*/greetings-?/journal.md"):
+        journal.write_text(journal.read_text() + "\nThe thread is closed.\n")
+    t.no("nothing is copied", "end", says="its folder saved/ holds no copy")
     t.close()
     t.ok("end", "end", says=["4 worktrees are removed"])
     if (t.space / ".towpath").exists() or any(a["run"] != "stopped" and a["state"] != "ended" for a in t.inbox()["agents"].values()) or "greetings-1" not in sh(t.space / "greeter", "git branch"):
@@ -728,6 +786,7 @@ def ready(settings, needs=("nothing", "1", "1", "2, 3"), method="SQUASH"):
         if n == 4:
             sh(t.tree[4], "git merge -q greetings-2")
         t.build(n, f"part {n}")
+        t.ok("its plan is approved", "set", str(n), "state=can start")
         t.ok("ready", "set", str(n), "state=ready", f"pull=house/{t.tree[n].name}#{n}")
     return t
 
@@ -743,6 +802,8 @@ def way_out():
             wrong.append("the versions do not lie beside each other")
         t.no("without a yes to the whole", "out", says="with the yes of the person")
         t.no("with a yes of the agent", "out", "approved=msg_plan", says="is no message of the person")
+        t.no("with a yes from before the check", "out", "approved=msg_early", says="msg_early is older than the check of the whole")
+        t.no("with words", "out", "approved=nobody said anything", says="is no id of a message")
         t.ok("out", "out", "approved=msg_yes", says=["Part 1 is out", "Part 2 is out: within part 4", "Part 3 is out", "Part 4 is out"])
         if (t.home / "merges").read_text().split() != ["greeter#1", "bot#3", "page#4"] or t.server("page") != "part 2\npart 4\n":
             wrong.append(f"{method}: merged {(t.home / 'merges').read_text().split()}, and the page has {t.server('page')}")
@@ -765,11 +826,15 @@ def pressed():
     if "greeter#1" in ((t.home / "merges").read_text() if (t.home / "merges").exists() else ""):
         wrong.append("the thread of part 1 pushes to the main branch, and its pull request was merged")
     files += t.allowed("bot/greetings-3")
-    t.ok("out", "out", "approved=msg_yes", says=["Part 3 is out", "Part 4 is out"])
+    t.ok("part 4 holds part 2, and that is left to the person", "out", "approved=msg_yes", says=["Part 3 is out", "The person brings out part 2 and 4", "gh pr merge 4"], steps=False)
+    if "page#4" in (t.home / "merges").read_text():
+        wrong.append("a part went out within another one, without the press of its own thread")
+    files += t.allowed("page/greetings-2")
+    t.ok("out", "out", "approved=msg_yes", says=["Part 2 is out: within part 4", "Part 4 is out"])
     t.close()
     t.ok("end", "end")
-    left, kept = [str(f) for f in files if f.exists()], len(list(t.home.glob(".towpath/threads/*/greetings-?/saved/*")))
-    if left or kept != 6:
+    left, kept = [str(f) for f in files if f.exists()], len([f for f in t.home.glob(".towpath/threads/*/greetings-?/saved/*") if f.name != "messages.json"])
+    if left or kept != 8:
         wrong.append(f"after the end the press still holds: {left}, and {kept} files are kept")
 
 
@@ -940,6 +1005,14 @@ def watcher():
     (t.home / "more").write_text(json.dumps([message | {"id": "msg_own", "delivery": {"session": "s-main"}}, message | {"id": "msg_soon", "delivery": {"state": "waiting"}}, message | {"id": "msg_old", "created_at": "2020-01-01T00:00:00Z"}, message]))
     t.until("a message that went to a part reaches the main agent", lambda: said("msg_change", "agent of part 2"))
     time.sleep(0.5)
+    # the person changes the list by hand
+    t.list.write_text(t.list.read_text().replace("- [ ] 4. page: a switch for the language\n  - State: designing", "- 4. page: a switch for the language\n  - State: dropped: not needed"))
+    t.until("the overview follows the hand of the person", lambda: json.loads((t.home / "steps.json").read_text())[3]["status"] == "dropped")
+    t.until("and the main agent hears of it", lambda: said("Somebody changed the list by hand"))
+    time.sleep(0.5)
+    if len(said("Somebody changed the list by hand")) != 1:
+        wrong.append("a change by hand is told more than once")
+    t.ok("the main agent looks", "show", says=["dropped: not needed"])
     if len(said("msg_change")) != 1 or said("msg_own") or said("msg_soon") or said("msg_old"):
         wrong.append(f"what the person wrote is passed on wrongly: {said('Plannotator gave it')}")
     (t.home / "more").unlink()
@@ -958,7 +1031,16 @@ def watcher():
     t.agent("lch_1", state="idle", run="stopped")
     t.until("a refusal is kept", (t.folder / "watch.trouble").exists)
     t.ok("and shown at the next call", "look", says=["THE WATCHER COULD NOT REACH THE MAIN AGENT", "unknown_session"])
+    (t.home / "more").write_text(json.dumps([message | {"id": "msg_lost", "body": "Stop part 2"}]))
+    t.until("a message that nobody could pass on goes back to the person", lambda: [x for x in said("has not got your message", "Stop part 2") if x["how"] == "person"])
+    (t.home / "more").unlink()
     (t.home / "refuses").unlink()
+    # the agent of a part with a thread of its own is gone while the person is asked there
+    t.ok("its own thread", "set", "2", "questions=parts")
+    t.agent("lch_2", state="waiting")
+    time.sleep(0.5)
+    t.agent("lch_2", state="ended")
+    t.until("nobody would read the answer", lambda: said("part 2 is waits for you: its plan", "its agent is gone, so nobody reads"))
     # it is killed, and comes back
     os.kill(int((t.folder / "watch.lock").read_text()), signal.SIGKILL)
     t.until("it is killed", lambda: not program.watched(t))
@@ -970,7 +1052,7 @@ def watcher():
 
 
 with tempfile.TemporaryDirectory() as TEMP, ThreadPoolExecutor(8) as pool:
-    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (stops,), (button,))]
+    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (stops,), (button,))]
     try:
         for job in jobs:
             if e := job.exception():
