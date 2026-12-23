@@ -1,8 +1,7 @@
 ---
 name: towpath-ship
-description: Towpath, phase 4. Get the finished work approved, bring it out, and keep what was learned.
+description: Towpath, phase 4. Get the finished work approved, bring it out, and keep what was learned. Only for a thread of Towpath that has a folder with a journal, never for an ordinary request.
 argument-hint: "[the name of a thread]"
-disable-model-invocation: true
 hooks:
   PreToolUse:
     - matcher: "Bash|Monitor|Agent"
@@ -44,6 +43,7 @@ Write the summary first. It lets the person decide without reading anything else
 - the risks,
 - **every known fault and every point that was not checked,** also the small ones. They approve the result as it is, so they must know it as it is,
 - where it departs from the plan they approved,
+- the choices that somebody who uses it would notice and that were not the person's own, with where to change each, when `autonomy` is `design` or `full`,
 - exactly what happens when they say yes, and the way back.
 
 When the thread has a pull request, push the final version to it, give it the summary as its text and take the mark "draft" away, as [its form](../towpath-forms/pull-request.md) shows.
@@ -54,7 +54,8 @@ What the person gets is said by `ship.review` in the settings:
 - **`approval`:** the summary.
 - **`automated`:** nothing before it is out, and the summary afterwards. This holds only when all of these are true. Else it is as `approval`, and the first line says why.
   - Verify left no fault that breaks the plan, and saw every point of "What must hold" in the way that the plan wants it proved.
-  - The result differs from the approved plan in nothing that changes what the person gets. Their yes to the plan is the only one here. What you or a helper added beyond it, also as a repair, has none. Other words for the same thing, or a part inside that nobody notices, are no such difference: name them in the summary.
+  - The result differs from the approved plan in nothing that changes what the person gets. Their yes to the plan is the only one here. At `autonomy = full` the plan as it was sent counts as the approved one. What you or a helper added beyond the plan, also as a repair, has no yes. A choice that the plan names as left to you is no such addition. Other words for the same thing, or a part inside that nobody notices, are no such difference: name them in the summary.
+  - At `autonomy = full`, the plan went to Plannotator before the work began. When it was only written in the chat, the person may not have seen it, and could stop nothing.
   - The work does not change `towpath.toml`, and `ship.shipped_by` is `agent`.
 
 [The message form](../towpath-forms/message.md) shows how each is sent. The yes holds for the result as it was shown, so write it into the journal with the exact version, such as the commit.

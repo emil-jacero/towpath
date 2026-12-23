@@ -27,8 +27,15 @@ One of the four large parts of a thread: Idea, Build, Verify and Ship.
 _Avoid_: Step, stage
 
 **Gate**:
-A point where the thread waits for a decision of the person. Every thread has two: the plan and the result.
+A point where the thread waits for a decision of the person. There are two: the plan and the result. A repo can leave out either.
 _Avoid_: Checkpoint, approval step
+
+**Autonomy**:
+How far the agent goes by itself, from the idea to the checked result. It has four steps: `phases`, `gates`, `design` and `full`. Who reviews and who ships is not part of it.
+_Avoid_: Mode, level
+
+**Critical decision**:
+A decision that costs much when it is wrong, such as one that spends money or cannot be undone. It goes to the person at every step of autonomy.
 
 **Level**:
 How far a decision reaches: Product design, Architecture design, Program design, or the order of the work.

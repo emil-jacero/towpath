@@ -17,12 +17,14 @@ import subprocess
 import sys
 import time
 import tomllib
+from pathlib import Path
 from urllib.parse import quote, unquote
 
 FILE, NOTES = "towpath.toml", "refs/towpath/notes"
 WHO, LIST = ("person", "agent"), "a list of texts"
 MODEL = {"model": ("opus", "sonnet", "haiku", "fable"), "effort": ("low", "medium", "high", "xhigh", "max")}
 FIELDS = {
+    "<kind>": {"autonomy": ("phases", "gates", "design", "full")},   # these stand in [default] or a kind of work itself
     "build": MODEL,
     "verify": MODEL,
     "ship": {"review": ("guided", "approval", "automated"), "shipped_by": WHO, "way": ("pull-request", "push")},
@@ -33,7 +35,9 @@ FIELDS = {
 WORKSPACE = {"questions": "main", "at_once": 2, "list": "file"}
 PLACES = {"issue": (r"[\w.-]+/[\w.-]+", "owner/repo"), "store": (r"\w[\w.-]*", "the name of a store")}
 CAREFUL = {"ship.review": "guided", "ship.shipped_by": "person", "ship.release.dedicated": "person", "ship.release.unified": "person"}
-DEFAULTS = CAREFUL | {"ship.way": "pull-request", "ship.release.branches": [], "ship.release.titles": []}
+DEFAULTS = {"autonomy": "gates"} | CAREFUL | {"ship.way": "pull-request", "ship.release.branches": [], "ship.release.titles": []}
+SLOW = {"autonomy": "phases"}   # counts when autonomy, or what may have been meant as it, was not understood
+EMPTY = "the server does not say which branch is its main one, as when it is still empty"
 NOT_A_KIND = ("idea", "build", "verify", "ship", "release")   # somebody forgot what stands before it
 
 
@@ -47,6 +51,11 @@ class Stop(Exception):
 
 # ---- the file
 
+def holds_autonomy(value):
+    """Whether somebody wrote `autonomy` in this table or in one below it"""
+    return isinstance(value, dict) and ("autonomy" in value or any(map(holds_autonomy, value.values())))
+
+
 class Settings:
     """The file as it was understood. A line that was not counts as not written, and stands in `wrong`"""
 
@@ -56,6 +65,7 @@ class Settings:
             data = tomllib.loads((text or b"").decode("utf-8-sig"))
         except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
             self.wrong.append(f"the whole file, because it cannot be read: {e}")
+            self.kinds["default"] = dict(SLOW)
             return
         for name, table in data.items():
             if name == "design":
@@ -63,9 +73,12 @@ class Settings:
             elif name == "workspace":
                 self.workspace = self.of_workspace(table)
             elif name in NOT_A_KIND or not isinstance(table, dict):
-                self.mistake(name, "it does not belong at the top. Settings for all work stand under [default.…]", "default")
+                self.mistake(name, "it does not belong at the top. Settings for all work stand under [default] or [default.…]", "default")
             else:
                 self.kinds[name] = self.kind(name, table)
+        # A field at the top, or autonomy in a table that is no kind of work: it may have been meant for all work.
+        if any(not isinstance(table, dict) or (name not in self.kinds or name != "default" and "when" not in self.kinds[name]) and holds_autonomy(table) for name, table in data.items()):
+            self.kinds["default"] = SLOW | self.kinds["default"]
 
     def mistake(self, where, why, careful=None):
         self.wrong.append(f"{where}: {why}")
@@ -73,19 +86,23 @@ class Settings:
             self.careful.add(careful)
 
     def kind(self, name, table):
-        out = {}
+        out, slow = {}, {}
         for field, value in table.items():
             if field in ("build", "verify", "ship"):
+                slow = SLOW if holds_autonomy(value) else slow   # it counts for a whole thread, and was not understood here
                 out |= {f"{field}.{k}": v for k, v in self.fields(f"{name}.{field}", field, value, name if field == "ship" else None).items()}
+            elif field in FIELDS["<kind>"]:
+                out |= self.fields(name, "<kind>", {field: value}) or SLOW
             elif field != "when" or name == "default":
                 self.mistake(f"{name}.{field}", "there is no such field here", name)
+                slow = SLOW
         when = table.get("when")
         if name != "default":
             if isinstance(when, str) and when.strip():
                 out["when"] = " ".join(when.split())
             else:
                 self.mistake(name, "a kind of work needs `when`, one sentence that says which work belongs to it", name)
-        return out
+        return slow | out
 
     def of_workspace(self, table):
         out = self.fields("workspace", "workspace", table)
@@ -169,9 +186,11 @@ def the_remote(folder):
 def server(folder, address):
     """The main branch of the server and its commit, as they are now"""
     said = git(folder, "ls-remote", "--symref", address, "HEAD", timeout=30)
+    if not said.strip():
+        raise Stop(EMPTY, person=True)
     branch, commit = re.search(r"^ref: refs/heads/(.+)\tHEAD$", said, re.M), re.search(r"^([0-9a-f]{40,64})\tHEAD$", said, re.M)
     if not branch or not commit:
-        raise Stop("the server does not say which branch is its main one, as when it is still empty", person=True)
+        raise Stop("the server does not say which branch is its main one", person=True)
     return branch[1], commit[1]
 
 
@@ -187,6 +206,7 @@ def settings_in(folder, commit):
     if there.split()[1] != "blob":
         file = Settings(None)
         file.mistake("the whole file", f"{FILE} is a folder and not a file")
+        file.kinds["default"] = dict(SLOW)
         return file
     done = subprocess.run(["git", "cat-file", "blob", there.split()[2]], cwd=folder, capture_output=True, timeout=60, stdin=subprocess.DEVNULL, env=os.environ | {"GIT_NO_REPLACE_OBJECTS": "1"})
     if done.returncode:
@@ -386,7 +406,12 @@ def show(folder, kind):
     try:
         values, unknown = file.of(kind), None
     except Stop as e:
-        values, unknown = DEFAULTS | CAREFUL, f"{e}. Until the kind is right, the person reviews and ships"
+        values, unknown = DEFAULTS | CAREFUL | SLOW, f"{e}. Until the kind is right, the person reviews and ships"
+    # There may be a file that says `phases`, and it was not seen. A folder without git, and a repo with nothing in it, have none.
+    unseen = failed and any((above / ".git").exists() for above in (Path(folder).resolve(), *Path(folder).resolve().parents)) or not failed and not where and old != EMPTY and git(folder, "remote").strip()
+    if unseen:
+        values = values | SLOW
+        file.wrong.append(f"whether this repo has a {FILE}, because its main branch could not be read. Until it can, the person starts each phase")
     place = place or ("this computer" if old else "this repo, which has no main branch yet")
     print(f"{FILE} on {place}" + (f", for work of the kind {kind}" if kind != "default" else "") if file.there else f"No {FILE} could be read here, so the defaults count: {failed}" if failed else f"No {FILE} on {place}, so the defaults count")
     if old:
@@ -399,7 +424,10 @@ def show(folder, kind):
             print(f"kind {name}: {table.get('when', 'no `when`')}")
     for line in [*file.wrong, *([unknown] if unknown else [])]:
         print(f"Not understood: {line}")
-    across, tell = (file.workspace, []) if file.there else workspace(folder)   # a folder that is no git repo has it on the disk
+    try:
+        across, tell = (file.workspace, []) if file.there else workspace(folder)   # a folder that is no git repo has it on the disk
+    except Stop:   # git is damaged, and that stands in the first line already
+        across, tell = None, []
     if across is not None:
         print("\n".join(f"workspace.{name} = {value}" for name, value in (WORKSPACE | across).items()))
     print("".join(line + "\n" for line in tell), end="")

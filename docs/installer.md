@@ -35,7 +35,7 @@ Run `install` in a terminal, and `update` too when it brings a new Plannotator: 
 | `~/.claude/agents/towpath-worker.md` | The helper that does Build or a job of Verify |
 | `~/.claude/skills/` | The guides, and Plannotator's own commands in place of yours, which are kept |
 | `~/.claude/rules/plannotator-inbox.md` | Plannotator puts it there when its Inbox starts. Every session of Claude Code reads it: how to use the Inbox |
-| `~/.claude/settings.json` | Three switches under `env`: `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`. The entries of [the guards](guards.md#how-a-session-is-known): a hook under `PreToolUse`, and the variables `GIT_CONFIG_…`. They act only in sessions of Towpath. The source of Plannotator's plugin, fixed to the version |
+| `~/.claude/settings.json` | Three switches under `env`: `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`. The entries of [the guards](guards.md#how-a-session-is-known): a hook under `PreToolUse`, and the variables `GIT_CONFIG_…`. They act only in sessions of Towpath. Three rules under `permissions.allow`, such as `Skill(towpath-build)`: they let the agent open the guides of Build, Verify and Ship without a question, in every session. The source of Plannotator's plugin, fixed to the version |
 | `~/.plannotator/config.json` | Two of its windows count as seen, because they would ask GitHub and its makers for something: the question for a star, and the offer to connect other agents. You find that under Settings, Agents |
 | gh | `telemetry` is `disabled` |
 

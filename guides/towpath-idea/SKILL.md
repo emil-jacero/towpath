@@ -53,7 +53,7 @@ A new project leaves most of this open, so ask a lot, and ask early. A known pro
 
 - Send all open questions of one level together, in [the question form](../towpath-forms/question.md). Leave a question for later only when it hangs on another answer. End the first round with an open one: what should be so that you did not ask about?
 - When the choice is about how something works, walk one real task through each option. People choose better from a picture than from a principle.
-- **What somebody who uses the result would notice is the person's to decide.** A real choice is a question of its own. What the project or common sense has settled goes into one short list after the questions, a line each, for them to object to. This holds until the plan is approved: a choice that you meet while you write it is asked too. What nobody would notice, you decide.
+- **What somebody who uses the result would notice is the person's to decide,** as far as `autonomy` says ([the form](../towpath-forms/autonomy.md)). What it leaves to you, you decide at once and write into the journal, with what else was possible. For the person, a real choice is a question of its own. What the project or common sense has settled goes into one short list after the questions, a line each, for them to object to. This holds until the plan is approved: a choice that you meet while you write it is asked too. What nobody would notice, you decide.
 - **An answer holds for the case that it was asked about.** When you carry it over to another one, ask again.
 - An unknown that the plan rests on is tried out now, small and thrown away after. Keep the result in `evidence/`.
 
@@ -63,6 +63,8 @@ A new project leaves most of this open, so ask a lot, and ask early. A known pro
 
 Write `plan.md` in [the plan form](../towpath-forms/plan.md). With parts, it holds the list of [their form](../towpath-forms/parts.md). Then read it as the session that will build from it and knows nothing else. Two sentences that cannot both be true are the worst thing to leave in it: the next phases will each follow another one.
 
-Send it to the person for **gate 1**, with what you are least sure of on top. Nothing is built before they approve it. Write their yes into the journal with the plan's date, because it holds for the plan as they saw it. Then go on with `../towpath-build/SKILL.md` without being asked.
+Send it to the person for **gate 1**, with what you are least sure of on top, and the choices of yours that somebody would notice. Nothing is built before they approve it. Write their yes into the journal with the plan's date, because it holds for the plan as they saw it. At `autonomy = full` you send it too, and only do not wait: send [the message](../towpath-forms/message.md) first, then write into the journal that it went out, and whether to Plannotator or only to the chat.
 
-**With parts,** the message at gate 1 also asks where they put their questions: all into this thread, or each part into its own. Recommend what `workspace.questions` in the settings says. After the yes go on with `../towpath-lead/SKILL.md`, and not with Build.
+Then go on without being asked: open the guide `towpath-build` with the Skill tool, with the name of the thread. Where the settings say `autonomy = phases`, the person starts it: tell them to type `/towpath-build <thread>`, and stop.
+
+**With parts,** the message at gate 1 also asks where they put their questions: all into this thread, or each part into its own. Recommend what `workspace.questions` in the settings says. When the list is to stand in an issue or a store, show the text that `parts.py make <file>` prints, and who can read it there. After the yes open the guide `towpath-lead` in the same way, and not `towpath-build`. At `autonomy = phases` the person types `/towpath-lead <thread>`.

@@ -132,6 +132,8 @@ class Home:
         assert str(self.called / ".towpath/sessions") in asks and program.name == "pre-push.py" and os.access(program, os.X_OK), asks
         calls = json.loads(self.settings.read_text())["hooks"]["PreToolUse"][-1]["hooks"][0]["command"]
         assert os.access(shlex.split(calls)[-1], os.X_OK) and calls.endswith("/leave-to-person.py"), calls
+        rules = json.loads(self.settings.read_text())["permissions"]["allow"]
+        assert [r for r in rules if "towpath" in r] == ["Skill(towpath-build)", "Skill(towpath-verify)", "Skill(towpath-ship)", "Skill(towpath-lead)"], rules
         assert self.run("gh", "config", "get", "telemetry")[1].strip() == "disabled"
         seen = json.loads((self.at / ".plannotator/config.json").read_text())
         assert seen["starAsk"]["answer"] == "not-now" and seen["inboxReveals"]["personal_agents"]["shownAt"], seen  # what it is for: `pictures` in container.py
@@ -448,7 +450,7 @@ def moved_and_removed():
         assert documented("**To remove Plannotator as well").splitlines()[0] in said, said
         after = home.files(without=(".plannotator/", ".local/share/plannotator-container/lock", ".claude/settings.json"))
         held["env"] = {k: v for k, v in held["env"].items() if not k.startswith("GIT_CONFIG")}
-        del held["hooks"]  # this home had none of its own
+        del held["hooks"], held["permissions"]  # this home had none of its own
         assert json.loads(home.settings.read_text()) == held, "a guard stayed in the settings, or more went"
         assert after == before, set(after.items()) ^ set(before.items())
         message(home, "Later")

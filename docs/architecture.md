@@ -47,9 +47,9 @@ The question to ask is: *if the agent gets this wrong once, can you take it back
 | --- | --- | --- |
 | **Installer** | Puts Towpath and its Plannotator on the computer, in a fixed version. Checks them, updates them, removes them. Asks for a lowest version of what the computer brings itself | A program |
 | **Guides** | One short text for each phase: what to reach, what must hold, and why | Text |
-| **Forms** | One short pattern each for the journal, a question, a message, a plan, a report and the text of a pull request | Text |
+| **Forms** | One short pattern each for the journal, a question, a message, a plan, a report and the text of a pull request. One more says how far the agent goes by itself | Text |
 | **Guards** | Stop an act that cannot be taken back | Small programs that Claude Code and git call before an act |
-| **Settings** | Say how Towpath behaves in one repo: who reviews and ships, which model builds and verifies, where decisions are kept. Every field is in [the reference](configuration.md) | The file `towpath.toml` in the repo, and one program that reads it |
+| **Settings** | Say how Towpath behaves in one repo: how far the agent goes by itself, who reviews and ships, which model builds and verifies, where decisions are kept. Every field is in [the reference](configuration.md) | The file `towpath.toml` in the repo, and one program that reads it |
 | **Parts** | Hold large work together: the list of its parts, their agents, the watcher, the check of the whole and the way out. [Large work](large-work.md) says how it is used | One program, `parts.py`, one guide and one form |
 | **Helper type** | `towpath-worker`: does one job of a phase, such as the whole of Build, with the model that the repo names. It talks with the agent that started it, never with the person | Text, with the guards and the keeper in its head |
 | **Keepers** | Save what must not be lost, such as the state of the thread before a conversation is shortened | Small programs that Claude Code calls at fixed moments |
@@ -66,6 +66,7 @@ Three things in the picture are not part of Towpath: Claude Code, Plannotator, a
 These limits keep a change in one place from spreading. The first one answers the problem that started this project: Plannotator changes often, and each change cost work in Idea to Code.
 
 - **Only the forms know how Plannotator writes a question.** A guide says "ask", and never how. When Plannotator changes its format, one form changes. When Plannotator is off, the same question goes to the chat.
+- **The form of `autonomy` says what each step means.** A guide names a step only where the agent does something else at that very place, such as the command to type at `phases`. So a new step changes the form, and the places that `grep -rn autonomy guides` shows.
 - **Only the form for a pull request knows how GitHub is told about it.** A guide says when it is opened and what it shows.
 - **One program reads the settings,** `repo.py`, for the guides and for the guards. So the two cannot understand the file differently.
 - **Only `parts.py` knows how the agents of [large work](large-work.md) are started and reached,** where their list is kept and how the overview is set. A guide says "tell part 3", and never how.
@@ -170,12 +171,17 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | Decision | Why |
 | --- | --- |
 | Settings stand under `[<kind of work>.<phase>]`, and the kind `default` counts for all work | One repo holds several kinds of work. Another kind names only what differs |
-| The repo names its kinds itself, each with one sentence. The agent picks one, and the plan names it | No list of ours fits every repo. No program can check the choice, so the person approves it with the plan |
+| The repo names its kinds itself, each with one sentence. The agent picks one, and the plan names it | No list of ours fits every repo. No program can check the choice, so the person approves it with the plan. At `autonomy = full` nobody does, and the message with the plan names it |
 | The final review has three forms: guided, a summary to approve, or none. Without a file it is guided, and the person ships | The owner of a repo decides how much they look at. A repo that says nothing keeps everything with the person |
 | With `review = "automated"` the agent still asks when a fault is left, a point was not proved as the plan wants, or the result differs from the plan in what the person gets | The yes to the plan is the only one in this form. In a trial the agent brought out more than the plan held |
 | Build runs in a helper only when the repo names a model or an effort for it | A running session cannot change its own model. A repo without a file works as before |
 | Idea and Ship have no model of their own | Idea's session runs already when it reads the file, and Ship is mostly a talk with the person |
 | No setting is taken from `i2c.yaml` | It belongs to another tool. In trials the agent weighed the two against each other, and once did not ship because of it |
+| How far the agent goes is one value for the whole thread, and no program checks it. In trials the agent kept to it | A program sees a merge, but not whether a choice was a critical one |
+| Critical decisions go to the person at every step of autonomy | A wrong one costs more than a question |
+| A value of `autonomy` that is not understood counts as `phases`, and so does a file that cannot be read | A wrong letter must not open a door |
+| At `full`, work goes out without a review only when the plan went to Plannotator before | In trials the chat showed only a short version of what the agent wrote while it worked. Then nobody could stop the work before it was out |
+| What the person types can give a thread more freedom than the file. The agent asks only when it is not clear how far. The guards still go by the file | In trials the agent did not ask when the words forbade it, and rightly so. A confirmation that no one can skip needs a program, [issue 2](https://github.com/emil-jacero/towpath/issues/2) |
 | No field for the name of the main branch | The server knows it |
 
 ## Open points
