@@ -6,22 +6,72 @@
 - **Read from:** the default branch, as the server has it when work goes out. A change on another branch has no effect.
 - **Show what counts:** `~/.claude/skills/towpath-guards/repo.py settings [--kind <name>]`, in the repo. It asks the server. Without an answer, it shows what was last fetched and says so.
 
+## Every setting
+
+This is the whole set. Each field stands here with its default, or with an example where it has none.
+
+```toml
+[default.build]
+model = "sonnet"            # example. Not set: the model of the session
+effort = "high"             # example. Not set: the effort of the session
+
+[default.verify]
+model = "opus"              # example. Not set: the model of the session
+effort = "high"             # example. Not set: the effort of the session
+
+[default.ship]
+review = "guided"
+shipped_by = "person"
+way = "pull-request"
+
+[default.ship.release]
+dedicated = "person"
+unified = "person"
+branches = []
+titles = []
+
+[docs]                      # "docs" is an example of a name that the repo chooses
+when = "only documents change"
+
+[docs.ship]                 # also possible: docs.build, docs.verify, docs.ship.release, with the same fields as above
+review = "approval"         # example. Only what differs from [default.ship]
+
+[design]
+decisions = "docs/adr/"      # example. Not set: the place in use, else docs/decisions.md
+words = "GLOSSARY.md"        # example. Not set: the place in use, else docs/words.md
+```
+
 ## Structure
 
-| Table | Holds |
-| --- | --- |
-| `[default.<phase>]` | Settings for all work |
-| `[<kind>]` | A kind of work. The repo chooses the name. Not possible: `default`, `design`, `idea`, `build`, `verify`, `ship`, `release` |
-| `[<kind>.<phase>]` | Settings that differ for that kind. A field that is not set comes from `[default.<phase>]` |
-| `[design]` | Where the project keeps its decisions and words |
+| Table | Name | Holds |
+| --- | --- | --- |
+| `[default.build]`, `[default.verify]`, `[default.ship]`, `[default.ship.release]` | fixed | Settings for all work |
+| `[<kind>]` | chosen by the repo | A kind of work, such as `[docs]` or `[infra]` |
+| `[<kind>.build]`, `[<kind>.verify]`, `[<kind>.ship]`, `[<kind>.ship.release]` | as the kind | Settings that differ for that kind |
+| `[design]` | fixed | Where the project keeps its decisions and words, for all kinds |
 
-Phases with settings: `build`, `verify`, `ship`.
+`idea` has no settings.
 
-## `[<kind>]`
+## Kinds of work: `[<kind>]`
+
+`<kind>` stands for a name that the repo chooses. **Towpath has no built-in kind but `default`.** `[docs]` in this document and in Towpath's own `towpath.toml` is such a chosen name. `when` says what it means.
 
 | Field | Values | Default | Description |
 | --- | --- | --- | --- |
-| `when` | text | required | One sentence that says which work belongs to the kind. The agent chooses the kind by it and names it in the plan. Work that fits no kind is `default` |
+| `when` | text | required | One sentence that says which work belongs to the kind |
+
+- **Choice:** in Idea, the agent compares the work with each `when` and names the kind in the plan. The person approves it with the plan. No program checks it.
+- **No match:** work that fits no kind is `default`. `default` has no `when`.
+- **Inheritance:** a field that a kind does not set comes from `default`, else from the defaults below.
+- **Number:** a repo can have any number of kinds, also none. A thread has one.
+- **Names:** not possible: `default`, `design`, `idea`, `build`, `verify`, `ship`, `release`. A name with other signs than letters, digits, `-` and `_` stands in quotes: `["ui/ux"]`.
+
+| Example | Effect |
+| --- | --- |
+| `[docs]` with `when = "only documents change"`, and `[docs.ship]` with `review = "automated"` | Documents go out without a review. Everything else is reviewed as `[default.ship]` says |
+| `[infra]` with `when = "a server or a deployment changes"`, and `[infra.ship]` with `shipped_by = "person"` | The person ships changes to servers, also where the agent ships everything else |
+
+In the next three parts, `<kind>` is `default` or a kind of the repo.
 
 ## `[<kind>.build]`, `[<kind>.verify]`
 
@@ -70,6 +120,8 @@ With one of them set for `build`, a helper agent builds. Without, the session do
 | --- | --- | --- | --- |
 | `decisions` | path in the repo | the place in use, else `docs/decisions.md` | File or folder for decisions with their reasons |
 | `words` | path in the repo | the place in use, else `docs/words.md` | File for words with a fixed meaning |
+
+A path counts from the top folder of the repo. Not possible: a path that begins with `/` or `~`, or that holds `..`.
 
 ## Mistakes
 
