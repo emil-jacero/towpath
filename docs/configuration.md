@@ -130,8 +130,8 @@ A helper is a second agent that the agent starts for one job. It begins without 
 | | `"build"` | | One more helper builds, and repairs what the checks find |
 | | `"pieces"` | | One helper for each piece of the plan, one after the other, one for the repairs, and one for each larger search in Idea |
 
-- **More helpers** keep the conversation that you have small, so it stays clear for longer. They take longer and cost more, because each one reads the plan again.
-- **Fewer helpers** are quicker and cheaper. With `"none"`, the one who built the work also checks it, and sees less of its own faults.
+- **More helpers** keep the conversation that you have small, so it stays clear for longer. They take longer and cost more, because each one reads the plan again. In one trial, the same small change at all four values, `"pieces"` took 44 minutes and `"none"` 12, at three times the cost.
+- **Fewer helpers** are quicker and cheaper. With `"none"`, the one who built the work also checks it, and sees less of its own faults. In the same trial, the three others asked about a contradiction in the plan, and `"none"` only noted it.
 - A model or an effort that is named [for a phase](#kindbuild-kindverify) always means that a helper does that phase, also with `"none"` and `"checks"`.
 - [The guards](guards.md) hold in helpers too.
 

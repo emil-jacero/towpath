@@ -30,7 +30,7 @@ Whoever built it reads what they meant and not what stands there. So give each j
 1. [rules.md](rules.md): hold the work to every requirement and every decision.
 2. [use.md](use.md): use the result the way a person would.
 
-Where the settings say `helpers = none` and name neither `verify.model` nor `verify.effort`, you do both jobs yourself, one after the other, and start no helper. Then the first lines of the report say that nobody looked with fresh eyes, and so does the summary of Ship.
+Where the settings say `helpers = none` and name neither `verify.model` nor `verify.effort`, you do both jobs yourself, one after the other, and start no helper. Then the first lines of the report say that nobody looked with fresh eyes, and so does the summary of Ship. Hold the sentences of the plan against each other too. Where the result keeps one and breaks another, that is a contradiction in the plan, and no remark, also when you saw it while you built and settled it for yourself.
 
 They are apart because each one crowds out the other. A session that was told to do both did mostly the second.
 
