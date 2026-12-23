@@ -17,14 +17,18 @@ sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
 PROGRAM = REPO / "guides/towpath-guards/repo.py"
 DEFAULTS = {
+    "autonomy": "gates",
     "ship.review": "guided", "ship.shipped_by": "person", "ship.way": "pull-request", "ship.release.dedicated": "person", "ship.release.unified": "person",
     "ship.release.branches": "none", "ship.release.titles": "none", "design.decisions": "the place in use, else docs/decisions.md", "design.words": "the place in use, else docs/words.md",
 } | {f"{phase}.{field}": "that of the session" for phase in ("build", "verify") for field in ("model", "effort")}
 LOOSE = '[default.ship]\nreview = "automated"\nshipped_by = "agent"\nway = "push"\n[default.ship.release]\ndedicated = "agent"\nunified = "agent"\n'
 IS_LOOSE = {"ship.review": "automated", "ship.shipped_by": "agent", "ship.way": "push", "ship.release.dedicated": "agent", "ship.release.unified": "agent"}
 DOCS = '[docs]\nwhen = "only documents change"\n'
+SLOW = {"autonomy": "phases"}   # what counts when autonomy, or what may have been meant as it, is not understood
 CAREFUL = {"ship.review": "guided", "ship.shipped_by": "person", "ship.release.dedicated": "person", "ship.release.unified": "person"}
 EVERY = """
+[default]
+autonomy = "design"
 [default.build]
 model = "sonnet"
 effort = "high"
@@ -42,6 +46,7 @@ branches = ["release-please--*"]
 titles = ["feat*", "fix*"]
 [docs]
 when = "only documents change"
+autonomy = "full"
 [docs.build]
 model = "haiku"
 [docs.ship]
@@ -50,7 +55,7 @@ review = "automated"
 decisions = "docs/adr/"
 words = "GLOSSARY.md"
 """
-IS_EVERY = {"build.model": "sonnet", "build.effort": "high", "verify.model": "opus", "verify.effort": "max", "ship.review": "approval", "ship.shipped_by": "agent", "ship.way": "push",
+IS_EVERY = {"autonomy": "design", "build.model": "sonnet", "build.effort": "high", "verify.model": "opus", "verify.effort": "max", "ship.review": "approval", "ship.shipped_by": "agent", "ship.way": "push",
             "ship.release.dedicated": "agent", "ship.release.unified": "person", "ship.release.branches": "release-please--*", "ship.release.titles": "feat*, fix*", "design.decisions": "docs/adr/", "design.words": "GLOSSARY.md"}
 
 # what it is, the text, the kind that is asked for, what differs from a repo without a file, what is named as not understood
@@ -58,32 +63,42 @@ CASES = [
     ("no file", None, "default", {}, []),
     ("an empty file", "", "default", {}, []),
     ("every field", EVERY, "default", IS_EVERY, []),
-    ("a kind changes only what it names", EVERY, "docs", IS_EVERY | {"build.model": "haiku", "ship.review": "automated"}, []),
+    ("a kind changes only what it names", EVERY, "docs", IS_EVERY | {"autonomy": "full", "build.model": "haiku", "ship.review": "automated"}, []),
     ("a loose file", LOOSE, "default", IS_LOOSE, []),
     ("a mark at the front of the file", "\ufeff" + LOOSE, "default", IS_LOOSE, []),
-    ("no TOML", "[default.ship\nshipped_by = agent", "default", {}, ["the whole file"]),
-    ("a field twice", LOOSE + '[default.ship]\nway = "push"\n', "default", {}, ["the whole file"]),
+    ("no TOML", "[default.ship\nshipped_by = agent", "default", SLOW, ["the whole file"]),
+    ("a field twice", LOOSE + '[default.ship]\nway = "push"\n', "default", SLOW, ["the whole file"]),
     ("a value with a capital", LOOSE.replace('"agent"\nway', '"Person"\nway'), "default", IS_LOOSE | CAREFUL, ["default.ship.shipped_by"]),
     ("a value that is wrong", LOOSE.replace('"automated"', '"aproval"'), "default", IS_LOOSE | CAREFUL, ["default.ship.review"]),
     ("a way that is wrong", LOOSE.replace('"push"', '"pr"'), "default", IS_LOOSE | CAREFUL | {"ship.way": "pull-request"}, ["default.ship.way"]),
     ("a field that is wrong", LOOSE + '[docs]\nwhen = "x"\n[docs.ship]\nshipped-by = "person"\n', "docs", IS_LOOSE | CAREFUL, ["docs.ship.shipped-by"]),
     ("a mistake in a kind leaves the other work alone", LOOSE + '[docs]\nwhen = "x"\n[docs.ship]\nshipped-by = "person"\n', "default", IS_LOOSE, ["docs.ship.shipped-by"]),
     ("a mistake in the default reaches every kind", LOOSE.replace('"push"', "1") + DOCS, "docs", IS_LOOSE | CAREFUL | {"ship.way": "pull-request"}, ["default.ship.way"]),
-    ("a field of ship beside it", LOOSE + '[infra]\nwhen = "servers"\nshipped_by = "person"\n', "infra", IS_LOOSE | CAREFUL, ["infra.shipped_by"]),
-    ("the same in the default", '[default]\nshipped_by = "person"\n' + LOOSE, "default", IS_LOOSE | CAREFUL, ["default.shipped_by"]),
+    ("a field of ship beside it", LOOSE + '[infra]\nwhen = "servers"\nshipped_by = "person"\n', "infra", IS_LOOSE | CAREFUL | SLOW, ["infra.shipped_by"]),
+    ("the same in the default", '[default]\nshipped_by = "person"\n' + LOOSE, "default", IS_LOOSE | CAREFUL | SLOW, ["default.shipped_by"]),
     ("a kind without `when`", LOOSE + '[infra.ship]\nshipped_by = "person"\n', "infra", IS_LOOSE | CAREFUL, ["infra: a kind of work needs `when`"]),
     ("`when` as a list", LOOSE + '[infra]\nwhen = ["servers"]\n', "infra", IS_LOOSE | CAREFUL, ["infra: a kind of work needs `when`"]),
     ("titles as a text", LOOSE + 'titles = "Release *"\n', "default", IS_LOOSE | CAREFUL, ["default.ship.release.titles"]),
     ("branches with a number", LOOSE + "branches = [1]\n", "default", IS_LOOSE | CAREFUL, ["default.ship.release.branches"]),
-    ("release in the wrong place", LOOSE + '[default.release]\ndedicated = "person"\n', "default", IS_LOOSE | CAREFUL, ["default.release"]),
+    ("release in the wrong place", LOOSE + '[default.release]\ndedicated = "person"\n', "default", IS_LOOSE | CAREFUL | SLOW, ["default.release"]),
     ("ship without a kind", LOOSE + '[ship]\nshipped_by = "person"\n', "default", IS_LOOSE | CAREFUL, ["ship: it does not belong at the top"]),
-    ("a field at the top", 'shipped_by = "person"\n' + LOOSE, "default", IS_LOOSE | CAREFUL, ["shipped_by: it does not belong at the top"]),
+    ("a field at the top", 'shipped_by = "person"\n' + LOOSE, "default", IS_LOOSE | CAREFUL | SLOW, ["shipped_by: it does not belong at the top"]),
     ("ship is no table", LOOSE + '[docs]\nwhen = "x"\nship = "agent"\n', "docs", IS_LOOSE | CAREFUL, ["docs.ship: it has to be a table"]),
     ("release is no table", '[default.ship]\nshipped_by = "agent"\nrelease = "agent"\n', "default", {}, ["default.ship.release: it has to be a table"]),
     ("a model that does not exist loosens and tightens nothing", LOOSE + '[default.build]\nmodel = "gpt"\neffort = "low"\n', "default", IS_LOOSE | {"build.effort": "low"}, ["default.build.model"]),
     ("a path out of the repo", '[design]\nwords = "../words.md"\ndecisions = "/etc"\nplans = "x"\n', "default", {}, ["design.words", "design.decisions", "design.plans"]),
     ("a kind with signs in its name", LOOSE + '["ui/ux v.2"]\nwhen = "the page changes"\n["ui/ux v.2".ship]\nway = "pull-request"\n', "ui/ux v.2", IS_LOOSE | {"ship.way": "pull-request"}, []),
-    ("a kind that does not exist", LOOSE + DOCS, "dcos", CAREFUL | {"ship.way": "pull-request"}, ['names no kind of work "dcos"']),
+    ("a kind that does not exist", LOOSE + DOCS, "dcos", CAREFUL | SLOW | {"ship.way": "pull-request"}, ['names no kind of work "dcos"']),
+    *((f"autonomy = {v}", f'[default]\nautonomy = "{v}"\n' + LOOSE, "default", IS_LOOSE | {"autonomy": v}, []) for v in ("phases", "gates", "design", "full")),
+    ("a kind takes autonomy from the default", '[default]\nautonomy = "full"\n' + DOCS, "docs", {"autonomy": "full"}, []),
+    ("autonomy with a wrong letter leaves shipping alone", '[default]\nautonomy = "ful"\n' + LOOSE, "default", IS_LOOSE | SLOW, ["default.autonomy"]),
+    ("autonomy as a number", "[default]\nautonomy = 4\n", "default", SLOW, ["default.autonomy"]),
+    ("a wrong letter in one kind", '[default]\nautonomy = "full"\n' + DOCS + 'autonomy = "Full"\n', "docs", SLOW, ["docs.autonomy"]),
+    ("a wrong letter in another kind", '[default]\nautonomy = "full"\n' + DOCS + 'autonomy = "Full"\n', "default", {"autonomy": "full"}, ["docs.autonomy"]),
+    ("a wrong letter in the default, and a kind that says it right", '[default]\nautonomy = "Full"\n' + DOCS + 'autonomy = "full"\n', "docs", {"autonomy": "full"}, ["default.autonomy"]),
+    ("autonomy written wrong", '[default]\nautonmy = "phases"\n', "default", SLOW, ["default.autonmy"]),
+    ("autonomy at the top", 'autonomy = "phases"\n', "default", SLOW, ["autonomy: it does not belong at the top"]),
+    ("autonomy for one phase", '[default.build]\nautonomy = "full"\n', "default", {}, ["default.build.autonomy"]),
 ]
 
 
@@ -160,7 +175,7 @@ def places(top):
     expect("a folder without git", "person", folder=top / "plain")
     folder = put(top / "folder", None)
     sh(folder, "git switch -q trunk; mkdir towpath.toml; echo x > towpath.toml/x; git add .; git commit -qm f; git push -q origin trunk")
-    if read(folder)[1] != DEFAULTS or "is a folder" not in str(read(folder)[2]):
+    if read(folder)[1] != DEFAULTS | SLOW or "is a folder" not in str(read(folder)[2]):
         wrong.append(f"towpath.toml is a folder: {read(folder)}")
     alone = top / "alone"
     alone.mkdir()
@@ -197,15 +212,16 @@ def reference(top):
                     defaults[f"{table}.{field}"] = values.strip('`"')
     kinds = {"a list of texts": "list of patterns", "a path in the repo": "path in the repo"}
     program = {table: {f: list(v) if isinstance(v, tuple) else [kinds[v]] for f, v in fields.items()} for table, fields in repo.FIELDS.items()}
-    if named.pop("<kind>", None) != {"when": ["text"]} or named != program:
+    program["<kind>"]["when"] = ["text"]
+    if named != program:
         wrong.append(f"the reference names {named}, and the program {program}")
-    if defaults.pop("<kind>.when", None) != "required" or defaults != DEFAULTS:
+    if defaults.pop("<kind>.when", None) != "required" or {name.removeprefix("<kind>."): v for name, v in defaults.items()} != DEFAULTS:
         wrong.append(f"the defaults of the reference: {dict(set(defaults.items()) ^ set(DEFAULTS.items()))}")
     if set(re.findall(r"`(\w+)`", re.search(r"\*\*Names:\*\* not possible: (.*?)\. ", text)[1])) != {"default", "design", *repo.NOT_A_KIND}:
         wrong.append("the reference names other words that cannot be a kind")
     whole, example = re.findall(r"```toml\n(.*?)```", text, re.S)
     shown = repo.Settings(whole.encode())
-    fields = {f"{table}.{field}" for table in repo.FIELDS for field in repo.FIELDS[table]}
+    fields = {f"{table}.{field}".removeprefix("<kind>.") for table in repo.FIELDS for field in repo.FIELDS[table]}
     if shown.wrong or {*shown.kinds["default"], *(f"design.{f}" for f in shown.design)} != fields or len(shown.kinds) != 2:
         wrong.append(f"the list of every setting: {shown.wrong} {fields ^ {*shown.kinds['default'], *(f'design.{f}' for f in shown.design)}}")
     if any(shown.kinds["default"].get(name) != value for name, value in repo.DEFAULTS.items()):

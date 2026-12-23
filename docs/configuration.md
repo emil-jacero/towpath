@@ -11,6 +11,9 @@
 This is the whole set. Each field stands here with its default, or with an example where it has none.
 
 ```toml
+[default]
+autonomy = "gates"
+
 [default.build]
 model = "sonnet"            # example. Not set: the model of the session
 effort = "high"             # example. Not set: the effort of the session
@@ -32,6 +35,7 @@ titles = []
 
 [docs]                      # "docs" is an example of a name that the repo chooses
 when = "only documents change"
+autonomy = "design"          # example. Only what differs from [default]
 
 [docs.ship]                 # also possible: docs.build, docs.verify, docs.ship.release, with the same fields as above
 review = "approval"         # example. Only what differs from [default.ship]
@@ -45,8 +49,9 @@ words = "GLOSSARY.md"        # example. Not set: the place in use, else docs/wor
 
 | Table | Name | Holds |
 | --- | --- | --- |
-| `[default.build]`, `[default.verify]`, `[default.ship]`, `[default.ship.release]` | fixed | Settings for all work |
-| `[<kind>]` | chosen by the repo | A kind of work, such as `[docs]` or `[infra]` |
+| `[default]` | fixed | How far the agent goes by itself, for all work |
+| `[default.build]`, `[default.verify]`, `[default.ship]`, `[default.ship.release]` | fixed | Settings of one phase, for all work |
+| `[<kind>]` | chosen by the repo | A kind of work, such as `[docs]` or `[infra]`, and how far the agent goes in it |
 | `[<kind>.build]`, `[<kind>.verify]`, `[<kind>.ship]`, `[<kind>.ship.release]` | as the kind | Settings that differ for that kind |
 | `[design]` | fixed | Where the project keeps its decisions and words, for all kinds |
 
@@ -61,7 +66,7 @@ words = "GLOSSARY.md"        # example. Not set: the place in use, else docs/wor
 | `when` | text | required | One sentence that says which work belongs to the kind |
 
 - **Choice:** in Idea, the agent compares the work with each `when` and names the kind in the plan. The person approves it with the plan. No program checks it.
-- **No match:** work that fits no kind is `default`. `default` has no `when`.
+- **No match:** work that fits no kind is `default`. `[default]` has no `when`.
 - **Inheritance:** a field that a kind does not set comes from `default`, else from the defaults below.
 - **Number:** a repo can have any number of kinds, also none. A thread has one.
 - **Names:** not possible: `default`, `design`, `idea`, `build`, `verify`, `ship`, `release`. A name with other signs than letters, digits, `-` and `_` stands in quotes: `["ui/ux"]`.
@@ -71,7 +76,28 @@ words = "GLOSSARY.md"        # example. Not set: the place in use, else docs/wor
 | `[docs]` with `when = "only documents change"`, and `[docs.ship]` with `review = "automated"` | Documents go out without a review. Everything else is reviewed as `[default.ship]` says |
 | `[infra]` with `when = "a server or a deployment changes"`, and `[infra.ship]` with `shipped_by = "person"` | The person ships changes to servers, also where the agent ships everything else |
 
-In the next three parts, `<kind>` is `default` or a kind of the repo.
+In the next four parts, `<kind>` is `default` or a kind of the repo.
+
+## How far the agent goes: `[<kind>]`
+
+| Field | Values | Default | Description |
+| --- | --- | --- | --- |
+| `autonomy` | `"phases"` | | You decide what a user of the result would notice, and approve the plan. Then you start each phase yourself |
+| | `"gates"` | yes | The same decisions and the same approval. After it, the agent goes on by itself to the checked result |
+| | `"design"` | | You decide the outline: for whom it is, what it does, what must never happen. You approve a short plan. The agent decides the rest |
+| | `"full"` | | The agent decides, and sends you the plan without waiting for a yes |
+
+`autonomy` ends at the checked result. Who looks at it and who brings it out is said by `review` and `shipped_by`, so the two never speak about the same act. A repo with `autonomy = "full"` and nothing else still leaves the review and the merge to you.
+
+The example: tenants of a house shall be able to swap laundry bookings.
+
+| | You decide | The agent decides |
+| --- | --- | --- |
+| `"phases"`, `"gates"` | That bookings can be swapped, and also how long an offer stays open and who sees which flat asked | How it is stored, which parts the program gets |
+| `"design"` | That bookings can be swapped, and that nobody ever loses one without agreeing | Also how long an offer stays open, and what the button says. It names such choices in the plan or the summary |
+| `"full"` | The idea | Everything else, and names what a tenant would notice |
+
+One value counts for a whole thread. No program checks it: the agent keeps to it, as to every other word of the guides.
 
 ## `[<kind>.build]`, `[<kind>.verify]`
 
@@ -129,16 +155,21 @@ The agent names each one to the person.
 
 | Mistake | What counts |
 | --- | --- |
-| The file is not valid TOML | The defaults, as without a file |
+| The file is not valid TOML | The defaults, as without a file, and `autonomy = "phases"` |
+| A value of `autonomy` that is not known | `"phases"` for that kind. Who reviews and ships stays as the file says |
 | A field or value under `build`, `verify` or `design` that is not known | The default of that field |
 | A field or value under `ship` that is not known | For that kind, the person reviews and ships |
-| A kind without `when`, or with a field that is not known | For that kind, the person reviews and ships |
-| One of these two under `default` | For all work, the person reviews and ships |
-| Anything else at the top of the file | For all work, the person reviews and ships |
+| A kind without `when` | For that kind, the person reviews and ships |
+| A field that is not known, right under a kind | The same, and `"phases"` when the kind has no `autonomy`, because the field may have been meant as it |
+| One of these under `default` | The same for all work |
+| Anything else at the top of the file | For all work, the person reviews and ships. For a field there also `"phases"`, when `[default]` has no `autonomy` |
 
 ## Example
 
 ```toml
+[default]
+autonomy = "gates"
+
 [default.build]
 model = "sonnet"
 effort = "high"
@@ -156,6 +187,7 @@ titles = ["feat*", "fix*"]
 
 [docs]
 when = "only documents change"
+autonomy = "design"
 
 [docs.ship]
 review = "automated"

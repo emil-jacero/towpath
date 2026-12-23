@@ -23,6 +23,7 @@ FILE, NOTES = "towpath.toml", "refs/towpath/notes"
 WHO, LIST = ("person", "agent"), "a list of texts"
 MODEL = {"model": ("opus", "sonnet", "haiku", "fable"), "effort": ("low", "medium", "high", "xhigh", "max")}
 FIELDS = {
+    "<kind>": {"autonomy": ("phases", "gates", "design", "full")},   # these stand in [default] or a kind of work itself
     "build": MODEL,
     "verify": MODEL,
     "ship": {"review": ("guided", "approval", "automated"), "shipped_by": WHO, "way": ("pull-request", "push")},
@@ -30,7 +31,8 @@ FIELDS = {
     "design": {"decisions": "a path in the repo", "words": "a path in the repo"},
 }
 CAREFUL = {"ship.review": "guided", "ship.shipped_by": "person", "ship.release.dedicated": "person", "ship.release.unified": "person"}
-DEFAULTS = CAREFUL | {"ship.way": "pull-request", "ship.release.branches": [], "ship.release.titles": []}
+DEFAULTS = {"autonomy": "gates"} | CAREFUL | {"ship.way": "pull-request", "ship.release.branches": [], "ship.release.titles": []}
+SLOW = {"autonomy": "phases"}   # counts when autonomy, or what may have been meant as it, was not understood
 NOT_A_KIND = ("idea", "build", "verify", "ship", "release")   # somebody forgot what stands before it
 
 
@@ -53,14 +55,17 @@ class Settings:
             data = tomllib.loads((text or b"").decode("utf-8-sig"))
         except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
             self.wrong.append(f"the whole file, because it cannot be read: {e}")
+            self.kinds["default"] = dict(SLOW)
             return
         for name, table in data.items():
             if name == "design":
                 self.design = self.fields("design", "design", table)
             elif name in NOT_A_KIND or not isinstance(table, dict):
-                self.mistake(name, "it does not belong at the top. Settings for all work stand under [default.…]", "default")
+                self.mistake(name, "it does not belong at the top. Settings for all work stand under [default] or [default.…]", "default")
             else:
                 self.kinds[name] = self.kind(name, table)
+        if any(not isinstance(table, dict) for table in data.values()):
+            self.kinds["default"] = SLOW | self.kinds["default"]
 
     def mistake(self, where, why, careful=None):
         self.wrong.append(f"{where}: {why}")
@@ -68,19 +73,22 @@ class Settings:
             self.careful.add(careful)
 
     def kind(self, name, table):
-        out = {}
+        out, slow = {}, {}
         for field, value in table.items():
             if field in ("build", "verify", "ship"):
                 out |= {f"{field}.{k}": v for k, v in self.fields(f"{name}.{field}", field, value, name if field == "ship" else None).items()}
+            elif field in FIELDS["<kind>"]:
+                out |= self.fields(name, "<kind>", {field: value}) or SLOW
             elif field != "when" or name == "default":
                 self.mistake(f"{name}.{field}", "there is no such field here", name)
+                slow = SLOW
         when = table.get("when")
         if name != "default":
             if isinstance(when, str) and when.strip():
                 out["when"] = " ".join(when.split())
             else:
                 self.mistake(name, "a kind of work needs `when`, one sentence that says which work belongs to it", name)
-        return out
+        return slow | out
 
     def fields(self, where, table, values, careful=None):
         """The fields of one table. A mistake in it makes the kind `careful`"""
@@ -172,6 +180,7 @@ def settings_in(folder, commit):
     if there.split()[1] != "blob":
         file = Settings(None)
         file.mistake("the whole file", f"{FILE} is a folder and not a file")
+        file.kinds["default"] = dict(SLOW)
         return file
     done = subprocess.run(["git", "cat-file", "blob", there.split()[2]], cwd=folder, capture_output=True, timeout=60, stdin=subprocess.DEVNULL, env=os.environ | {"GIT_NO_REPLACE_OBJECTS": "1"})
     if done.returncode:
@@ -353,7 +362,7 @@ def show(folder, kind):
     try:
         values, unknown = file.of(kind), None
     except Stop as e:
-        values, unknown = DEFAULTS | CAREFUL, f"{e}. Until the kind is right, the person reviews and ships"
+        values, unknown = DEFAULTS | CAREFUL | SLOW, f"{e}. Until the kind is right, the person reviews and ships"
     place = place or ("this computer" if old else "this repo, which has no main branch yet")
     print(f"{FILE} on {place}" + (f", for work of the kind {kind}" if kind != "default" else "") if file.there else f"No {FILE} could be read here, so the defaults count: {failed}" if failed else f"No {FILE} on {place}, so the defaults count")
     if old:
