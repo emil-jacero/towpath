@@ -1,7 +1,7 @@
 # A message to the person
 
 - **The first line says what they most need to know,** and whether anything is asked of them.
-- **The first message of a thread says how far you go by yourself in it:** the value of `autonomy`, what it means in a few words, and whether `towpath.toml` or the default says so. It is told, not asked.
+- **The first message of a thread says how far you go by yourself in it:** the values of `autonomy` and `ask`, what they mean in a few words, and whether `towpath.toml` or the default says so. It is told, not asked.
 - Write for somebody who saw nothing but this thread's messages. Name things by what they do.
 - Stay under 300 words. What is longer goes into a file beside the message.
 - What can be seen gets a picture. One from `evidence/` goes along as an attached file: the thread folder is hidden, and Plannotator leaves such a picture out of the text. What has a shape, such as a flow or a before and an after, gets a small drawing.

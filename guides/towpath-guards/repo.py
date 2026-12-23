@@ -22,9 +22,10 @@ from urllib.parse import quote, unquote
 
 FILE, NOTES = "towpath.toml", "refs/towpath/notes"
 WHO, LIST = ("person", "agent"), "a list of texts"
+ASK = ["irreversible", "spending", "decided", "security", "breaking", "dependency"]   # a list: any of them, or none
 MODEL = {"model": ("opus", "sonnet", "haiku", "fable"), "effort": ("low", "medium", "high", "xhigh", "max")}
 FIELDS = {
-    "<kind>": {"autonomy": ("phases", "gates", "design", "full")},   # these stand in [default] or a kind of work itself
+    "<kind>": {"autonomy": ("phases", "gates", "design", "full"), "ask": ASK},   # these stand in [default] or a kind of work itself
     "build": MODEL,
     "verify": MODEL,
     "ship": {"review": ("guided", "approval", "automated"), "shipped_by": WHO, "way": ("pull-request", "push")},
@@ -32,8 +33,8 @@ FIELDS = {
     "design": {"decisions": "a path in the repo", "words": "a path in the repo"},
 }
 CAREFUL = {"ship.review": "guided", "ship.shipped_by": "person", "ship.release.dedicated": "person", "ship.release.unified": "person"}
-DEFAULTS = {"autonomy": "gates"} | CAREFUL | {"ship.way": "pull-request", "ship.release.branches": [], "ship.release.titles": []}
-SLOW = {"autonomy": "phases"}   # counts when autonomy, or what may have been meant as it, was not understood
+DEFAULTS = {"autonomy": "gates", "ask": ASK} | CAREFUL | {"ship.way": "pull-request", "ship.release.branches": [], "ship.release.titles": []}
+SLOW = {"autonomy": "phases", "ask": ASK}   # counts when one of the two, or what may have been meant as it, was not understood
 EMPTY = "the server does not say which branch is its main one, as when it is still empty"
 NOT_A_KIND = ("idea", "build", "verify", "ship", "release")   # somebody forgot what stands before it
 
@@ -48,9 +49,9 @@ class Stop(Exception):
 
 # ---- the file
 
-def holds_autonomy(value):
-    """Whether somebody wrote `autonomy` in this table or in one below it"""
-    return isinstance(value, dict) and ("autonomy" in value or any(map(holds_autonomy, value.values())))
+def holds_slow(value):
+    """Whether somebody wrote `autonomy` or `ask` in this table or in one below it"""
+    return isinstance(value, dict) and (any(field in value for field in SLOW) or any(map(holds_slow, value.values())))
 
 
 class Settings:
@@ -71,8 +72,8 @@ class Settings:
                 self.mistake(name, "it does not belong at the top. Settings for all work stand under [default] or [default.…]", "default")
             else:
                 self.kinds[name] = self.kind(name, table)
-        # A field at the top, or autonomy in a table that is no kind of work: it may have been meant for all work.
-        if any(not isinstance(table, dict) or (name not in self.kinds or name != "default" and "when" not in self.kinds[name]) and holds_autonomy(table) for name, table in data.items()):
+        # A field at the top, or one of SLOW in a table that is no kind of work: it may have been meant for all work.
+        if any(not isinstance(table, dict) or (name not in self.kinds or name != "default" and "when" not in self.kinds[name]) and holds_slow(table) for name, table in data.items()):
             self.kinds["default"] = SLOW | self.kinds["default"]
 
     def mistake(self, where, why, careful=None):
@@ -84,10 +85,10 @@ class Settings:
         out, slow = {}, {}
         for field, value in table.items():
             if field in ("build", "verify", "ship"):
-                slow = SLOW if holds_autonomy(value) else slow   # it counts for a whole thread, and was not understood here
+                slow = SLOW if holds_slow(value) else slow   # they count for a whole thread, and was not understood here
                 out |= {f"{field}.{k}": v for k, v in self.fields(f"{name}.{field}", field, value, name if field == "ship" else None).items()}
             elif field in FIELDS["<kind>"]:
-                out |= self.fields(name, "<kind>", {field: value}) or SLOW
+                out |= self.fields(name, "<kind>", {field: value}) or {field: SLOW[field]}
             elif field != "when" or name == "default":
                 self.mistake(f"{name}.{field}", "there is no such field here", name)
                 slow = SLOW
@@ -111,6 +112,8 @@ class Settings:
                 out |= {f"release.{k}": v for k, v in self.fields(f"{where}.release", "ship.release", value, careful).items()}
             elif good is None:
                 self.mistake(f"{where}.{field}", "there is no such field here", careful)
+            elif isinstance(good, list) and isinstance(value, list) and all(isinstance(v, str) and v in good for v in value):
+                out[field] = value
             elif good is LIST and isinstance(value, list) and all(isinstance(v, str) and v.strip() for v in value):
                 out[field] = value
             elif table == "design" and isinstance(value, str) and value.strip() and not value.startswith(("/", "~")) and ".." not in value.split("/"):
@@ -118,7 +121,7 @@ class Settings:
             elif isinstance(good, tuple) and isinstance(value, str) and value in good:
                 out[field] = value
             else:
-                self.mistake(f"{where}.{field}", f"{json.dumps(value, ensure_ascii=False, default=str)} is not " + (" or ".join(f'"{g}"' for g in good) if isinstance(good, tuple) else good), careful)
+                self.mistake(f"{where}.{field}", f"{json.dumps(value, ensure_ascii=False, default=str)} is not " + (" or ".join(f'"{g}"' for g in good) if isinstance(good, tuple) else "a list of " + ", ".join(f'"{g}"' for g in good) if isinstance(good, list) else good), careful)
         return out
 
     def of(self, kind="default"):

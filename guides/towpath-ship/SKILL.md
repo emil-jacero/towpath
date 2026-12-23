@@ -43,7 +43,7 @@ Write the summary first. It lets the person decide without reading anything else
 - the risks,
 - **every known fault and every point that was not checked,** also the small ones. They approve the result as it is, so they must know it as it is,
 - where it departs from the plan they approved,
-- the choices that somebody who uses it would notice and that were not the person's own, with where to change each, when `autonomy` is `design` or `full`,
+- the choices that somebody who uses it would notice and that were not the person's own, with where to change each, when `autonomy` is `design` or `full`. First among them each critical decision that `ask` left to you,
 - exactly what happens when they say yes, and the way back.
 
 When the thread has a pull request, push the final version to it, give it the summary as its text and take the mark "draft" away, as [its form](../towpath-forms/pull-request.md) shows.
