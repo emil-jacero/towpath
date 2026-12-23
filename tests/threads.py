@@ -43,7 +43,8 @@ CASES = [
     # stricter, or neither: at once
     *((f"at once: {pair}", FULL + AGENT, [O + pair], {pair.split("=")[0]: pair.split("=")[1].replace(",", ", ")}, set()) for pair in (
         "autonomy=phases", "ask=spending,security", "ship.shipped_by=person", "ship.release.dedicated=person", "ship.release.unified=person", "ship.release.titles=feat*,fix*",
-        "build.model=haiku", "build.effort=low", "verify.model=fable", "verify.effort=max", "design.decisions=docs/adr/", "design.words=WORDS.md")),
+        "helpers=none", "helpers=pieces", "build.model=haiku", "build.effort=low", "verify.model=fable", "verify.effort=max", "design.decisions=docs/adr/", "design.words=WORDS.md")),
+    ("no helpers, where the repo names a model", '[default.build]\nmodel = "sonnet"\n[default.verify]\neffort = "high"\n', [O + "helpers=none build.model=session verify.effort=session"], {"helpers": "none", "build.model": "that of the session", "verify.effort": "that of the session"}, set()),
     ("another list of the same length is looser", '[default]\nask = ["spending"]\n', [O + "ask=security"], {"ask": "spending, security"}, {"ask"}),
     ("the same value as the repo waits for nothing", None, [O + "autonomy=gates ask=" + SIX.replace(" ", "")], {"autonomy": "gates", "ask": SIX}, set()),
     # what a press covers
@@ -219,6 +220,13 @@ def presses(top):
         list(at_once.map(lambda pair: house.call("override", "--thread", "swap", pair), ("build.model=haiku", "build.effort=low", "verify.model=fable", "verify.effort=max")))
     values = house.settings()[0]
     expect("four wishes at once", values, [values[f] for f in ("build.model", "build.effort", "verify.model", "verify.effort", "autonomy")] == ["haiku", "low", "fable", "max", "full"])
+    # a named model means a helper, also where nobody would expect one, and the program says so
+    models = House(top / "models", '[default]\nhelpers = "none"\n[default.build]\nmodel = "sonnet"\n[default.verify]\neffort = "high"\n')
+    for step, good in ((None, ["Build", "Verify"]), ("helpers=checks", ["Build"]), ("helpers=build", []), ("helpers=none build.model=session", ["Verify"]), ("verify.effort=session", [])):
+        if step:
+            models.step(O + step)
+        told = re.findall(r"^Helpers do (\w+) all the same", models.settings()[2], re.M)
+        expect(f"which phases still have a helper after {step}", told, told == good)
     # another thread, another session, another folder, a worktree
     (house.at / ".towpath/threads/laundry/other").mkdir()
     code, out = house.call("settings", "--thread", "other")

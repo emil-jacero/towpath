@@ -25,11 +25,17 @@ Open the thread as [the journal form](../towpath-forms/journal.md) says: $ARGUME
 
 ## Who does the work
 
-You, unless the settings of this thread name `build.model` or `build.effort`. Then one helper does everything below, and you talk with the person:
+`helpers` in the settings of this thread says it:
 
-- Start it with the Agent tool, as the type `towpath-worker`, with exactly the values that are named. Give it the path of the thread folder, of the project and of this guide, and nothing about what you expect.
+- **`none`, `checks`:** you do. Only when `build.model` or `build.effort` is named, one helper does it all, as with `build`.
+- **`build`:** one helper does everything below.
+- **`pieces`:** one helper for each piece of the plan, one after the other and never two at a time. The text of its job names its one piece. It proves and commits that piece, writes what it did into the journal and into `reports/build.md`, sets `Next`, and ends. You write the rest of the report after the last one.
+
+With a helper, you talk with the person:
+
+- Start it with the Agent tool, as the type `towpath-worker`, with `build.model` and `build.effort` when they are named, and without them else. Give it the path of the thread folder, of the project and of this guide, and nothing about what you expect.
 - Pass its question on as it stands, and hand the answer to the same helper. When it is gone, a new one goes on from the files.
-- When it is done, look for yourself that every piece is committed and that the report stands.
+- When it is done, look for yourself that each of its pieces is committed and proved, that nothing is left uncommitted, and that the report stands. Only then start the next one.
 
 ## What must hold
 
