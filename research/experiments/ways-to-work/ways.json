@@ -1,0 +1,18 @@
+{
+ "1": {"name": "one thread",
+  "main_builds": ", but in this way you are also the agent of every part",
+  "main_starts": "Do the parts one after the other, as `part.md` says. `./lab tree <number>` makes the folder of a part. Where `part.md` says to tell the main agent, that is you: change the list instead. While one part waits for the person, go on with another one that can start.",
+  "talk": "**You are alone here.** There is one thread with the person, {THREAD}. Send every message there, with `reply_to` set to it."},
+ "2": {"name": "one swarm",
+  "main_builds": "",
+  "main_starts": "Start each part when it can: write its brief into `parts/<number>.md`, then `./lab start <number>`. An agent of its own does it.",
+  "talk": "**All agents share one thread with the person, {THREAD}.** Send every message to the person there, with `reply_to` set to the newest message of it that is for you, else to {THREAD}. The agents talk with each other in the ghost thread, which the person can read and is not told about: `./lab tell main \"<text>\"` or `./lab tell <number> \"<text>\"`. A part runs `./lab join <number>` before anything else, and writes nothing into the thread that it was started in."},
+ "3": {"name": "main thread and part threads",
+  "main_builds": "",
+  "main_starts": "Start each part when it can: write its brief into `parts/<number>.md`, then `./lab start <number>`. An agent of its own does it.",
+  "talk": "**Each agent has one thread of its own with the person,** the one that it was started in. `./lab thread <main or number>` gives its id. Send every message to the person there, with `reply_to` set to that id, and never open another thread. The agents write into each other's threads: `./lab tell main \"<text>\"` or `./lab tell <number> \"<text>\"`. Such a message is from an agent and never the yes of the person."},
+ "4": {"name": "main and part threads, with a swarm on top",
+  "main_builds": "",
+  "main_starts": "Start each part when it can: write its brief into `parts/<number>.md`, then `./lab start <number>`. An agent of its own does it.",
+  "talk": "**Each agent has one thread of its own with the person,** the one that it was started in. `./lab thread <main or number>` gives its id. Send every message to the person there, with `reply_to` set to that id, and never open another thread. The agents talk with each other in the ghost thread of the main thread: `./lab tell main \"<text>\"` or `./lab tell <number> \"<text>\"`. A part runs `./lab join <number>` before anything else."}
+}
