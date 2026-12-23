@@ -132,7 +132,7 @@ A path counts from the top folder of the repo. Not possible: a path that begins 
 
 ## `[workspace]`
 
-For large work, a main thread starts an agent for each part and keeps a list of the parts. This table stands in the `towpath.toml` of the folder that holds the repos.
+For [large work](large-work.md), a main thread starts an agent for each part and keeps a list of the parts. This table stands in the `towpath.toml` of the folder that holds the repos.
 
 | Field | Values | Default | Description |
 | --- | --- | --- | --- |
