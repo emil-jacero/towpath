@@ -24,7 +24,7 @@ hooks:
 
 What they typed, if anything: $ARGUMENTS
 
-This is not a thread: make no thread folder and no journal. It is about the one repo in which you stand. Change nothing in it but `towpath.toml`. The four fields that most depends on, and all others, stand in [the list of settings](settings.md).
+This is not a thread: make no thread folder and no journal. It is about the one repo in which you stand. Change nothing in it but `towpath.toml`. All fields stand in [the list of settings](settings.md).
 
 ## Look before you ask
 
@@ -89,7 +89,7 @@ Look for the day of the last setup in its comment. Without one, take the day of 
 Tell the person in one message:
 
 - **What is not understood,** what has counted because of it, and the repair that you suggest. A repair can make things looser than they were until now, for example when a wrong letter in `shipped_by` kept the merges with the person. Say that where it is so.
-- **What came after that day** and does not stand in the file: from [the list of settings](settings.md), all with that day or a later one. For each, what it is for, what counts today without it, and whether you would set it here.
+- **What came after that day** and does not stand in the file: from [the list of settings](settings.md), all with that day or a later one. For each, a line in the message itself: what it is for, what counts today without it, and whether you would set it here.
 - **What they typed,** as a change of the file.
 
 Ask only what they have to decide, in one round of at most four questions. **Everything else in the file stays as it is,** letter by letter: its values, its order and its comments, also where you would write it differently. When you see something there that surprises you, say it and leave it.
