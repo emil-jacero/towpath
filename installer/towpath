@@ -1,6 +1,7 @@
 #!/bin/sh
 # towpath install [--yes]    makes everything as installer/versions says. Lists it first and waits for a yes
 # towpath check [--short]    says what differs from that. --short: one line, or none
+# towpath check --newer      one line when main has a newer Towpath, else nothing. Changes nothing
 # towpath update [--yes]     brings this clone to the newest main, then installs
 # towpath remove [--yes]     takes the guides and this command away. Plannotator stays
 #
@@ -430,6 +431,14 @@ check_short() {
   [ -z "$line" ] || echo "$line"
 }
 
+# Asks the server and fetches nothing, so the clone stays as it is. A clone that is ahead of main has nothing newer to get.
+newer() {
+  main=$(GIT_TERMINAL_PROMPT=0 timeout 10 git -C "$clone" ls-remote origin refs/heads/main 2> /dev/null < /dev/null | cut -f1)
+  [ -n "$main" ] || fail "The server of Towpath did not answer, so nobody knows whether there is a newer one."
+  git -C "$clone" merge-base --is-ancestor "$main" HEAD 2> /dev/null ||
+    echo "There is a newer Towpath: $(echo "$main" | cut -c1-7). Here is $(name). To get it: towpath update"
+}
+
 update() {
   cd "$clone" || exit 1
   if [ -n "$(git status --porcelain)" ]; then echo "$clone has changes that are not committed. Nothing was changed." >&2; exit 2; fi
@@ -469,9 +478,9 @@ remove() {
 
 case ${1:-} in
   install) install "${2:-}";;
-  check) if [ "${2:-}" = --short ]; then check_short 2> /dev/null; exit 0; else check; fi;;
+  check) case ${2:-} in --short) check_short 2> /dev/null; exit 0;; --newer) newer;; *) check;; esac;;
   list) need; todo=$(todo); not_from_plannotator "$todo"; if [ -n "$todo" ]; then list "$todo"; else echo "Everything is as Towpath $(name) wants it"; fi;;
   update) update "${2:-}";;
   remove) remove "${2:-}";;
-  *) sed -n '2,5s/^# //p' "$0" >&2; exit 2;;
+  *) sed -n '2,6s/^# //p' "$0" >&2; exit 2;;
 esac
