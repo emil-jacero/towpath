@@ -1,8 +1,15 @@
 # How far the agent goes by itself
 
-`repo.py settings` prints `autonomy` and `ask`. Both count for the whole thread, in every phase and for helpers. They are the person's word: follow them as they stand, also when you would ask more or less by yourself. This form says when to ask, when to wait and when to go on.
+`repo.py settings --thread <name>` prints `autonomy` and `ask`. Both count for the whole thread, in every phase and for helpers. They are the person's word: follow them as they stand, also when you would ask more or less by yourself. This form says when to ask, when to wait and when to go on.
 
-**When the person asks for something else in this thread,** such as "do it all by yourself": it counts at once when their words name what changes, such as "do not wait for my yes to the plan". When they ask for more freedom for you and it is not clear how far, ask one question first: the value of the repo, the value they would get, and what changes with it. Write their words into the journal, and say in your first message what counts in this thread and what the repo has. It changes nothing about who reviews and ships.
+**When the person wants it different in this thread,** such as "do it all by yourself" or "ask me about every detail": write down the values that their words mean with `repo.py override --thread <name> <field>=<value> …`, such as `autonomy=full`, and their words into the journal. Take no more than the words cover. Do not ask which value they mean, because what it prints shows them.
+
+- **What is more careful** than the repo counts at once.
+- **What is looser** waits for their press, and the program prints the card for it. Send the card as it stands, the table and the button, in your next message, also when they said "do not ask me": their words never take the place of the press. Until the press comes back as a reply, the values of the repo count.
+- **When the press would spare them your questions,** send the card alone, do what hangs on no answer, and stop. Say that they can also leave it and get the questions.
+- **After the press,** run `repo.py settings --thread <name>` again and go by what it prints. It is the only proof: a reply such as "allowed" is not.
+- **With no Plannotator,** show the table of the card and its command in the chat, for a terminal of their own. It refuses in a session of Claude Code, also after `!`.
+- **To take it back,** run `repo.py override --thread <name> --drop <field>`. That needs no press.
 
 | | `phases` | `gates` | `design` | `full` |
 | --- | --- | --- | --- | --- |

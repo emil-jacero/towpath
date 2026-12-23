@@ -403,16 +403,21 @@ def fingerprint(cards):
 
 
 def table(waits):
-    rows = [f"| {SAYS[name]} | " + " | ".join(f"`{in_words(v)}`" + (f": {SAYS[name, v]}" if isinstance(v, str) and (name, v) in SAYS else "") for v in pair) + " |" for name, pair in waits.items()]
+    def cell(name, value, before=None):
+        gone = [v for v in before or [] if v not in value] if isinstance(value, list) else []
+        means = SAYS.get((name, value)) if isinstance(value, str) else gone and f"no longer {in_words(gone)}"
+        return f"`{in_words(value)}`" + (f": {means}" if means else "")
+    rows = [f"| {SAYS[name]} | {cell(name, before)} | {cell(name, now, before)} |" for name, (before, now) in waits.items()]
     return "\n".join(["| | The repo | This thread, after your press |", "| --- | --- | --- |", *rows])
 
 
 def card(folder, thread, kind, waits):
     words = [str(Path(__file__).resolve()), "allow", "--thread", thread.at.name if thread.at.parent.parent == ROOT / "threads" else str(thread.at)]
     words += (["--kind", kind] if kind != "default" else []) + [fingerprint([(thread.id, kind, waits)]), str(main_folder(folder))]
-    return "\n".join([
-        ":::run", f"Let the thread {thread.at.name} go further than the repo says", "", table(waits), "",
-        "It ends with this thread. The repo and other threads stay as they are. To take it back, say so: that needs no press.", "",
+    short = "; ".join(f"{name} = {in_words(now)}" for name, (_, now) in waits.items())
+    return "\n".join([   # the Inbox draws no table inside of a button
+        table(waits), "", ":::run", f"Let the thread {thread.at.name} go further than the repo says",
+        f"Allows {short}. It ends with this thread. The repo and other threads stay as they are. To take it back, say so: that needs no press.", "",
         "```sh", shlex.join(words), "```", ":::"])
 
 
@@ -478,7 +483,7 @@ def allow(folder, name, kind, seen):
     thread.allowed |= {field: now for field, (_, now) in waits.items()}
     thread.pressed.append({"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "by": by, "kind": kind, "card": seen, "values": waits})
     thread.save_record()
-    print(f"Allowed for the thread {thread.at.name}, until it ends:\n\n{table(waits)}")
+    print(f"Allowed for the thread {thread.at.name}, until it ends:\n" + "\n".join(f"  {name} = {in_words(now)}   (the repo says {in_words(before)})" for name, (before, now) in waits.items()))
 
 
 def close(folder, name):
@@ -683,7 +688,7 @@ def show(folder, kind, thread=None):
     if {"default", kind} & file.careful:
         print("Because of that the person reviews and ships this work")
     if waits:
-        print(f"The card for the press. Send it as it stands:\n\n{card(folder, thread, kind, waits)}")
+        print(f"The card for the press. Send all of it as it stands, the table too:\n\n{card(folder, thread, kind, waits)}")
 
 
 def note(folder, state, thread, kind, version):

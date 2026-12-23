@@ -60,7 +60,7 @@ An agent that another agent starts for one job, such as the whole of Build. It t
 _Avoid_: Subagent, worker
 
 **Settings**:
-What a repo says in its file `towpath.toml` about how Towpath behaves there.
+What a repo says in its file `towpath.toml` about how Towpath behaves there. A thread can differ from it. What gives the agent more freedom counts only once the person has pressed a button for it.
 _Avoid_: Options, preferences
 
 **Keeper**:

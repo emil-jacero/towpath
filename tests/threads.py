@@ -176,8 +176,8 @@ def presses(top):
 
     house.step(O + "autonomy=full ask=none")
     said = house.settings()[2]
-    card, old = said[said.index(":::run"):], house.card(said)
-    expect("the card names both values and what the repo says", card, all(w in card for w in ("gates", "full", "spending", "swap", "The repo", "ends with this thread")) and card.count("```") == 2 and card.rstrip().endswith(":::"))
+    card, old = said[said.index("| | The repo"):], house.card(said)
+    expect("the card names both values and what the repo says", card, all(w in card for w in ("gates", "full", "spending", "swap", "The repo", "no longer", "ends with this thread")) and "|" not in card[card.index(":::run"):] and card.count("```") == 2 and card.rstrip().endswith(":::"))
     expect("the first words of settings and of override are the same card", "", card in house.call("override", "--thread", "swap", "ask=none")[1])
     code, out = house.call(*old)
     expect("the agent presses by itself", out, code and "the person's own hand" in out and house.settings()[1] == {"autonomy", "ask"})
