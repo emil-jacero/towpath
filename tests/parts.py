@@ -84,6 +84,8 @@ elif a[:2] == ["agents", "start"]:
     awake(x)
     now["agents"][x["id"]], now["open"][x["thread"]["id"]] = x, option("--name")
     answer({"ok": True, "thread": x["thread"], "launch": {"id": x["id"], "state": "starting"}})
+elif a[:2] == ["subagents", "list"]:
+    print(json.dumps({"subagents": [{"state": s} for s in now.get("helpers", {}).get(a[2], [])]}))
 elif a[0] == "swarm" and not now["swarm"]:
     stop("not_a_swarm: Thread msg_1 is not a swarm. The person starts a swarm from New message.")
 elif a[:2] == ["swarm", "join"]:
@@ -214,7 +216,7 @@ class Try:
     def call(self, *words, at=None):
         if words[0] == "make" and len(words) == 2:
             words = (*words, "approved=msg_yes")
-        env = {"PATH": f"{self.home / 'bin'}:{os.environ['PATH']}", "HOME": str(self.home), "GIT_CONFIG_GLOBAL": str(self.home / "gitconfig"), "TOWPATH_WATCH": "0.1 0.5 60 2"}
+        env = {"PATH": f"{self.home / 'bin'}:{os.environ['PATH']}", "HOME": str(self.home), "GIT_CONFIG_GLOBAL": str(self.home / "gitconfig"), "TOWPATH_WATCH": "0.1 0.5 2"}
         if self.session:
             env |= {"CLAUDE_CODE_SESSION_ID": self.session, "PLANNOTATOR_SESSION_TAG": f"claude-code:{self.session}", "PLANNOTATOR_SESSION_PROJECT": "x"}
         return subprocess.run([PROGRAM, "--thread", "greetings", *words], cwd=at or self.home, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
@@ -1046,9 +1048,51 @@ def watcher():
     t.until("it is killed", lambda: not program.watched(t))
     t.ok("any call", "show")
     t.until("it is there again", lambda: program.watched(t))
-    for n in "1234":
-        t.ok("all are dropped", "set", n, "state=dropped: x")
-    t.until("it ends with the last part", lambda: not program.watched(t))
+    # a helper of an agent is at work
+    t.ok("in the main thread again", "set", "2", "questions=main", "state=designing")
+    t.agent("lch_1", state="working", run=None)
+    t.agent("lch_2", state="idle", run=None)
+    t.inbox(helpers={"msg_part2": ["done", "working"]})
+    time.sleep(1)
+    before = len(said("part 2 is designing", "it is idle"))
+    time.sleep(1.5)
+    if len(said("part 2 is designing", "it is idle")) != before:
+        wrong.append("an agent whose helper is at work is called quiet")
+    t.inbox(helpers={"msg_part2": ["done"]})
+    t.until("the helper is done, and nothing goes on", lambda: len(said("part 2 is designing", "it is idle")) > before)
+    # nobody can help: the person hears it once, and then it is quiet
+    t.until("the person hears of part 2", lambda: [x for x in said("Part 2 stands still") if x["how"] == "person"])
+    before = len(said())
+    time.sleep(4)
+    if len(said()) != before:
+        wrong.append(f"the watcher goes on although nothing changes: {said()[before:]}")
+    # an agent writes a checklist of its own over the overview
+    (t.home / "steps.json").write_text(json.dumps([{"step": "mine", "status": "done"}]))
+    t.until("the overview comes back", lambda: len(json.loads((t.home / "steps.json").read_text())) == 4)
+    t.agent("lch_2", state="working")
+    # only the main agent can go on, and it does nothing
+    t.agent("lch_0", state="idle")
+    t.ok("part 1 can start", "set", "1", "state=can start")
+    t.until("a part that can start", lambda: said("part 1 can start, and nobody builds"))
+    t.ok("it builds", "set", "1", "state=building")
+    for n in "124":
+        t.ok("all are out or dropped", "set", n, "state=out" if n != "4" else "state=dropped: x")
+    t.ok("one is approved", "set", "3", "state=can start")
+    t.ok("and ready", "set", "3", "state=ready")
+    button = {"id": "msg_button", "author": {"kind": "agent"}, "body": "x\n\n:::run\nBring it out", "created_at": "2099-01-01T00:00:00Z"}
+    (t.home / "more").write_text(json.dumps([button]))
+    t.agent("lch_0", state="idle")
+    time.sleep(1.2)
+    if said("all parts are ready"):
+        wrong.append("the main agent is called quiet while a button waits for the person")
+    (t.home / "more").write_text(json.dumps([button, {"id": "msg_pressed", "author": {"kind": "person"}, "body": "Command you asked for", "reply_to": "msg_button", "created_at": "2099-01-01T00:00:01Z"}]))
+    t.until("all are ready, and nothing goes on", lambda: said("all parts are ready, and nothing goes on"))
+    t.ok("the last one is out", "set", "3", "state=out")
+    t.agent("lch_0", state="idle")
+    t.until("all are out, and nobody ends it", lambda: said("every part is out or dropped, and the work is not ended"))
+    t.close()
+    t.ok("end", "end")
+    t.until("it ends with the work", lambda: not program.watched(t))
 
 
 with tempfile.TemporaryDirectory() as TEMP, ThreadPoolExecutor(8) as pool:

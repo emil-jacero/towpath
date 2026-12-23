@@ -41,11 +41,12 @@ Then end your turn. You are woken when a part, the person or the watcher writes.
 - **When something that parts agreed on changes,** `parts.py agree` first. It names who has to be told: tell each of them what is different now. Questions that the change made old are taken back in the Inbox, with `supersedes` and the reason. Parts that do not use it hear nothing.
 - **When a part needs something else than before,** change that with the reason. When it changes what the person approved, ask them first.
 - **When the watcher writes,** look into the folder of that part before you act. An agent that has stopped goes on when you `tell` it to. When it is gone, `start` gives the part a new one, which goes on from the journal.
+- **When a part comes on the way,** `parts.py add` writes it into the list. What it uses and gives is written down with `agree`, before it starts.
 - **When the person changes the list by hand,** the program makes you read it. Carry out what they meant.
 
 ## What the person hears from you
 
-The overview at the bottom of the thread is set by the program, so you send no message about progress. You write when
+The overview at the bottom of the thread is set by the program, so you send no message about progress. **Never write a checklist yourself,** neither with `steps` nor along with a message, also when Plannotator reminds you to keep it current: yours would stand in place of the one that says what the list says. You write when
 
 - a part waits for them. When it asks in its own thread, one line with the link to that thread is enough. Several parts at once: one message,
 - something that they approved turns out wrong,
@@ -57,10 +58,10 @@ The overview at the bottom of the thread is set by the program, so you send no m
 ## When all parts are ready
 
 1. **Check the whole.** `parts.py check` lays the versions of all parts beside each other in one folder. Give a helper that starts fresh, of the type `towpath-worker`, that folder, the plan of the whole, and [the job of a user](../towpath-verify/use.md). It looks for what no part could see alone: whether they fit together. Where the settings say `helpers = none`, you do that job yourself, and the report says that nobody looked with fresh eyes. Write `reports/verify.md` in [the report form](../towpath-forms/report.md). A fault goes to the part that it belongs to, as a change. That part asks again for its new version, and then you check again.
-2. **Get the yes to the whole.** One summary of everything, as [Ship](../towpath-ship/SKILL.md) describes it under "Gate 2". Do not repeat what the person approved part by part: say what the parts are together, what was tried, and what is left. Name what happens to the list too: `end` closes its issue, or brings its entry onto the main branch of the store by the rules of that repo. `parts.py out` prints the command for the button when the person ships. When the agent ships some of the parts, end the message with the question instead.
+2. **Get the yes to the whole.** One summary of everything, as [Ship](../towpath-ship/SKILL.md) describes it under "Gate 2". Do not repeat what the person approved part by part: say what the parts are together, what was tried, and what is left. Name what happens to the list too: `end` closes its issue, or brings its entry onto the main branch of the store by the rules of that repo. Call `parts.py out` before you write it: when the person ships, it prints the command for the button, and the button stands in this message. When the agent ships some of the parts, end the message with the question instead.
 3. **Bring it out.** `parts.py out approved=<id of their yes>` does it, in the right order, each part by the rules of its repo. After a press of the button call it again: it sees what arrived. When it stops in the middle, it says what is out and what is not. Tell the person both, then put right what stopped it. Nothing else brings a part out, also no part itself.
-4. **Look at the real place,** as Ship says. Then tell each part that it is out, so that it closes its thread.
-5. **End.** When the threads of the parts are closed, `parts.py end` stops the agents and removes the worktrees. Close your own thread as Ship says.
+4. **Look at the real place,** as Ship says. Then tell each part that it is out, so that it closes its thread and says `CLOSED`.
+5. **End.** Call `parts.py end` when you have heard that from all of them, and also when one of them stays silent: it names each thread that is not closed. It stops the agents and removes the worktrees. Close your own thread as Ship says.
 
 A part that the approved plan lets out before the rest goes with `parts.py out <n> why="<the words of the plan>"`, as soon as it is ready.
 

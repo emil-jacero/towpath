@@ -21,7 +21,9 @@ The checklist at the bottom of the main thread shows each part. You never have t
 
 ## When an agent stops
 
-A small program, the watcher, compares the list with what the agents do. When an agent stands still while its part is at work by the list, it tells the main agent within two minutes. It does the same when a part waits for you and nothing is open for you any more. The part goes on from its files, with the same agent or a new one. When the main agent does not help either, the watcher writes to you.
+A small program, the watcher, compares the list with what the agents do. When an agent stands still while its part is at work by the list, it tells the main agent within two minutes. An agent whose helper is at work does not count as standing still. The watcher does the same when a part waits for you and nothing is open for you any more, and when only the main agent can go on and does not. The part goes on from its files, with the same agent or a new one. When the main agent does not help either, the watcher writes to you, once.
+
+**After you closed the terminal of the main agent,** or the next day, type `/towpath-lead <name of the thread>` in a new session in the folder of the workspace. It goes on from the list.
 
 ## What it needs
 
@@ -33,7 +35,7 @@ A small program, the watcher, compares the list with what the agents do. When an
 
 | What | Where |
 | --- | --- |
-| The list | `parts.md` in the thread folder of the main thread. You can change it by hand, and the main agent reads your change before it writes |
+| The list | `parts.md` in the thread folder of the main thread. You can change it by hand. The main agent hears of it, and reads your change before it writes |
 | The work of a part | A worktree in `.towpath/` in the folder of the workspace, on the branch `<main thread>-<number>` |
 | The journal, plan and reports of a part | `~/.towpath/threads/<repo>/<main thread>-<number>/` |
 | Settings | The table [`[workspace]`](configuration.md#workspace) in `towpath.toml`, in the folder of the workspace |

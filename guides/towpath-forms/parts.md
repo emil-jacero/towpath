@@ -70,6 +70,7 @@ The words that started you say it, and `parts.py look` in the line of your part.
 | `READY: <commit> <pull request>` | The person approved the result, and you noted the version: `repo.py note approved --thread <your thread folder> <commit>`. Without the note, or without `reports/verify.md`, it is refused, and the main agent hears nothing |
 | `CHANGE: <what and why>` | Something that passes between parts, or something you need, has to be different |
 | `FROM THE PERSON: <id of the message>` | The person wrote to you, and it is about more than your part, or it came in the main thread. Send it on at once, also when it changes nothing for you |
+| `CLOSED` | You heard that your part is out, and your thread is closed and copied as [Ship](../towpath-ship/SKILL.md) says. The work cannot end before every part said this |
 | `BLOCKED: <by what>` | You cannot go on. When a command was refused, do not go around it. It goes to the person too, in the way that you ask |
 
-Read what the call prints: "NOT SENT" means that nobody heard it. Then end your turn. You are woken when somebody writes to you. Never ask anything in your own window, because nobody looks there.
+Read what the call prints: "NOT SENT" means that nobody heard it. After `CHECKING` go on with your work. After the others end your turn, when nothing is left that you can do without an answer. You are woken when somebody writes to you. Never ask anything in your own window, because nobody looks there.
