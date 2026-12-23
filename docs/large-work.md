@@ -40,6 +40,6 @@ A small program, the watcher, compares the list with what the agents do. When an
 | The journal, plan and reports of a part | `~/.towpath/threads/<repo>/<main thread>-<number>/` |
 | Settings | The table [`[workspace]`](configuration.md#workspace) in `towpath.toml`, in the folder of the workspace |
 
-After the end the agents, the watcher and the worktrees are gone. The branches and the thread folders stay.
+After the end the agents, the watcher and the worktrees are gone. The branches and the thread folders stay. The main thread asks you once whether its conversation and those of the parts leave your list, unless [`archive`](configuration.md#the-end-of-a-thread-kind) says it already.
 
 `guides/towpath-guards/parts.py` does all of this for the agents. Called with nothing, it prints what it can do. To see how a work stands in a terminal: `parts.py --thread <main thread> look`.

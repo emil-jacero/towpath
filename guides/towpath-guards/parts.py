@@ -1048,6 +1048,10 @@ def end(thread, approved=None):
             (folder / ".gitignore").unlink(missing_ok=True)
             folder.rmdir()
     print(f"{len(trees)} worktrees are removed, and the agents and the watcher are stopped. The branches and the thread folders stay")
+    if there := [p for p in map(thread.of, parts.parts) if p.get("folder") and p.get("inbox")]:
+        print("The conversations of the parts are still in the person's list. When yours may leave it, by their word or by the settings of your thread, these take them off too:")
+        for p in there:
+            print("  " + shlex.join([str(Path(__file__).resolve().parent / "archive.py"), "--thread", p["folder"], "--messages", p["inbox"], "--archive", "yes"]))
 
 
 # ---- the check of the whole, and the way out

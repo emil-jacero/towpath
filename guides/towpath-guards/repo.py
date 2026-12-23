@@ -40,7 +40,7 @@ WHO, LIST, PLACE, NUMBER, WHERE = ("person", "agent"), "a list of texts", "a pat
 ASK = ["irreversible", "spending", "decided", "security", "breaking", "dependency"]   # a list: any of them, or none
 MODEL = {"model": ("opus", "sonnet", "haiku", "fable", "session"), "effort": ("low", "medium", "high", "xhigh", "max", "session")}   # "session" names none, and takes the place of one that is named further out
 FIELDS = {
-    "<kind>": {"autonomy": ("phases", "gates", "design", "full"), "ask": ASK, "helpers": ("none", "checks", "build", "pieces")},   # these stand in [default] or a kind of work itself
+    "<kind>": {"autonomy": ("phases", "gates", "design", "full"), "ask": ASK, "helpers": ("none", "checks", "build", "pieces"), "archive": ("ask", "yes", "no")},   # these stand in [default] or a kind of work itself
     "build": MODEL,
     "verify": MODEL,
     "ship": {"review": ("guided", "approval", "automated"), "shipped_by": WHO, "way": ("pull-request", "push")},
@@ -53,7 +53,7 @@ ALL = {("" if table == "<kind>" else table + ".") + field: good for table, field
 WORKSPACE = {"questions": "main", "at_once": 2, "list": "file"}
 PLACES = {"issue": (r"[\w.-]+/[\w.-]+", "owner/repo"), "store": (r"\w[\w.-]*", "the name of a store")}
 CAREFUL = {"ship.review": "guided", "ship.shipped_by": "person", "ship.release.dedicated": "person", "ship.release.unified": "person"}
-DEFAULTS = {"autonomy": "gates", "ask": ASK, "helpers": "checks"} | CAREFUL | {"ship.way": "pull-request", "ship.release.branches": [], "ship.release.titles": []}
+DEFAULTS = {"autonomy": "gates", "ask": ASK, "helpers": "checks", "archive": "ask"} | CAREFUL | {"ship.way": "pull-request", "ship.release.branches": [], "ship.release.titles": []}
 SLOW = {"autonomy": "phases", "ask": ASK}   # counts when one of the two, or what may have been meant as it, was not understood
 EMPTY = "the server does not say which branch is its main one, as when it is still empty"
 NOT_A_KIND = ("idea", "build", "verify", "ship", "release")   # somebody forgot what stands before it

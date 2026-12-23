@@ -777,7 +777,7 @@ def the_agents(swarm):
         journal.write_text(journal.read_text() + "\nThe thread is closed.\n")
     t.no("nothing is copied", "end", says="its folder saved/ holds no copy")
     t.close()
-    t.ok("end", "end", says=["4 worktrees are removed"])
+    t.ok("end", "end", says=["4 worktrees are removed", "The conversations of the parts are still in the person's list", *(f"greetings-{n} --messages " for n in "1234"), "--archive yes"])
     if (t.space / ".towpath").exists() or any(a["run"] != "stopped" and a["state"] != "ended" for a in t.inbox()["agents"].values()) or "greetings-1" not in sh(t.space / "greeter", "git branch"):
         wrong.append(f"after the end: {t.inbox()['agents']}")
     t.until("the watcher ends", lambda: not program.watched(t))
