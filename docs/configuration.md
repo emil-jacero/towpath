@@ -39,6 +39,12 @@ review = "approval"         # example. Only what differs from [default.ship]
 [design]
 decisions = "docs/adr/"      # example. Not set: the place in use, else docs/decisions.md
 words = "GLOSSARY.md"        # example. Not set: the place in use, else docs/words.md
+
+[workspace]                 # only in the folder that holds several repos
+questions = "main"
+at_once = 2
+list = "file"
+place = "house/laundry"     # example. Counts only with list = "issue" or "store"
 ```
 
 ## Structure
@@ -49,6 +55,7 @@ words = "GLOSSARY.md"        # example. Not set: the place in use, else docs/wor
 | `[<kind>]` | chosen by the repo | A kind of work, such as `[docs]` or `[infra]` |
 | `[<kind>.build]`, `[<kind>.verify]`, `[<kind>.ship]`, `[<kind>.ship.release]` | as the kind | Settings that differ for that kind |
 | `[design]` | fixed | Where the project keeps its decisions and words, for all kinds |
+| `[workspace]` | fixed | How work across several repos is held together |
 
 `idea` has no settings.
 
@@ -64,7 +71,7 @@ words = "GLOSSARY.md"        # example. Not set: the place in use, else docs/wor
 - **No match:** work that fits no kind is `default`. `default` has no `when`.
 - **Inheritance:** a field that a kind does not set comes from `default`, else from the defaults below.
 - **Number:** a repo can have any number of kinds, also none. A thread has one.
-- **Names:** not possible: `default`, `design`, `idea`, `build`, `verify`, `ship`, `release`. A name with other signs than letters, digits, `-` and `_` stands in quotes: `["ui/ux"]`.
+- **Names:** not possible: `default`, `design`, `workspace`, `idea`, `build`, `verify`, `ship`, `release`. A name with other signs than letters, digits, `-` and `_` stands in quotes: `["ui/ux"]`.
 
 | Example | Effect |
 | --- | --- |
@@ -123,6 +130,24 @@ With one of them set for `build`, a helper agent builds. Without, the session do
 
 A path counts from the top folder of the repo. Not possible: a path that begins with `/` or `~`, or that holds `..`.
 
+## `[workspace]`
+
+For large work, a main thread starts an agent for each part and keeps a list of the parts. This table stands in the `towpath.toml` of the folder that holds the repos.
+
+| Field | Values | Default | Description |
+| --- | --- | --- | --- |
+| `questions` | `"main"` | yes | The questions of all parts come into the main thread |
+| | `"parts"` | | Each part asks in a thread of its own. The main thread shows which part waits, and links to it |
+| `at_once` | number from 1 on | `2` | How many parts build and check at the same time. Parts that are designed or wait for you do not count |
+| `list` | `"file"` | yes | The list of the parts stands in the folder of the main thread |
+| | `"issue"` | | It stands in an issue on GitHub |
+| | `"store"` | | It stands in an entry of an OpenSpec store |
+| `place` | text | none | For `"issue"` the repo, `"owner/repo"`. For `"store"` the name of the store |
+
+- **Read from:** a folder that is a git repo with a server: its default branch, as everywhere. Any other folder: the file on the disk, and only this table of it.
+- `questions` can be another one for one piece of work or for a single part. Tell the main thread.
+- The table never changes what a repo says about review and shipping.
+
 ## Mistakes
 
 The agent names each one to the person.
@@ -130,7 +155,8 @@ The agent names each one to the person.
 | Mistake | What counts |
 | --- | --- |
 | The file is not valid TOML | The defaults, as without a file |
-| A field or value under `build`, `verify` or `design` that is not known | The default of that field |
+| A field or value under `build`, `verify`, `design` or `workspace` that is not known | The default of that field |
+| `list = "issue"` or `"store"` without a fitting `place` | `list = "file"` |
 | A field or value under `ship` that is not known | For that kind, the person reviews and ships |
 | A kind without `when`, or with a field that is not known | For that kind, the person reviews and ships |
 | One of these two under `default` | For all work, the person reviews and ships |

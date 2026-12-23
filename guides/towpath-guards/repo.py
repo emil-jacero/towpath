@@ -28,7 +28,10 @@ FIELDS = {
     "ship": {"review": ("guided", "approval", "automated"), "shipped_by": WHO, "way": ("pull-request", "push")},
     "ship.release": {"dedicated": WHO, "unified": WHO, "branches": LIST, "titles": LIST},
     "design": {"decisions": "a path in the repo", "words": "a path in the repo"},
+    "workspace": {"questions": ("main", "parts"), "at_once": "a number from 1 on", "list": ("file", "issue", "store"), "place": "a place"},
 }
+WORKSPACE = {"questions": "main", "at_once": 2, "list": "file"}
+PLACES = {"issue": (r"[\w.-]+/[\w.-]+", "owner/repo"), "store": (r"\w[\w.-]*", "the name of a store")}
 CAREFUL = {"ship.review": "guided", "ship.shipped_by": "person", "ship.release.dedicated": "person", "ship.release.unified": "person"}
 DEFAULTS = CAREFUL | {"ship.way": "pull-request", "ship.release.branches": [], "ship.release.titles": []}
 NOT_A_KIND = ("idea", "build", "verify", "ship", "release")   # somebody forgot what stands before it
@@ -48,7 +51,7 @@ class Settings:
     """The file as it was understood. A line that was not counts as not written, and stands in `wrong`"""
 
     def __init__(self, text):
-        self.wrong, self.careful, self.kinds, self.design, self.there = [], set(), {"default": {}}, {}, text is not None
+        self.wrong, self.careful, self.kinds, self.design, self.workspace, self.there = [], set(), {"default": {}}, {}, None, text is not None
         try:
             data = tomllib.loads((text or b"").decode("utf-8-sig"))
         except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
@@ -57,6 +60,8 @@ class Settings:
         for name, table in data.items():
             if name == "design":
                 self.design = self.fields("design", "design", table)
+            elif name == "workspace":
+                self.workspace = self.of_workspace(table)
             elif name in NOT_A_KIND or not isinstance(table, dict):
                 self.mistake(name, "it does not belong at the top. Settings for all work stand under [default.…]", "default")
             else:
@@ -82,6 +87,14 @@ class Settings:
                 self.mistake(name, "a kind of work needs `when`, one sentence that says which work belongs to it", name)
         return out
 
+    def of_workspace(self, table):
+        out = self.fields("workspace", "workspace", table)
+        sort, place = out.get("list"), out.get("place")
+        if sort in PLACES and not (place and re.fullmatch(PLACES[sort][0], place)):
+            self.mistake("workspace.list", f'"{sort}" needs `place`, {PLACES[sort][1]}. Until then the list is a file')
+            del out["list"]
+        return out
+
     def fields(self, where, table, values, careful=None):
         """The fields of one table. A mistake in it makes the kind `careful`"""
         out = {}
@@ -99,6 +112,8 @@ class Settings:
             elif table == "design" and isinstance(value, str) and value.strip() and not value.startswith(("/", "~")) and ".." not in value.split("/"):
                 out[field] = value
             elif isinstance(good, tuple) and isinstance(value, str) and value in good:
+                out[field] = value
+            elif field == "at_once" and type(value) is int and value > 0 or field == "place" and isinstance(value, str) and value.strip():
                 out[field] = value
             else:
                 self.mistake(f"{where}.{field}", f"{json.dumps(value, ensure_ascii=False, default=str)} is not " + (" or ".join(f'"{g}"' for g in good) if isinstance(good, tuple) else good), careful)
@@ -206,6 +221,24 @@ def newest(folder):
         why = " ".join(str(e).split())
     known = last_known(folder)
     return known, known and known.split("/", 2)[2], why
+
+
+def workspace(folder):
+    """What the folder that holds the repos says about work across them: its values, or None, and what to tell the person.
+
+    Such a folder is often no git repo. Then the file on the disk counts, and nothing in it but this table."""
+    code, top = run(["git", "rev-parse", "--show-toplevel"], folder, good=(0, 128))
+    if code == 0 and os.path.samefile(top, folder) and the_remote(folder):
+        where, _, old = newest(folder)
+        file = settings_in(folder, where) if where else Settings(None)
+        tell = [f"Not up to date, because the server did not answer: {old}"] if old else []
+    else:
+        path = os.path.join(folder, FILE)
+        text = open(path, "rb").read() if os.path.isfile(path) else None
+        file, tell = Settings(text), []
+        if code and (file.design or file.careful or len(file.kinds) > 1 or file.kinds["default"]):
+            tell.append(f"Only [workspace] counts in {path}, because the folder is no git repo. The rest belongs into each repo")
+    return file.workspace, tell + [f"Not understood: {line}" for line in file.wrong if line.startswith(("workspace", "the whole file"))]
 
 
 # ---- may this version go out
@@ -366,6 +399,10 @@ def show(folder, kind):
             print(f"kind {name}: {table.get('when', 'no `when`')}")
     for line in [*file.wrong, *([unknown] if unknown else [])]:
         print(f"Not understood: {line}")
+    across, tell = (file.workspace, []) if file.there else workspace(folder)   # a folder that is no git repo has it on the disk
+    if across is not None:
+        print("\n".join(f"workspace.{name} = {value}" for name, value in (WORKSPACE | across).items()))
+    print("".join(line + "\n" for line in tell), end="")
     if {"default", kind} & file.careful:
         print("Because of that the person reviews and ships this work")
 
