@@ -346,6 +346,14 @@ def a_whole_work():
     t.ok("stopped", "set", "3", "state=stopped", "why=the club has no bot any more")
     t.expect("stopped", 3, "stopped: the club has no bot any more")
     t.ok("dropped", "set", "3", "state=dropped: nobody uses it", says=["Part 4 still needs it"])
+    if "\n- 3. bot" not in t.list.read_text():
+        wrong.append("a part that is dropped still has a box, which nobody will ever tick")
+    t.ok("and taken up again", "set", "3", "state=designing")
+    if "\n- [ ] 3. bot" not in t.list.read_text():
+        wrong.append("a part that is taken up again has no box")
+    t.list.write_text(t.list.read_text().replace("- [ ] 3.", "- 3."))
+    t.ok("a box that somebody took away", "show", says=["Put this right: part 3 has no box"])
+    t.ok("and it is put right", "set", "3", "state=dropped: nobody uses it")
     t.no("nothing to change", "set", "3", says="parts.py --thread")
     if "## Not affected\n- docs: names no greeting" not in t.list.read_text():
         wrong.append("the text beside the parts was lost")

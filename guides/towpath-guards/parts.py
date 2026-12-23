@@ -77,7 +77,7 @@ def said(ns):
 
 class Part:
     def __init__(self, at, n, name):
-        self.at, self.n, self.name, self.detail, self.state, self.needs, self.pull, self.ticked = at, n, name, None, "", [], "", False
+        self.at, self.n, self.name, self.detail, self.state, self.needs, self.pull, self.box = at, n, name, None, "", [], "", " "
 
 
 class List:
@@ -89,15 +89,15 @@ class List:
         for i, line in enumerate(self.lines):
             if line.startswith("## "):
                 inside, part = line.strip() == "## Parts", None
-            elif inside and re.match(r"[-*] \[", line):
-                head = re.fullmatch(r"[-*] \[([ xX])\] \**(\d+)\.\**\s+(.+)", line)
+            elif inside and re.match(r"[-*] (\[|\**\d+\.)", line):
+                head = re.fullmatch(r"[-*] (?:\[([ xX])\] )?\**(\d+)\.\**\s+(.+)", line)
                 part = head and Part(i, int(head[2]), head[3].strip())
                 if not part:
                     self.wrong.append(f'"{line}" is no part. The form is: - [ ] 1. <repo>: <what is there afterwards>')
                 elif part.n in self.parts:
                     self.wrong.append(f"part {part.n} stands there twice")
                 else:
-                    part.ticked = head[1] != " "
+                    part.box = head[1]
                     self.parts[part.n] = part
             elif part and part.detail is None and (found := re.fullmatch(r"\s+[-*] ((?:State|Needs):.*)", line)):
                 part.detail = i
@@ -116,8 +116,10 @@ class List:
         for p in self.parts.values():
             if status(p.state) is None:
                 self.wrong.append(f'part {p.n}: "{p.state}" is no state' if p.state else f"part {p.n} has no state")
-            elif p.ticked != (p.state == "out"):
-                self.wrong.append(f"part {p.n} is {'' if p.ticked else 'not '}ticked, and its state is {p.state}")
+            elif p.box is None and not p.state.startswith("dropped"):
+                self.wrong.append(f"part {p.n} has no box, and its state is {p.state}")
+            elif (p.box in ("x", "X")) != (p.state == "out"):
+                self.wrong.append(f"part {p.n} is {'ticked' if p.box in ('x', 'X') else 'not ticked'}, and its state is {p.state}")
             for need in p.needs:
                 if need not in self.parts or need == p.n:
                     self.wrong.append(f"part {p.n} needs {need}, " + ("which is itself" if need == p.n else "and there is no such part"))
@@ -157,7 +159,8 @@ class List:
         return free
 
     def put(self, p):
-        self.lines[p.at] = f"- [{'x' if p.state == 'out' else ' '}] {p.n}. {p.name}"
+        box = "" if p.state.startswith("dropped") else "[x] " if p.state == "out" else "[ ] "   # GitHub and OpenSpec count the boxes, and what is dropped would stay open there for ever
+        self.lines[p.at] = f"- {box}{p.n}. {p.name}"
         line = "  - " + " · ".join(filter(None, [f"State: {p.state}", f"Needs: {', '.join(map(str, p.needs)) or 'nothing'}", p.pull]))
         if p.detail is None:
             self.lines.insert(p.at + 1, line)

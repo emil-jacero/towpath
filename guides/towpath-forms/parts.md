@@ -33,7 +33,7 @@ A part is one repo and one thing that can be looked at afterwards. Two parts can
 | `building`, `checking` | The agent is at work |
 | `ready` | Checked, reviewed, and held for the whole |
 | `out` | On the main branch |
-| `stopped: <why>`, `dropped: <why>` | It cannot go on, or is not done any more |
+| `stopped: <why>`, `dropped: <why>` | It cannot go on, or is not done any more. A dropped part loses its box, so that what counts the boxes can come to the end |
 
 ## When you do a part
 
