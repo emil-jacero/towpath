@@ -630,6 +630,12 @@ def the_agents(swarm):
     t.no("a part starts another one", "start", "3", says="only the main agent")
     t.list.write_text(t.list.read_text() + "\nby hand\n")
     t.no("ready, and nobody noted its version", "tell", "main", "READY: x", says="nobody has noted")
+    sh(t.space / ".towpath/greetings/2/page", f"GIT_CONFIG_GLOBAL={t.home}/gitconfig {PROGRAM.parent}/repo.py note approved --thread greetings-2 HEAD")
+    t.no("ready, and it left out Verify", "tell", "main", "READY: x", says="reports/verify.md. No phase is left out")
+    report = t.home / ".towpath/threads/page/greetings-2/reports/verify.md"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text("x")
+    t.ok("ready", "tell", "main", "READY: x")
     t.ok("a part reads the list", "show", says=["by hand"])
     t.session = None   # as Codex calls it, which hands on no session
     for at, said in ((tree, "Part 1: x"), (folder, "Part 1: x")):

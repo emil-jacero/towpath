@@ -41,7 +41,7 @@ The head of your journal names the main thread under **Part of**. You do an ordi
 
 - **The whole is decided already.** Read `plan.md` in the folder of the main thread, and `parts.py show`. What stands there you do not ask again. Your Idea begins one level deeper: the architecture and the program design of your part. When the whole is wrong in some point, tell the main agent, and do not solve it alone.
 - **What passes between the parts stands in the list only.** Read it there each time. When you want to change what you give to another part, or what you need from one, tell the main agent before you build it.
-- **After the approval of your plan you wait** until the main agent says that you build. It counts who is at work, and what you need may not be there yet.
+- **After the approval of your plan you wait** until the main agent says that you build, also when you need nothing and the person answered you directly. It counts who is at work, and what you need may not be there yet.
 - **How far you go by yourself** is said by `autonomy` in the settings of your repo, with two differences. Your plan waits for a yes at each step, also at `full`. And at `phases` nobody can type a command, because no one looks at your window: ask for the next phase with a question, in the place where you ask everything.
 - **You bring nothing out.** Go through Ship up to the yes at gate 2, with the review that the settings of your repo name, and note the version there as Ship says. Then you say that you are ready, with the commit and the pull request. The main thread brings it out after the check of the whole. Close your thread when it says that your part is out.
 - **When something changes after a yes,** take it in, check again what it touches, and ask again for a yes to the new version. The old yes is worth nothing for it.
@@ -65,7 +65,7 @@ The words that started you say it, and `parts.py look` in the line of your part.
 | `ASK: <question, PLAN or RESULT>` | The person has to act. In your own thread, say what it is. Else the whole text follows |
 | `APPROVED: PLAN` | The person approved your plan in your own thread |
 | `CHECKING` | You are done with building |
-| `READY: <commit> <pull request>` | The person approved the result, and you noted the version: `repo.py note approved --thread <your thread folder> <commit>`. Without the note it is refused, and the main agent hears nothing |
+| `READY: <commit> <pull request>` | The person approved the result, and you noted the version: `repo.py note approved --thread <your thread folder> <commit>`. Without the note, or without `reports/verify.md`, it is refused, and the main agent hears nothing |
 | `CHANGE: <what and why>` | Something that passes between parts, or something you need, has to be different |
 | `FROM THE PERSON: <id of the message>` | The person wrote to you, and it is about more than your part, or it came in the main thread. Send it on at once, also when it changes nothing for you |
 | `BLOCKED: <by what>` | You cannot go on. When a command was refused, do not go around it. It goes to the person too, in the way that you ask |

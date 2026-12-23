@@ -819,7 +819,7 @@ def start(thread, n, **how):
         raise Stop(f"the Inbox does not know {space} as a project. Send the messages of the main thread with project_path set to it")
     again = " Another agent worked on it before you. Go on from what the journal says, and do nothing twice." if mine.get("agents") else ""
     words = (f"You do part {n} of a large piece of work: {p.name}. Your thread folder is {mine['folder']}. Read its journal.md first, then {FORM}, and go on at Next.{again} "
-             f"Do all work in {mine['tree']}, and read the rules of that repo there first, such as AGENTS.md and CLAUDE.md. It is a worktree of your own already: go there with cd, and use no tool that makes or enters one, because that asks the person for a permission. Call parts.py from there too: it can know you by that place.\n\n{where_to_ask(thread, n)}")
+             f"Do all work in {mine['tree']}, and read the rules of that repo there first, such as AGENTS.md and CLAUDE.md. It is a worktree of your own already: go there with cd, and use no tool that makes or enters one, because that asks the person for a permission. Call parts.py from there too: it can know you by that place. The yes to your plan does not start the build: tell the main agent APPROVED: PLAN, end your turn, and build when it says so, because it counts who is at work.\n\n{where_to_ask(thread, n)}")
     # An open thread holds its name in the Inbox, so the one of the agent before is archived, and the new one gets a number.
     count = len(mine.get("agents", []))
     name = cut(f"{n}. {p.name}") if not count else cut(f"{n}. ({count + 1}) {p.name}")
@@ -858,6 +858,9 @@ def tell(thread, whom, text):
             except Stop as e:
                 raise Stop(f"NOT SENT, and the main agent does not know that you are ready: {e}. When the person said yes to exactly this version, you note it, and nobody else: "
                            f"{Path(__file__).resolve().parent}/repo.py note approved --thread {thread.of(int(thread.me))['folder']} <commit>, in your worktree. Then say READY again") from e
+            report = Path(thread.of(int(thread.me))["folder"]) / "reports/verify.md"
+            if not report.is_file():
+                raise Stop(f"NOT SENT, and the main agent does not know that you are ready: there is no {report}. No phase is left out, also when the part is small. Do {FORM.parent.parent}/towpath-verify/SKILL.md, and say READY again")
         place, text = thread.inbox, f"Part {thread.me}: {text}"
     why = through_swarm(thread, whom, text)
     if why is None:
