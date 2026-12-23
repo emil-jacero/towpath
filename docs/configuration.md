@@ -4,7 +4,8 @@
 
 - **Format:** TOML.
 - **Read from:** the default branch, as the server has it when work goes out. A change on another branch has no effect.
-- **Show what counts:** `~/.claude/skills/towpath-guards/repo.py settings [--kind <name>]`, in the repo. It asks the server. Without an answer, it shows what was last fetched and says so.
+- **Show what counts:** `~/.claude/skills/towpath-guards/repo.py settings [--thread <name>] [--kind <name>]`, in the repo. It asks the server. Without an answer, it shows what was last fetched and says so.
+- **For one thread:** each field but `when` can be different, as [the part on threads](#for-one-thread) says.
 
 ## Every setting
 
@@ -13,6 +14,7 @@ This is the whole set. Each field stands here with its default, or with an examp
 ```toml
 [default]
 autonomy = "gates"
+ask = ["irreversible", "spending", "decided", "security", "breaking", "dependency"]
 
 [default.build]
 model = "sonnet"            # example. Not set: the model of the session
@@ -49,9 +51,9 @@ words = "GLOSSARY.md"        # example. Not set: the place in use, else docs/wor
 
 | Table | Name | Holds |
 | --- | --- | --- |
-| `[default]` | fixed | How far the agent goes by itself, for all work |
+| `[default]` | fixed | How far the agent goes by itself, and what it always asks, for all work |
 | `[default.build]`, `[default.verify]`, `[default.ship]`, `[default.ship.release]` | fixed | Settings of one phase, for all work |
-| `[<kind>]` | chosen by the repo | A kind of work, such as `[docs]` or `[infra]`, and how far the agent goes in it |
+| `[<kind>]` | chosen by the repo | A kind of work, such as `[docs]` or `[infra]`, with how far the agent goes in it and what it always asks |
 | `[<kind>.build]`, `[<kind>.verify]`, `[<kind>.ship]`, `[<kind>.ship.release]` | as the kind | Settings that differ for that kind |
 | `[design]` | fixed | Where the project keeps its decisions and words, for all kinds |
 
@@ -86,6 +88,7 @@ In the next four parts, `<kind>` is `default` or a kind of the repo.
 | | `"gates"` | yes | The same decisions and the same approval. After it, the agent goes on by itself to the checked result |
 | | `"design"` | | You decide the outline: for whom it is, what it does, what must never happen. You approve a short plan. The agent decides the rest |
 | | `"full"` | | The agent decides, and sends you the plan without waiting for a yes |
+| `ask` | list of `"irreversible"`, `"spending"`, `"decided"`, `"security"`, `"breaking"`, `"dependency"` | all six | Critical decisions that come to you at every value of `autonomy`. `[]` means none |
 
 `autonomy` ends at the checked result. Who looks at it and who brings it out is said by `review` and `shipped_by`, so the two never speak about the same act. A repo with `autonomy = "full"` and nothing else still leaves the review and the merge to you.
 
@@ -95,13 +98,25 @@ The example: tenants of a house shall be able to swap laundry bookings.
 | --- | --- | --- |
 | `"phases"`, `"gates"` | That bookings can be swapped, and also how long an offer stays open and who sees which flat asked | How it is stored, which parts the program gets |
 | `"design"` | That bookings can be swapped, and that nobody ever loses one without agreeing | Also how long an offer stays open, and what the button says. It names such choices in the plan or the summary |
-| `"full"` | The idea | Everything else, and names what a tenant would notice |
+| `"full"` | The idea | Everything else but what `ask` names, and says what a tenant would notice |
 
-**Critical decisions** come to you at every value, also at `"full"`: what cannot be undone or what others see, what costs money, a change of something that was decided, security and private data, what breaks for those who use the project today, and a new dependency.
+**Critical decisions** are choices that cost much when they are wrong. `ask` names those that come to you, also at `"full"`:
 
-One value counts for a whole thread. No program checks it: the agent keeps to it, as to every other word of the guides. The first message of a thread names it.
+| Name | What comes to you |
+| --- | --- |
+| `irreversible` | What cannot be undone, or what others see, such as deleting data or publishing |
+| `spending` | What costs money, such as a paid service |
+| `decided` | A change of something that you or the project decided |
+| `security` | Who gets access, and what is stored about people |
+| `breaking` | What stops working for those who use the project today |
+| `dependency` | A library or a service that the project then relies on |
 
-What you type can change it for one thread, such as "ask me about every detail" or "do it all by yourself". It counts at once when your words say what changes. When you ask for more and it is not clear how far, the agent asks once. Its first message says what counts in this thread and what the file has. Who reviews and ships stays as the file says.
+- The names that you leave out are the agent's to decide. It goes on, and the summary names each such decision.
+- With a shorter list, `"phases"` and `"gates"` still ask what a user of the result would notice. So `ask` makes the most difference at `"design"` and `"full"`.
+- The two together: `autonomy = "full"` with `ask = ["spending"]` is an agent that comes to you only about money.
+- `ask` is not about shipping. `review` and `shipped_by` say that, and [the guards](guards.md) hold it.
+
+Each of the two counts for a whole thread. No program checks them: the agent keeps to them, as to every other word of the guides. The first message of a thread names both.
 
 ## `[<kind>.build]`, `[<kind>.verify]`
 
@@ -153,22 +168,61 @@ With one of them set for `build`, a helper agent builds. Without, the session do
 
 A path counts from the top folder of the repo. Not possible: a path that begins with `/` or `~`, or that holds `..`.
 
+## For one thread
+
+A thread can differ from the file. Tell the agent in your own words, such as "ask me about every detail" or "do it all by yourself". It says which values follow from that, and writes them down for this thread.
+
+- **More careful than the file:** it counts at once.
+- **Looser than the file:** it counts once you press a button in the Plannotator Inbox, or run its command in a terminal of your own. The button comes with a table of what changes. Until your press, the values of the file count. Words never take the place of the press, whatever they say.
+- **Anything else:** it counts at once.
+
+| Field | Looser is |
+| --- | --- |
+| `autonomy` | a step from `"phases"` towards `"full"` |
+| `ask` | a list in which a name is missing that the file has |
+| `ship.review` | a step from `"guided"` towards `"automated"` |
+| `ship.shipped_by`, `ship.release.dedicated`, `ship.release.unified` | `"agent"` in place of `"person"` |
+| `ship.way` | `"push"` in place of `"pull-request"` |
+| `ship.release.branches` | any other list. One pattern less hides a release, and one more lets work go out without a review where the agent makes releases |
+| `ship.release.titles` | a list in which a pattern is missing that the file has |
+
+`build.model`, `build.effort`, `verify.model`, `verify.effort`, `design.decisions` and `design.words` are never looser.
+
+- **A press holds** for the values that the button showed, for that kind of work, in that thread, until it ends. When a value changes before you press, the button does nothing and says so.
+- **Back again:** tell the agent. It needs no press. To go further once more, it does.
+- **Another list** than the one you pressed for, as when `ask` gets one name in place of another, needs a new press. What it adds to `ask` or `titles` counts at once.
+- **When the file changes,** the thread keeps what differs. A value that has become looser than the file waits for your press.
+
+The agent does it with these commands, in the project:
+
+| Command | What it does |
+| --- | --- |
+| `repo.py settings --thread <name>` | Prints what counts in this thread, what waits for a press, and the text of the button |
+| `repo.py override --thread <name> autonomy=design ask=spending,security` | Writes down what the thread wants. A list has commas, and `ask=none` is the empty one. `--drop <field>` goes back to the file |
+| `repo.py allow --thread <name> <fingerprint>` | Your press. It refuses when a session of Claude Code runs it |
+| `repo.py close --thread <name>` | Ends what the thread wants and what you allowed, at the end of the thread |
+
+What the thread wants stands in `thread.toml` in its folder. What you allowed stands outside of it, in `~/.towpath/allowed/<project>/<thread>.json`, and both move into its folder `saved/` when the thread ends. `<name>` can also be the path of the thread folder. This protects against mistakes and habits, not against intent, [as the guards do](guards.md): a program with your rights can write that file.
+
 ## Mistakes
 
 The agent names each one to the person.
 
 | Mistake | What counts |
 | --- | --- |
-| The file is not valid TOML | The defaults, as without a file, and `autonomy = "phases"` |
+| The file is not valid TOML | The defaults, as without a file, and `autonomy = "phases"`. The default of `ask` is all six |
 | The file or the main branch cannot be read, as when git is damaged, or when the server is out of reach and was never asked before | The same. A folder without git and a repo with nothing in it yet are no mistake |
-| `autonomy` in a table where it does not belong, such as `[default.build]`, `[build]` or `[Default]` | `"phases"` for that kind, else for all work, when the right place has no `autonomy` |
+| `autonomy` or `ask` in a table where it does not belong, such as `[default.build]`, `[build]` or `[Default]` | `"phases"` and all six for that kind, else for all work, where the right place does not say them |
 | A value of `autonomy` that is not known | `"phases"` for that kind. Who reviews and ships stays as the file says |
+| Anything in `ask` that is not one of the six names, or no list | All six for that kind |
 | A field or value under `build`, `verify` or `design` that is not known | The default of that field |
 | A field or value under `ship` that is not known | For that kind, the person reviews and ships |
 | A kind without `when` | For that kind, the person reviews and ships |
-| A field that is not known, right under a kind | The same, and `"phases"` when the kind has no `autonomy`, because the field may have been meant as it |
+| A field that is not known, right under a kind | The same, and `"phases"` and all six where the kind does not say them, because the field may have been meant as one of the two |
 | One of these under `default` | The same for all work |
-| Anything else at the top of the file | For all work, the person reviews and ships. For a field there also `"phases"`, when `[default]` has no `autonomy` |
+| Anything else at the top of the file | For all work, the person reviews and ships. For a field there also `"phases"` and all six, where `[default]` does not say them |
+| A field or value in `thread.toml` that is not known, or a file that cannot be read | The value of the repo, for that field or for all |
+| The record of what you allowed cannot be read | Nothing is allowed. What is looser waits for a new press |
 
 ## Example
 

@@ -82,6 +82,7 @@ These limits keep a change in one place from spreading. The first one answers th
 | --- | --- | --- |
 | The computer, outside every project | The installed guides, forms, guards and tools | Until the next version |
 | The thread folder, outside every repo | The journal, the plan, evidence, reports and saved sessions of one thread | For good, because later analysis reads it |
+| `~/.towpath/allowed/`, outside every repo and thread folder | What the person allowed a thread by their press | Until the thread ends. Then it moves into the thread folder |
 | The project | Decisions, glossary, standards, how to start and try it, and its settings for Towpath | As long as the project |
 | This repo | The example recordings, all research and all experiments | For good |
 
@@ -91,6 +92,7 @@ These limits keep a change in one place from spreading. The first one answers th
 <thread>/
   journal.md    what was asked, answered, decided and done, in every phase, and what comes next
   plan.md       what is wanted, how it is proved, and the pieces of the work
+  thread.toml   what this thread wants to be different from the repo
   evidence/     research, experiments, pictures, and the output of each check on a real system
   findings.md   what was seen on the way and left alone
   reports/      what Build made and what Verify found
@@ -176,10 +178,12 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | Idea and Ship have no model of their own | Idea's session runs already when it reads the file, and Ship is mostly a talk with the person |
 | No setting is taken from `i2c.yaml` | It belongs to another tool. In trials the agent weighed the two against each other, and once did not ship because of it |
 | How far the agent goes is one value for the whole thread, and no program checks it. In trials the agent kept to it | A program sees a merge, but not whether a choice was a critical one |
-| Critical decisions go to the person at every step of autonomy | A wrong one costs more than a question |
-| A value of `autonomy` that is not understood counts as `phases`, and so does a file that cannot be read | A wrong letter must not open a door |
+| Critical decisions go to the person at every step of autonomy, and a repo can leave each of the six kinds to the agent | A wrong one costs more than a question. In some projects the person wants even those decided |
+| A value of `autonomy` that is not understood counts as `phases`, one of `ask` as all six, and so does a file that cannot be read | A wrong letter must not open a door |
 | At `full`, work goes out without a review only when the plan went to Plannotator before | In trials the chat showed only a short version of what the agent wrote while it worked. Then nobody could stop the work before it was out |
-| What the person types can give a thread more freedom than the file. The agent asks only when it is not clear how far. The guards still go by the file | In trials the agent did not ask when the words forbade it, and rightly so. A confirmation that no one can skip needs a program, [issue 2](https://github.com/emil-jacero/towpath/issues/2) |
+| A thread can differ from the file. What is looser counts only after the person's press, never by words alone | In trials the agent took words for a yes also where its guide told it to ask first. A press can be checked by a program, [guards](guards.md) |
+| What is more careful than the file counts without a press, and so does going back | Nobody has to confirm that they want to be asked |
+| What a thread wants stands in its folder, and what the person allowed stands outside of it | The agent writes in the thread folder all the time. A wish there is not a permission |
 | No field for the name of the main branch | The server knows it |
 
 ## Open points
@@ -191,5 +195,4 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | **How the commands are named.** A command named just `ship` is not loaded, because Claude Code has [one of its own](https://code.claude.com/docs/en/skills) | `/towpath-idea`, `/towpath-build`, `/towpath-verify`, `/towpath-ship` | The design of the interfaces |
 | **The language of the programs** | `sh`, and Python where a file with structure is read or changed. The installer and the guards are made so | What the eval suite must do |
 | **`/goal` of Claude Code** keeps the agent going until something is true. A person has to type it | Try it for Build, where "done" can be stated | An experiment |
-| **An override for one thread.** What the person says at its start should win over the file, [issue 2](https://github.com/emil-jacero/towpath/issues/2). Today the guards know only the file | A design of its own | How a guard learns of it, and knows that it came from the person |
 | **How much one thread reads of the project knowledge** | Little: an index first, and the rest when it is needed | The recordings of the eval suite |

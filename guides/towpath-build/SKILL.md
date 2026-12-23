@@ -25,7 +25,7 @@ Open the thread as [the journal form](../towpath-forms/journal.md) says: $ARGUME
 
 ## Who does the work
 
-You, unless the settings of the repo name `build.model` or `build.effort`. Then one helper does everything below, and you talk with the person:
+You, unless the settings of this thread name `build.model` or `build.effort`. Then one helper does everything below, and you talk with the person:
 
 - Start it with the Agent tool, as the type `towpath-worker`, with exactly the values that are named. Give it the path of the thread folder, of the project and of this guide, and nothing about what you expect.
 - Pass its question on as it stands, and hand the answer to the same helper. When it is gone, a new one goes on from the files.

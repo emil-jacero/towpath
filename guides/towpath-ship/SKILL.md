@@ -32,7 +32,7 @@ This is part of the result, so that the person sees it and it goes out with the 
 - **How to start and try the project,** when that changed or was hard to find out.
 - **Open points** from `findings.md` that are about the project, where the project keeps such things.
 
-Decisions and words go where the settings of the repo say, under `design`. When they name no place, use the one that the project has, else `docs/decisions.md` and `docs/words.md`.
+Decisions and words go where the settings of this thread say, under `design`. When they name no place, use the one that the project has, else `docs/decisions.md` and `docs/words.md`.
 
 ## Gate 2
 
@@ -43,7 +43,7 @@ Write the summary first. It lets the person decide without reading anything else
 - the risks,
 - **every known fault and every point that was not checked,** also the small ones. They approve the result as it is, so they must know it as it is,
 - where it departs from the plan they approved,
-- the choices that somebody who uses it would notice and that were not the person's own, with where to change each, when `autonomy` is `design` or `full`,
+- the choices that somebody who uses it would notice and that were not the person's own, with where to change each, when `autonomy` is `design` or `full`. First among them each critical decision that `ask` left to you,
 - exactly what happens when they say yes, and the way back.
 
 When the thread has a pull request, push the final version to it, give it the summary as its text and take the mark "draft" away, as [its form](../towpath-forms/pull-request.md) shows.
@@ -73,7 +73,7 @@ Answer what is a question. Sort the rest, each remark by itself, and tell them w
 
 Prepare everything up to the last act. What can be undone in a minute is yours. Who does the last act is said by `ship.shipped_by`:
 
-- **`person`:** leave it to their own hand, as the message form shows.
+- **`person`:** leave it to their own hand, as the message form shows. Also when they say now that you may do it: the button is one press, as the one that would allow it to you.
 - **`agent`:** it is yours once the person said yes to this version, or at once where `automated` holds. Note the version with `../towpath-guards/repo.py note approved --thread <name> --kind <kind> <commit>`, or `note verified` when nobody was asked. It lists every commit that goes out: when one stands there that the person did not hear of, ask. Then `repo.py ship <commit>` pushes it, or `repo.py ship <number>` merges the pull request, as `ship.way` says. When it refuses, it says why. Put that right, or give the person the button when it calls the act theirs. Nothing else brings the work out.
 
 **A release of its own** is a tag, a release on GitHub, or a pull request that only a release tool made. When the work needs one, `ship.release.dedicated` says who does it. `agent`: push a new tag on work of the main branch, use one plain `gh release create <tag>`, or give `repo.py ship` the number of the pull request. No note is needed. `person`: a button. Do not start one that nobody asked for.
@@ -83,5 +83,7 @@ Then look at the real place to see that the result arrived and works there, and 
 ## Close the thread
 
 Copy the messages with the person and the files of the sessions into `saved/`, because Claude Code deletes its own after some time. In `findings.md`, mark what is about Towpath itself, such as a guide that got in the way, with `Towpath:`, so that it can be found among many threads.
+
+Run `../towpath-guards/repo.py close --thread <name>` last. It ends what the person allowed this thread.
 
 **Done** when the result was seen to work in its real place and the last line of the journal says that the thread is closed.

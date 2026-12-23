@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Stops what git cannot check: a merge or a release on GitHub, and a push that goes round git's own check (pre-push.py).
+"""Stops what git cannot check: a merge or a release on GitHub, a push that goes round git's own check (pre-push.py), and
+the press that lets a thread go further than its repo, which is the person's.
 
 Claude Code calls it before a command runs (PreToolUse), only in a session in which a guide of Towpath was opened. The
 guide brings it in, and it notes that session in ~/.towpath/sessions. From then on the settings of Claude Code call it too
@@ -15,7 +16,7 @@ import sys
 import time
 
 BEFORE = {"sudo", "env", "command", "exec", "nohup", "time", "timeout", "nice", "stdbuf", "xargs", "if", "then", "else", "elif", "do", "while", "until", "!", "{"}
-RUNS_TEXT = r"(?:^|[\s;&|(])(?:[^\s;&|(]*/)?(?:(?:ba|z|da|k|fi)?sh|eval|xargs|su|ssh|parallel|watch|tmux|screen|env\s+-S|(?:python3?|node|perl|ruby)\s+-[ce])(?=[\s;&|)]|$)"
+RUNS_TEXT = r"(?:^|[\s;&|(])(?:[^\s;&|(]*/)?(?:(?:ba|z|da|k|fi)?sh|eval|xargs|su|ssh|parallel|watch|tmux|screen|env\s+-S|script\s+-\S+|(?:python3?|node|perl|ruby)\s+-[ce])(?=[\s;&|)]|$)"
 CALLS_WEB = {"curl", "wget", "http", "https", "xh"}
 ELSEWHERE = {"sudo", "doas", "su", "runuser", "pkexec", "ssh", "docker", "podman", "distrobox", "toolbox", "flatpak-spawn", "nsenter", "systemd-run", "chroot", "jj", "tmux", "screen", "at", "batch", "crontab"}
 FEEDS = r"\|\s*(?:{0})\b|(?:^|[\n;&|])\s*(?:{0})\b[^\n;&|]*<<".format("ssh|su|tmux|screen|at|batch|crontab")   # they take commands as text, and run them elsewhere
@@ -323,9 +324,25 @@ def may_release(words, whole_command):
         if len(repo.git(here, "remote").split()) != 1:
             return False
         now = repo.server(here, repo.the_remote(here))[1]
-        return repo.is_here(here, now) and repo.settings_in(here, now).of()["ship.release.dedicated"] == "agent"
+        return repo.is_here(here, now) and repo.values_of(repo.settings_in(here, now), "default", repo.session_thread(here, call.get("session_id")))["ship.release.dedicated"] == "agent"
     except repo.Stop:
         return False
+
+
+PRESS = "the press that lets a thread go further than its repo"
+
+
+def wrong_with_press(words):
+    """The person's press on the card of a thread, or a change of what was pressed"""
+    rest, _ = after(words, "repo.py")
+    if rest is not None and acts(rest, {"--thread", "--kind", "--drop"})[:1] == ["allow"]:
+        return PRESS
+    place, line = ".towpath/allowed", " ".join(words)
+    if place not in line:
+        return None
+    reads = os.path.basename(words[0]) in ("cat", "ls", "head", "tail", "grep", "rg", "jq", "stat", "wc", "diff", "test", "[", "echo", "git", "find", "sed", "sha256sum") or "json.tool" in words
+    changes = any(word == ">" and place in after for word, after in zip(words, words[1:])) or re.search(r"\s(-delete|-exec\w*|-ok\w*|-fprint\w*|--in-place\S*|-[a-zA-Z]*i\S*)(\s|$)", line) and words[0] in ("find", "sed")
+    return None if reads and not changes else PRESS
 
 
 def git_asks():
@@ -342,6 +359,8 @@ def wrong_with(text):
     pushes, all_words = False, commands(text)
     whole = "\n".join(" ".join(words) for words in all_words)
     for words in all_words:
+        if wrong_with_press(words):
+            return PRESS
         names = {os.path.basename(w) for w in words}
         rest, before = after(words, "gh")
         found = wrong_with_gh(rest, before) if rest is not None else None
@@ -396,15 +415,22 @@ try:
 except Exception as e:  # noqa: BLE001  whatever went wrong, the command does not run unchecked
     found = f"something that made the check itself fail ({type(e).__name__}: {e})"
 if found:
-    form = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "towpath-forms", "message.md")
+    guards = os.path.dirname(os.path.realpath(__file__))
+    form = os.path.join(os.path.dirname(guards), "towpath-forms", "message.md")
+    if found == PRESS:
+        instead = ("That is only ever the person's own act, whatever they said in words. Send them the card that `repo.py settings --thread <name>` prints, as it stands, "
+                   "and go on with the values that count without it.")
+    else:
+        instead = ("A merge, a release and a push to the main branch are the person's own act, unless the repo or this thread leaves it to you: then "
+                   f"`{os.path.join(guards, 'repo.py')} ship` does it. Else give them the exact command on a button, "
+                   f"as {form} shows under the two gates, and go on with what does not need it.")
+    if found == "a release":
+        instead += (" Where releases are left to you (`ship.release.dedicated = agent`), a release goes out with one plain `gh release create <tag>`, in a command of its own, "
+                    "with `--notes-file <file>` or `--generate-notes`, and with each file by its name.")
+    if found == "a push that git does not check":
+        instead += " Your own branch is not meant: a plain `git push origin <branch>`, in a command of its own, goes out."
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": "deny",
-        "permissionDecisionReason": f"Towpath stopped this command before any of it ran, because it holds {found}. "
-        "A merge, a release and a push to the main branch are the person's own act, unless the repo leaves it to you: then "
-        f"`{os.path.join(os.path.dirname(os.path.realpath(__file__)), 'repo.py')} ship` does it. Else give them the exact command on a button, "
-        f"as {form} shows under the two gates, and go on with what does not need it."
-        + (" Where the repo leaves releases to you (`ship.release.dedicated = agent`), a release goes out with one plain `gh release create <tag>`, in a command of its own, "
-           "with `--notes-file <file>` or `--generate-notes`, and with each file by its name." if found == "a release" else "")
-        + (" Your own branch is not meant: a plain `git push origin <branch>`, in a command of its own, goes out." if found == "a push that git does not check" else ""),
+        "permissionDecisionReason": f"Towpath stopped this command before any of it ran, because it holds {found}. {instead}",
     }}))
