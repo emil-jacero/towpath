@@ -60,10 +60,10 @@ elif a[:2] == ["call", "resolve_message"]:
 elif a[:2] == ["projects", "list"]:
     answer({"projects": [{"id": "prj_1", "name": "house", "root": str(home / "house")}]})
 elif a[:2] == ["agents", "list"]:
-    answer({"agents": list(now["agents"].values())})
+    answer({"agents": [{k: v for k, v in x.items() if k != "session"} for x in now["agents"].values()]})   # the real one names no session either
 elif a[:2] == ["agents", "show"]:
     found = [x for x in now["agents"].values() if a[2] in (x["id"], x["session"])]
-    answer({"agent": found[0]}) if found else stop("agent_not_found: No agent " + a[2])
+    answer({"agent": {k: v for k, v in found[0].items() if k != "session"}}) if found else stop("agent_not_found: No agent " + a[2])
 elif a[:2] == ["agents", "stop"]:
     now["agents"][a[2]] |= {"state": "idle", "run": "stopped"}
     answer({"ok": True})
@@ -864,6 +864,10 @@ def watcher():
     t.until("the main agent is done, and nothing is better", lambda: said("Part 1 still stands still"))
     t.agent("lch_1", state="working", run=None)
     time.sleep(0.5)
+    t.agent("lch_1", state="idle", run="failed")
+    t.until("a turn that ended with an error", lambda: said("part 1 is designing", "broken off by an error"))
+    t.agent("lch_1", state="working", run=None)
+    time.sleep(0.5)
     t.agent("lch_1", state="idle")
     t.until("the same agent once more", lambda: said("part 1 is designing", "it is idle"))
     t.agent("lch_2", blocked="permission")
@@ -875,12 +879,26 @@ def watcher():
     time.sleep(1.2)
     if len(said()) != count:
         wrong.append(f"a part that waits for the person is called quiet: {said()[count:]}")
+    # the person has answered, and nobody took the part up again
+    t.agent("lch_1", state="working")
+    t.agent("lch_0", state="waiting")
+    t.agent("lch_2", state="idle")
+    time.sleep(0.3)
+    count = len(said())
+    time.sleep(1.2)
+    if len(said()) != count:
+        wrong.append(f"a part whose question stands open in the main thread is called quiet: {said()[count:]}")
+    t.agent("lch_0", state="idle")
+    t.until("nothing is open for the person", lambda: said("part 2 is waits for you: its plan", "nothing is open for the person in the main thread"))
     # the person answers a post of part 2 in the main thread, so it goes to that agent
+    t.session = "s-2"
+    t.ok("part 2 looks at the list", "show")
+    t.session = "s-main"
     message = {"id": "msg_change", "author": {"kind": "person"}, "body": "It is wrong", "created_at": "2099-01-01T00:00:00Z", "delivery": {"session": "s-2"}}
-    (t.home / "more").write_text(json.dumps([message | {"id": "msg_own", "delivery": {"session": "s-main"}}, message | {"id": "msg_old", "created_at": "2020-01-01T00:00:00Z"}, message]))
+    (t.home / "more").write_text(json.dumps([message | {"id": "msg_own", "delivery": {"session": "s-main"}}, message | {"id": "msg_soon", "delivery": {"state": "waiting"}}, message | {"id": "msg_old", "created_at": "2020-01-01T00:00:00Z"}, message]))
     t.until("a message that went to a part reaches the main agent", lambda: said("msg_change", "agent of part 2"))
     time.sleep(0.5)
-    if len(said("msg_change")) != 1 or said("msg_own") or said("msg_old"):
+    if len(said("msg_change")) != 1 or said("msg_own") or said("msg_soon") or said("msg_old"):
         wrong.append(f"what the person wrote is passed on wrongly: {said('Plannotator gave it')}")
     (t.home / "more").unlink()
     # the main agent does not wake

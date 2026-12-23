@@ -65,9 +65,9 @@ The words that started you say it, and `parts.py look` in the line of your part.
 | `ASK: <question, PLAN or RESULT>` | The person has to act. In your own thread, say what it is. Else the whole text follows |
 | `APPROVED: PLAN` | The person approved your plan in your own thread |
 | `CHECKING` | You are done with building |
-| `READY: <commit> <pull request>` | The person approved the result, and the version is noted |
+| `READY: <commit> <pull request>` | The person approved the result, and you noted the version: `repo.py note approved --thread <your thread folder> <commit>`. Without the note it is refused, and the main agent hears nothing |
 | `CHANGE: <what and why>` | Something that passes between parts, or something you need, has to be different |
 | `FROM THE PERSON: <id of the message>` | The person wrote to you, and it is about more than your part, or it came in the main thread. Send it on at once, also when it changes nothing for you |
 | `BLOCKED: <by what>` | You cannot go on. When a command was refused, do not go around it. It goes to the person too, in the way that you ask |
 
-Then end your turn. You are woken when somebody writes to you. Never ask anything in your own window, because nobody looks there.
+Read what the call prints: "NOT SENT" means that nobody heard it. Then end your turn. You are woken when somebody writes to you. Never ask anything in your own window, because nobody looks there.
