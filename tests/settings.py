@@ -98,7 +98,12 @@ CASES = [
     ("a wrong letter in the default, and a kind that says it right", '[default]\nautonomy = "Full"\n' + DOCS + 'autonomy = "full"\n', "docs", {"autonomy": "full"}, ["default.autonomy"]),
     ("autonomy written wrong", '[default]\nautonmy = "phases"\n', "default", SLOW, ["default.autonmy"]),
     ("autonomy at the top", 'autonomy = "phases"\n', "default", SLOW, ["autonomy: it does not belong at the top"]),
-    ("autonomy for one phase", '[default.build]\nautonomy = "full"\n', "default", {}, ["default.build.autonomy"]),
+    *((f"autonomy in [{table}]", f'[{table}]\nautonomy = "phases"\n', "default", SLOW, [name]) for table, name in
+      (("default.build", "default.build.autonomy"), ("default.ship", "default.ship.autonomy"), ("default.ship.release", "default.ship.release.autonomy"), ("build", "build: "), ("design", "design.autonomy"), ("Default", "Default: "))),
+    ("autonomy for one phase, and for all work", '[default]\nautonomy = "full"\n[default.build]\nautonomy = "gates"\n', "default", {"autonomy": "full"}, ["default.build.autonomy"]),
+    ("autonomy for one phase of a kind", DOCS + '[docs.verify]\nautonomy = "full"\n', "docs", SLOW, ["docs.verify.autonomy"]),
+    ("the same leaves the other work alone", DOCS + '[docs.verify]\nautonomy = "full"\n', "default", {}, ["docs.verify.autonomy"]),
+    ("a wrong name of a table without autonomy", LOOSE + '[Default.build]\nmodel = "opus"\n', "default", IS_LOOSE, ["Default: a kind of work needs"]),
 ]
 
 
@@ -146,6 +151,11 @@ def places(top):
         if got != value:
             wrong.append(f"{name}: {got}")
 
+    def goes(name, value, folder):
+        _, values, named = read(folder)
+        if values["autonomy"] != value or bool(named) != (value == "phases"):
+            wrong.append(f"{name}: autonomy = {values['autonomy']}, named as not understood: {named}")
+
     expect("the main branch is named trunk", "agent")
     (project / "towpath.toml").write_text(LOOSE.replace('"agent"', '"person"'))
     expect("a change that is not committed", "agent")
@@ -171,8 +181,20 @@ def places(top):
         wrong.append(f"the server does not answer, and nothing says so: {said}")
     sh(project, f"git remote set-head upstream -d; git switch -q --orphan guess; printf '%s' '{LOOSE}' > towpath.toml; git add .; git commit -qm x; git update-ref refs/remotes/upstream/main HEAD")
     expect("the server does not answer, and nobody knows which branch is the main one", "person")
+    goes("the same", "phases", project)
     (top / "plain").mkdir()
     expect("a folder without git", "person", folder=top / "plain")
+    goes("a folder without git", "gates", top / "plain")
+    lost = put(top / "lost", LOOSE)
+    sh(lost, "f=$(git rev-parse origin/trunk:towpath.toml); rm -f .git/objects/${f:0:2}/${f:2}")
+    goes("a file that git cannot read", "phases", lost)
+    two = put(top / "two", LOOSE)
+    sh(two, "git remote rename origin a; git remote add b ../far; git branch -D trunk")
+    goes("two servers, and nobody knows which one counts", "phases", two)
+    fresh = top / "fresh"
+    fresh.mkdir()
+    sh(fresh, "git init -q --bare far; git init -q project; cd project; git remote add origin ../far")
+    goes("a server that is still empty", "gates", fresh / "project")
     folder = put(top / "folder", None)
     sh(folder, "git switch -q trunk; mkdir towpath.toml; echo x > towpath.toml/x; git add .; git commit -qm f; git push -q origin trunk")
     if read(folder)[1] != DEFAULTS | SLOW or "is a folder" not in str(read(folder)[2]):
@@ -185,6 +207,7 @@ def places(top):
     new.mkdir()
     sh(new, "git init -q")
     expect("a repo without a commit", "person", folder=new)
+    goes("a repo without a commit", "gates", new)
     return wrong
 
 

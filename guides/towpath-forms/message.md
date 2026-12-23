@@ -1,6 +1,7 @@
 # A message to the person
 
 - **The first line says what they most need to know,** and whether anything is asked of them.
+- **The first message of a thread says how far you go by yourself in it:** the value of `autonomy`, what it means in a few words, and whether `towpath.toml` or the default says so. It is told, not asked.
 - Write for somebody who saw nothing but this thread's messages. Name things by what they do.
 - Stay under 300 words. What is longer goes into a file beside the message.
 - What can be seen gets a picture. One from `evidence/` goes along as an attached file: the thread folder is hidden, and Plannotator leaves such a picture out of the text. What has a shape, such as a flow or a before and an after, gets a small drawing.
@@ -15,7 +16,7 @@ Send one when the person must decide, when a phase or a large piece ends, and wh
 
 **Gate 1, the plan.** Attach `plan.md` and name it in `approval`. The person reads it there, writes comments on its lines, and approves it or asks for changes. An approval covers that version only, so a changed plan is sent again. 
 
-At `autonomy = full` the message goes out all the same, before anything is built: the plan attached without `approval`, what you are least sure of, the choices of yours that somebody would notice, that you go on now, and how to stop you. With no Plannotator, write it in the chat and go on in the same turn. The chat may shorten what stands between two acts, so your next message that ends a turn names the path of `plan.md` once more, and those choices.
+At `autonomy = full` the message goes out all the same, before anything is built: the plan attached without `approval`, what you are least sure of, the choices of yours that somebody would notice, that you go on now, and how to stop you. When the settings list kinds of work, it names the kind that you took and who reviews and ships because of it. With no Plannotator, write it in the chat and go on in the same turn. The chat may shorten what stands between two acts, so your next message that ends a turn names the path of `plan.md` once more, and those choices.
 
 **Gate 2, the result.** The message is the summary, and it names the version that would go out. How the person says yes depends on who does the last act:
 

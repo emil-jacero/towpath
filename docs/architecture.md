@@ -65,7 +65,7 @@ Three things in the picture are not part of Towpath: Claude Code, Plannotator, a
 These limits keep a change in one place from spreading. The first one answers the problem that started this project: Plannotator changes often, and each change cost work in Idea to Code.
 
 - **Only the forms know how Plannotator writes a question.** A guide says "ask", and never how. When Plannotator changes its format, one form changes. When Plannotator is off, the same question goes to the chat.
-- **Only the form of `autonomy` says when the agent asks, waits and goes on.** The guides point to it. So a new step changes one form.
+- **The form of `autonomy` says what each step means.** A guide names a step only where the agent does something else at that very place, such as the command to type at `phases`. So a new step changes the form, and the places that `grep -rn autonomy guides` shows.
 - **Only the form for a pull request knows how GitHub is told about it.** A guide says when it is opened and what it shows.
 - **One program reads the settings,** `repo.py`, for the guides and for the guards. So the two cannot understand the file differently.
 - **Only `repo.py` brings work out for the agent.** A guide never writes a push to the main branch or a merge itself.
@@ -169,7 +169,7 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | Decision | Why |
 | --- | --- |
 | Settings stand under `[<kind of work>.<phase>]`, and the kind `default` counts for all work | One repo holds several kinds of work. Another kind names only what differs |
-| The repo names its kinds itself, each with one sentence. The agent picks one, and the plan names it | No list of ours fits every repo. No program can check the choice, so the person approves it with the plan |
+| The repo names its kinds itself, each with one sentence. The agent picks one, and the plan names it | No list of ours fits every repo. No program can check the choice, so the person approves it with the plan. At `autonomy = full` nobody does, and the message with the plan names it |
 | The final review has three forms: guided, a summary to approve, or none. Without a file it is guided, and the person ships | The owner of a repo decides how much they look at. A repo that says nothing keeps everything with the person |
 | With `review = "automated"` the agent still asks when a fault is left, a point was not proved as the plan wants, or the result differs from the plan in what the person gets | The yes to the plan is the only one in this form. In a trial the agent brought out more than the plan held |
 | Build runs in a helper only when the repo names a model or an effort for it | A running session cannot change its own model. A repo without a file works as before |
@@ -177,7 +177,9 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | No setting is taken from `i2c.yaml` | It belongs to another tool. In trials the agent weighed the two against each other, and once did not ship because of it |
 | How far the agent goes is one value for the whole thread, and no program checks it. In trials the agent kept to it | A program sees a merge, but not whether a choice was a critical one |
 | Critical decisions go to the person at every step of autonomy | A wrong one costs more than a question |
-| A value of `autonomy` that is not understood counts as `phases` | A wrong letter must not open a door |
+| A value of `autonomy` that is not understood counts as `phases`, and so does a file that cannot be read | A wrong letter must not open a door |
+| At `full`, work goes out without a review only when the plan went to Plannotator before | In trials the chat showed only a short version of what the agent wrote while it worked. Then nobody could stop the work before it was out |
+| What the person types can give a thread more freedom than the file, after one question. The guards still go by the file | They know what they want. The question makes sure that both mean the same |
 | No field for the name of the main branch | The server knows it |
 
 ## Open points

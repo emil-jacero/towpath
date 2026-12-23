@@ -57,6 +57,6 @@ A new project leaves most of this open, so ask a lot, and ask early. A known pro
 
 Write `plan.md` in [the plan form](../towpath-forms/plan.md). Then read it as the session that will build from it and knows nothing else. Two sentences that cannot both be true are the worst thing to leave in it: the next phases will each follow another one.
 
-Send it to the person for **gate 1**, with what you are least sure of on top, and the choices of yours that somebody would notice. Nothing is built before they approve it. Write their yes into the journal with the plan's date, because it holds for the plan as they saw it. At `autonomy = full` you send it too, and only do not wait: send [the message](../towpath-forms/message.md) first, then write into the journal that it went out.
+Send it to the person for **gate 1**, with what you are least sure of on top, and the choices of yours that somebody would notice. Nothing is built before they approve it. Write their yes into the journal with the plan's date, because it holds for the plan as they saw it. At `autonomy = full` you send it too, and only do not wait: send [the message](../towpath-forms/message.md) first, then write into the journal that it went out, and whether to Plannotator or only to the chat.
 
 Then go on without being asked: open the guide `towpath-build` with the Skill tool, with the name of the thread. Where the settings say `autonomy = phases`, the person starts it: tell them to type `/towpath-build <thread>`, and stop.

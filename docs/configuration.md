@@ -65,7 +65,7 @@ words = "GLOSSARY.md"        # example. Not set: the place in use, else docs/wor
 | --- | --- | --- | --- |
 | `when` | text | required | One sentence that says which work belongs to the kind |
 
-- **Choice:** in Idea, the agent compares the work with each `when` and names the kind in the plan. The person approves it with the plan. No program checks it.
+- **Choice:** in Idea, the agent compares the work with each `when` and names the kind in the plan. The person approves it with the plan. No program checks it. At `autonomy = "full"` nobody approves it, and the agent only names it. So think twice before a repo has both `"full"` and a kind with a lighter review.
 - **No match:** work that fits no kind is `default`. `[default]` has no `when`.
 - **Inheritance:** a field that a kind does not set comes from `default`, else from the defaults below.
 - **Number:** a repo can have any number of kinds, also none. A thread has one.
@@ -99,7 +99,9 @@ The example: tenants of a house shall be able to swap laundry bookings.
 
 **Critical decisions** come to you at every value, also at `"full"`: what cannot be undone or what others see, what costs money, a change of something that was decided, security and private data, what breaks for those who use the project today, and a new dependency.
 
-One value counts for a whole thread. No program checks it: the agent keeps to it, as to every other word of the guides.
+One value counts for a whole thread. No program checks it: the agent keeps to it, as to every other word of the guides. The first message of a thread names it.
+
+What you type can change it for one thread, such as "ask me about every detail" or "do it all by yourself". Less freedom for the agent counts at once. More counts after one question, which says what the file has and what you would get. Who reviews and ships stays as the file says.
 
 ## `[<kind>.build]`, `[<kind>.verify]`
 
@@ -116,7 +118,7 @@ With one of them set for `build`, a helper agent builds. Without, the session do
 | --- | --- | --- | --- |
 | `review` | `"guided"` | yes | Summary of the result, and a guided review of the changes. The person approves or gives feedback. Work without changes in git gets the summary only |
 | | `"approval"` | | Summary of the result: major changes, what breaks, risks, known faults, what was not checked. The person approves |
-| | `"automated"` | | No review. The summary comes afterwards. Falls back to `"approval"` when Verify left a fault that breaks the plan, when a point of the plan was not proved in the way that the plan names, or when the result differs from the approved plan in a way that changes what the person gets. With `shipped_by = "person"`, the summary comes with the button |
+| | `"automated"` | | No review. The summary comes afterwards. Falls back to `"approval"` when Verify left a fault that breaks the plan, when a point of the plan was not proved in the way that the plan names, or when the result differs from the approved plan in a way that changes what the person gets. With `autonomy = "design"`, what the plan leaves to the agent is no such difference. With `"full"`, the plan as it was sent takes the place of the approved one, and it must have gone to Plannotator before the work began. With `shipped_by = "person"`, the summary comes with the button |
 | `shipped_by` | `"person"` | yes | The person merges or pushes, with a button |
 | | `"agent"` | | The agent merges or pushes exactly the version that was approved, or verified with `review = "automated"` |
 | `way` | `"pull-request"` | yes | The work is merged through a pull request. Build opens it as a draft and adds each finished piece |
@@ -158,6 +160,8 @@ The agent names each one to the person.
 | Mistake | What counts |
 | --- | --- |
 | The file is not valid TOML | The defaults, as without a file, and `autonomy = "phases"` |
+| The file or the main branch cannot be read, as when git is damaged, or when the server is out of reach and was never asked before | The same. A folder without git and a repo with nothing in it yet are no mistake |
+| `autonomy` in a table where it does not belong, such as `[default.build]`, `[build]` or `[Default]` | `"phases"` for that kind, else for all work, when the right place has no `autonomy` |
 | A value of `autonomy` that is not known | `"phases"` for that kind. Who reviews and ships stays as the file says |
 | A field or value under `build`, `verify` or `design` that is not known | The default of that field |
 | A field or value under `ship` that is not known | For that kind, the person reviews and ships |

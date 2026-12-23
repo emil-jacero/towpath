@@ -1,6 +1,8 @@
 # How far the agent goes by itself
 
-`repo.py settings` prints `autonomy`. The value counts for the whole thread, in every phase and for helpers. It is the person's word: follow it as it stands, also when you would ask more or less by yourself. This form alone says when to ask, when to wait and when to go on.
+`repo.py settings` prints `autonomy`. The value counts for the whole thread, in every phase and for helpers. It is the person's word: follow it as it stands, also when you would ask more or less by yourself. This form says when to ask, when to wait and when to go on.
+
+**When the person asks for something else in this thread,** such as "do it all by yourself": less freedom for you counts at once. More counts after one question, which names the value of the repo, the value they would get, and what changes with it. Ask it before anything else, and go on with what both values allow. Write their answer into the journal. It changes nothing about who reviews and ships.
 
 | | `phases` | `gates` | `design` | `full` |
 | --- | --- | --- | --- | --- |
@@ -18,7 +20,7 @@ They go to the person at every step, also at `full`. This is stronger than the t
 | --- | --- |
 | It cannot be undone, or others see it | deleting data, publishing |
 | It costs money | a paid service |
-| It changes what the person or the project decided | an entry in the project's decisions. Also when two things that the person said or approved contradict each other: which one holds is theirs |
+| It changes what the person or the project decided | an entry in the project's decisions. Also when two things that the person said or approved contradict each other: which one holds is theirs. At `design` this means the outline: they left the details of the plan to you, so a contradiction there is yours |
 | Security and private data | who gets access, what is stored about people |
 | It breaks something for those who use it today | a command with a new name, a file that can no longer be read |
 | The project comes to depend on it | a library, an outside service |
