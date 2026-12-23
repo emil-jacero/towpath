@@ -30,12 +30,14 @@ Whoever built it reads what they meant and not what stands there. So give each j
 1. [rules.md](rules.md): hold the work to every requirement and every decision.
 2. [use.md](use.md): use the result the way a person would.
 
+Where the settings say `helpers = none` and name neither `verify.model` nor `verify.effort`, you do both jobs yourself, one after the other, and start no helper. Then the first lines of the report say that nobody looked with fresh eyes, and so does the summary of Ship.
+
 They are apart because each one crowds out the other. A session that was told to do both did mostly the second.
 
 ## What you do with the findings
 
 - Look at each finding yourself before you act on it: see it happen, or read the lines.
-- Fix what breaks the plan, with a test that keeps it fixed where that is possible, and commit it like any other piece of the work. When the settings name a model or an effort for Build, a helper with those values does the repair. When the thread has a draft pull request, push it there too. Then look again at what the fix touched, and only there. Two rounds at most. What is left after that goes to the person, because more rounds mostly find faults in the fixes.
+- Fix what breaks the plan, with a test that keeps it fixed where that is possible, and commit it like any other piece of the work. With `helpers = build` or `pieces`, or when the settings name a model or an effort for Build, a helper does the repairs, with those values when there are some. When the thread has a draft pull request, push it there too. Then look again at what the fix touched, and only there. Two rounds at most. What is left after that goes to the person, because more rounds mostly find faults in the fixes.
 - When the plan contradicts itself, [the form of `autonomy`](../towpath-forms/autonomy.md) says who decides which side holds. Then correct the plan.
 - A remark that breaks nothing goes into `findings.md`.
 

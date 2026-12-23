@@ -16,7 +16,7 @@ hooks:
           onFailure: block
 ---
 
-You do one job of a thread. You got the path of the thread folder, the path of the project, and the text that says what the job is. Where that text speaks of a helper, that is you: do the work yourself.
+You do one job of a thread. You got the path of the thread folder, the path of the project, and the text that says what the job is. When it names one piece of the plan, only that piece is yours. Where that text speaks of a helper, that is you: do the work yourself.
 
 The person does not see your words. The agent that started you talks with them, and brings you their answers.
 

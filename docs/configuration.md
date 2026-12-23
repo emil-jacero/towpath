@@ -15,6 +15,7 @@ This is the whole set. Each field stands here with its default, or with an examp
 [default]
 autonomy = "gates"
 ask = ["irreversible", "spending", "decided", "security", "breaking", "dependency"]
+helpers = "checks"
 
 [default.build]
 model = "sonnet"            # example. Not set: the model of the session
@@ -51,9 +52,9 @@ words = "GLOSSARY.md"        # example. Not set: the place in use, else docs/wor
 
 | Table | Name | Holds |
 | --- | --- | --- |
-| `[default]` | fixed | How far the agent goes by itself, and what it always asks, for all work |
+| `[default]` | fixed | How far the agent goes by itself, what it always asks, and how many helpers it uses, for all work |
 | `[default.build]`, `[default.verify]`, `[default.ship]`, `[default.ship.release]` | fixed | Settings of one phase, for all work |
-| `[<kind>]` | chosen by the repo | A kind of work, such as `[docs]` or `[infra]`, with how far the agent goes in it and what it always asks |
+| `[<kind>]` | chosen by the repo | A kind of work, such as `[docs]` or `[infra]`, with the same fields as `[default]` |
 | `[<kind>.build]`, `[<kind>.verify]`, `[<kind>.ship]`, `[<kind>.ship.release]` | as the kind | Settings that differ for that kind |
 | `[design]` | fixed | Where the project keeps its decisions and words, for all kinds |
 
@@ -78,7 +79,7 @@ words = "GLOSSARY.md"        # example. Not set: the place in use, else docs/wor
 | `[docs]` with `when = "only documents change"`, and `[docs.ship]` with `review = "automated"` | Documents go out without a review. Everything else is reviewed as `[default.ship]` says |
 | `[infra]` with `when = "a server or a deployment changes"`, and `[infra.ship]` with `shipped_by = "person"` | The person ships changes to servers, also where the agent ships everything else |
 
-In the next four parts, `<kind>` is `default` or a kind of the repo.
+In the next five parts, `<kind>` is `default` or a kind of the repo.
 
 ## How far the agent goes: `[<kind>]`
 
@@ -118,6 +119,22 @@ The example: tenants of a house shall be able to swap laundry bookings.
 
 Each of the two counts for a whole thread. No program checks them: the agent keeps to them, as to every other word of the guides. The first message of a thread names both.
 
+## How many helpers: `[<kind>]`
+
+A helper is a second agent that the agent starts for one job. It begins without your conversation, reads the plan and the journal, does its job, and gives back a report. It never talks with you: its questions reach you through the agent that you talk with.
+
+| Field | Values | Default | Description |
+| --- | --- | --- | --- |
+| `helpers` | `"none"` | | The agent that you talk with does everything, the checks too. The report says that nobody looked with fresh eyes |
+| | `"checks"` | yes | It builds. Two helpers check the result, one against the plan, and one by using it |
+| | `"build"` | | One more helper builds, and repairs what the checks find |
+| | `"pieces"` | | One helper for each piece of the plan, one after the other, one for the repairs, and one for each larger search in Idea |
+
+- **More helpers** keep the conversation that you have small, so it stays clear for longer. They take longer and cost more, because each one reads the plan again.
+- **Fewer helpers** are quicker and cheaper. With `"none"`, the one who built the work also checks it, and sees less of its own faults.
+- A model or an effort that is named [for a phase](#kindbuild-kindverify) always means that a helper does that phase, also with `"none"` and `"checks"`.
+- [The guards](guards.md) hold in helpers too.
+
 ## `[<kind>.build]`, `[<kind>.verify]`
 
 | Field | Values | Default | Description |
@@ -125,7 +142,7 @@ Each of the two counts for a whole thread. No program checks them: the agent kee
 | `model` | `"opus"`, `"sonnet"`, `"haiku"`, `"fable"` | that of the session | Model that does the work of the phase |
 | `effort` | `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` | that of the session | Effort of that model. Not every model has every level |
 
-With one of them set for `build`, a helper agent builds. Without, the session does. Verify always runs in helpers. Its repairs run with the settings of `build`.
+With one of them set, helpers do that phase, whatever `helpers` says. The repairs of Verify run with the settings of `build`. With none set, `helpers` alone says who does the work, and a helper has the model of the session.
 
 ## `[<kind>.ship]`
 
@@ -186,7 +203,7 @@ A thread can differ from the file. Tell the agent in your own words, such as "as
 | `ship.release.branches` | any other list. One pattern less hides a release, and one more lets work go out without a review where the agent makes releases |
 | `ship.release.titles` | a list in which a pattern is missing that the file has |
 
-`build.model`, `build.effort`, `verify.model`, `verify.effort`, `design.decisions` and `design.words` are never looser.
+`helpers`, `build.model`, `build.effort`, `verify.model`, `verify.effort`, `design.decisions` and `design.words` are never looser.
 
 - **A press holds** for the values that the button showed, for that kind of work, in that thread, until it ends. When a value changes before you press, the button does nothing and says so.
 - **Back again:** tell the agent. It needs no press. To go further once more, it does.
@@ -215,6 +232,7 @@ The agent names each one to the person.
 | `autonomy` or `ask` in a table where it does not belong, such as `[default.build]`, `[build]` or `[Default]` | `"phases"` and all six for that kind, else for all work, where the right place does not say them |
 | A value of `autonomy` that is not known | `"phases"` for that kind. Who reviews and ships stays as the file says |
 | Anything in `ask` that is not one of the six names, or no list | All six for that kind |
+| A value of `helpers` that is not known | `"checks"` for that kind |
 | A field or value under `build`, `verify` or `design` that is not known | The default of that field |
 | A field or value under `ship` that is not known | For that kind, the person reviews and ships |
 | A kind without `when` | For that kind, the person reviews and ships |

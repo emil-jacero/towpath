@@ -43,7 +43,7 @@ CASES = [
     # stricter, or neither: at once
     *((f"at once: {pair}", FULL + AGENT, [O + pair], {pair.split("=")[0]: pair.split("=")[1].replace(",", ", ")}, set()) for pair in (
         "autonomy=phases", "ask=spending,security", "ship.shipped_by=person", "ship.release.dedicated=person", "ship.release.unified=person", "ship.release.titles=feat*,fix*",
-        "build.model=haiku", "build.effort=low", "verify.model=fable", "verify.effort=max", "design.decisions=docs/adr/", "design.words=WORDS.md")),
+        "helpers=none", "helpers=pieces", "build.model=haiku", "build.effort=low", "verify.model=fable", "verify.effort=max", "design.decisions=docs/adr/", "design.words=WORDS.md")),
     ("another list of the same length is looser", '[default]\nask = ["spending"]\n', [O + "ask=security"], {"ask": "spending, security"}, {"ask"}),
     ("the same value as the repo waits for nothing", None, [O + "autonomy=gates ask=" + SIX.replace(" ", "")], {"autonomy": "gates", "ask": SIX}, set()),
     # what a press covers

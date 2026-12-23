@@ -40,7 +40,7 @@ WHO, LIST, PLACE = ("person", "agent"), "a list of texts", "a path in the repo"
 ASK = ["irreversible", "spending", "decided", "security", "breaking", "dependency"]   # a list: any of them, or none
 MODEL = {"model": ("opus", "sonnet", "haiku", "fable"), "effort": ("low", "medium", "high", "xhigh", "max")}
 FIELDS = {
-    "<kind>": {"autonomy": ("phases", "gates", "design", "full"), "ask": ASK},   # these stand in [default] or a kind of work itself
+    "<kind>": {"autonomy": ("phases", "gates", "design", "full"), "ask": ASK, "helpers": ("none", "checks", "build", "pieces")},   # these stand in [default] or a kind of work itself
     "build": MODEL,
     "verify": MODEL,
     "ship": {"review": ("guided", "approval", "automated"), "shipped_by": WHO, "way": ("pull-request", "push")},
@@ -49,7 +49,7 @@ FIELDS = {
 }
 ALL = {("" if table == "<kind>" else table + ".") + field: good for table, fields in FIELDS.items() for field, good in fields.items()}
 CAREFUL = {"ship.review": "guided", "ship.shipped_by": "person", "ship.release.dedicated": "person", "ship.release.unified": "person"}
-DEFAULTS = {"autonomy": "gates", "ask": ASK} | CAREFUL | {"ship.way": "pull-request", "ship.release.branches": [], "ship.release.titles": []}
+DEFAULTS = {"autonomy": "gates", "ask": ASK, "helpers": "checks"} | CAREFUL | {"ship.way": "pull-request", "ship.release.branches": [], "ship.release.titles": []}
 SLOW = {"autonomy": "phases", "ask": ASK}   # counts when one of the two, or what may have been meant as it, was not understood
 EMPTY = "the server does not say which branch is its main one, as when it is still empty"
 NOT_A_KIND = ("idea", "build", "verify", "ship", "release")   # somebody forgot what stands before it
@@ -121,7 +121,7 @@ class Settings:
                 slow = SLOW if holds_slow(value) else slow   # they count for a whole thread, and was not understood here
                 out |= {f"{field}.{k}": v for k, v in self.fields(f"{name}.{field}", field, value, name if field == "ship" else None).items()}
             elif field in FIELDS["<kind>"]:
-                out |= self.fields(name, "<kind>", {field: value}) or {field: SLOW[field]}
+                out |= self.fields(name, "<kind>", {field: value}) or {field: (DEFAULTS | SLOW)[field]}
             elif field != "when" or name == "default":
                 self.mistake(f"{name}.{field}", "there is no such field here", name)
                 slow = SLOW
