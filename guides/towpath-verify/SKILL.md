@@ -1,8 +1,7 @@
 ---
 name: towpath-verify
-description: Towpath, phase 3. Find out whether the finished work does what the plan says.
+description: Towpath, phase 3. Find out whether the finished work does what the plan says. Only for a thread of Towpath that has a folder with a journal, never for an ordinary request.
 argument-hint: "[the name of a thread]"
-disable-model-invocation: true
 hooks:
   PreToolUse:
     - matcher: "Bash|Monitor|Agent"
@@ -37,7 +36,7 @@ They are apart because each one crowds out the other. A session that was told to
 
 - Look at each finding yourself before you act on it: see it happen, or read the lines.
 - Fix what breaks the plan, with a test that keeps it fixed where that is possible, and commit it like any other piece of the work. When the settings name a model or an effort for Build, a helper with those values does the repair. When the thread has a draft pull request, push it there too. Then look again at what the fix touched, and only there. Two rounds at most. What is left after that goes to the person, because more rounds mostly find faults in the fixes.
-- When the plan contradicts itself, ask the person which side holds, and correct the plan.
+- When the plan contradicts itself, [the form of `autonomy`](../towpath-forms/autonomy.md) says who decides which side holds. Then correct the plan.
 - A remark that breaks nothing goes into `findings.md`.
 
-**Done** when `reports/verify.md` stands, in [the report form](../towpath-forms/report.md): what holds and how that was seen, what was fixed, what is left, and what could not be checked here. Go on with `../towpath-ship/SKILL.md` without being asked.
+**Done** when `reports/verify.md` stands, in [the report form](../towpath-forms/report.md): what holds and how that was seen, what was fixed, what is left, and what could not be checked here. Go on without being asked: open the guide `towpath-ship` with the Skill tool, with the name of the thread. Where the settings say `autonomy = phases`, the person starts it: tell them to type `/towpath-ship <thread>`, and stop.
