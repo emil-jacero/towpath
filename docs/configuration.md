@@ -4,7 +4,8 @@
 
 - **Format:** TOML.
 - **Read from:** the default branch, as the server has it when work goes out. A change on another branch has no effect.
-- **Show what counts:** `~/.claude/skills/towpath-guards/repo.py settings [--kind <name>]`, in the repo. It asks the server. Without an answer, it shows what was last fetched and says so.
+- **Show what counts:** `~/.claude/skills/towpath-guards/repo.py settings [--thread <name>] [--kind <name>]`, in the repo. It asks the server. Without an answer, it shows what was last fetched and says so.
+- **For one thread:** each field but `when` can be different, as [the part on threads](#for-one-thread) says.
 
 ## Every setting
 
@@ -117,8 +118,6 @@ The example: tenants of a house shall be able to swap laundry bookings.
 
 Each of the two counts for a whole thread. No program checks them: the agent keeps to them, as to every other word of the guides. The first message of a thread names both.
 
-What you type can change it for one thread, such as "ask me about every detail" or "do it all by yourself". It counts at once when your words say what changes. When you ask for more and it is not clear how far, the agent asks once. Its first message says what counts in this thread and what the file has. Who reviews and ships stays as the file says.
-
 ## `[<kind>.build]`, `[<kind>.verify]`
 
 | Field | Values | Default | Description |
@@ -169,6 +168,41 @@ With one of them set for `build`, a helper agent builds. Without, the session do
 
 A path counts from the top folder of the repo. Not possible: a path that begins with `/` or `~`, or that holds `..`.
 
+## For one thread
+
+A thread can differ from the file. Tell the agent in your own words, such as "ask me about every detail" or "do it all by yourself". It says which values follow from that, and writes them down for this thread.
+
+- **More careful than the file:** it counts at once.
+- **Looser than the file:** it counts once you press a button in the Plannotator Inbox, or run its command in a terminal of your own. The button comes with a table of what changes. Until your press, the values of the file count. Words never take the place of the press, whatever they say.
+- **Anything else:** it counts at once.
+
+| Field | Looser is |
+| --- | --- |
+| `autonomy` | a step from `"phases"` towards `"full"` |
+| `ask` | a list in which a name is missing that the file has |
+| `ship.review` | a step from `"guided"` towards `"automated"` |
+| `ship.shipped_by`, `ship.release.dedicated`, `ship.release.unified` | `"agent"` in place of `"person"` |
+| `ship.way` | `"push"` in place of `"pull-request"` |
+| `ship.release.branches` | any other list. One pattern less hides a release, and one more lets work go out without a review where the agent makes releases |
+| `ship.release.titles` | a list in which a pattern is missing that the file has |
+
+`build.model`, `build.effort`, `verify.model`, `verify.effort`, `design.decisions` and `design.words` are never looser.
+
+- **A press holds** for the values that the button showed, in that thread, until it ends. When a value changes before you press, the button does nothing and says so.
+- **Back again:** tell the agent. It needs no press. To go further once more, it does.
+- **When the file changes,** the thread keeps what differs. A value that has become looser than the file waits for your press.
+
+The agent does it with these commands, in the project:
+
+| Command | What it does |
+| --- | --- |
+| `repo.py settings --thread <name>` | Prints what counts in this thread, what waits for a press, and the text of the button |
+| `repo.py override --thread <name> autonomy=design ask=spending,security` | Writes down what the thread wants. A list has commas, and `ask=none` is the empty one. `--drop <field>` goes back to the file |
+| `repo.py allow --thread <name> <fingerprint>` | Your press. It refuses when a session of Claude Code runs it |
+| `repo.py close --thread <name>` | Ends what you allowed, at the end of the thread |
+
+What the thread wants stands in `thread.toml` in its folder. What you allowed stands outside of it, in `~/.towpath/allowed/<project>/<thread>.json`, and moves into the folder when the thread ends. This protects against mistakes and habits, not against intent, [as the guards do](guards.md): a program with your rights can write that file.
+
 ## Mistakes
 
 The agent names each one to the person.
@@ -186,6 +220,8 @@ The agent names each one to the person.
 | A field that is not known, right under a kind | The same, and `"phases"` and all six where the kind does not say them, because the field may have been meant as one of the two |
 | One of these under `default` | The same for all work |
 | Anything else at the top of the file | For all work, the person reviews and ships. For a field there also `"phases"` and all six, where `[default]` does not say them |
+| A field or value in `thread.toml` that is not known, or a file that cannot be read | The value of the repo, for that field or for all |
+| The record of what you allowed cannot be read | Nothing is allowed. What is looser waits for a new press |
 
 ## Example
 

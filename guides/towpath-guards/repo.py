@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """What a repo says about Towpath in its file towpath.toml, and the way of finished work to its main branch.
 
-  repo.py settings [--kind <name>] [<folder>]     the values that count, then each line that was not understood
+  repo.py settings [--thread <name>] [--kind <name>] [<folder>]
+                                                  the values that count, then each line that was not understood
+  repo.py override --thread <name> [--kind <name>] <field>=<value> ... | --drop <field>
+                                                  what this thread wants to be different, or no longer wants
+  repo.py allow --thread <name> [--kind <name>] <fingerprint> [<folder>]
+                                                  the person's press on the card that the two above print
+  repo.py close --thread <name>                   the thread is at its end, and so is what was pressed for it
   repo.py note approved|verified --thread <name> [--kind <name>] <commit>
                                                   notes that this version may go out, and lists what goes out with it
   repo.py ship <commit>                           pushes a noted version to the main branch
@@ -9,10 +15,17 @@
 
 Only the file on the main branch counts. No file, a mistake in it and an answer that is missing all end in the careful
 way: the person ships. pre-push.py asks here too, so a push that the agent writes by itself is held to the same rules.
+
+A thread can differ from the file. What it wants stands in its folder, in thread.toml. A value that is stricter than the
+file counts at once. A looser one counts only once the person has pressed, and only their press writes that down, outside of
+the thread folder. So a wish is never a permission.
 """
+import contextlib
+import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -21,7 +34,8 @@ from pathlib import Path
 from urllib.parse import quote, unquote
 
 FILE, NOTES = "towpath.toml", "refs/towpath/notes"
-WHO, LIST = ("person", "agent"), "a list of texts"
+# Where the values of a field stand in a row, they go from the careful one to the loose one: `looser` relies on that.
+WHO, LIST, PLACE = ("person", "agent"), "a list of texts", "a path in the repo"
 ASK = ["irreversible", "spending", "decided", "security", "breaking", "dependency"]   # a list: any of them, or none
 MODEL = {"model": ("opus", "sonnet", "haiku", "fable"), "effort": ("low", "medium", "high", "xhigh", "max")}
 FIELDS = {
@@ -30,8 +44,9 @@ FIELDS = {
     "verify": MODEL,
     "ship": {"review": ("guided", "approval", "automated"), "shipped_by": WHO, "way": ("pull-request", "push")},
     "ship.release": {"dedicated": WHO, "unified": WHO, "branches": LIST, "titles": LIST},
-    "design": {"decisions": "a path in the repo", "words": "a path in the repo"},
+    "design": {"decisions": PLACE, "words": PLACE},
 }
+ALL = {("" if table == "<kind>" else table + ".") + field: good for table, fields in FIELDS.items() for field, good in fields.items()}
 CAREFUL = {"ship.review": "guided", "ship.shipped_by": "person", "ship.release.dedicated": "person", "ship.release.unified": "person"}
 DEFAULTS = {"autonomy": "gates", "ask": ASK} | CAREFUL | {"ship.way": "pull-request", "ship.release.branches": [], "ship.release.titles": []}
 SLOW = {"autonomy": "phases", "ask": ASK}   # counts when one of the two, or what may have been meant as it, was not understood
@@ -52,6 +67,23 @@ class Stop(Exception):
 def holds_slow(value):
     """Whether somebody wrote `autonomy` or `ask` in this table or in one below it"""
     return isinstance(value, dict) and (any(field in value for field in SLOW) or any(map(holds_slow, value.values())))
+
+
+def fits(good, value):
+    """Whether a value is one that the field can have"""
+    if isinstance(good, tuple):
+        return isinstance(value, str) and value in good
+    if isinstance(good, list):
+        return isinstance(value, list) and all(isinstance(v, str) and v in good for v in value)
+    if good is LIST:
+        return isinstance(value, list) and all(isinstance(v, str) and v.strip() for v in value)
+    return isinstance(value, str) and bool(value.strip()) and not value.startswith(("/", "~")) and ".." not in value.split("/")
+
+
+def wanted(good):
+    """The values that a field can have, in words"""
+    names = [f'"{g}"' for g in good]
+    return " or ".join(names) if isinstance(good, tuple) else "a list of " + ", ".join(names) if isinstance(good, list) else good
 
 
 class Settings:
@@ -112,16 +144,10 @@ class Settings:
                 out |= {f"release.{k}": v for k, v in self.fields(f"{where}.release", "ship.release", value, careful).items()}
             elif good is None:
                 self.mistake(f"{where}.{field}", "there is no such field here", careful)
-            elif isinstance(good, list) and isinstance(value, list) and all(isinstance(v, str) and v in good for v in value):
-                out[field] = value
-            elif good is LIST and isinstance(value, list) and all(isinstance(v, str) and v.strip() for v in value):
-                out[field] = value
-            elif table == "design" and isinstance(value, str) and value.strip() and not value.startswith(("/", "~")) and ".." not in value.split("/"):
-                out[field] = value
-            elif isinstance(good, tuple) and isinstance(value, str) and value in good:
+            elif fits(good, value):
                 out[field] = value
             else:
-                self.mistake(f"{where}.{field}", f"{json.dumps(value, ensure_ascii=False, default=str)} is not " + (" or ".join(f'"{g}"' for g in good) if isinstance(good, tuple) else "a list of " + ", ".join(f'"{g}"' for g in good) if isinstance(good, list) else good), careful)
+                self.mistake(f"{where}.{field}", f"{json.dumps(value, ensure_ascii=False, default=str)} is not " + wanted(good), careful)
         return out
 
     def of(self, kind="default"):
@@ -229,6 +255,243 @@ def newest(folder):
         why = " ".join(str(e).split())
     known = last_known(folder)
     return known, known and known.split("/", 2)[2], why
+
+
+# ---- what one thread wants to be different
+
+ROOT = Path.home() / ".towpath"
+SAYS = {   # for the card: what a field is about, and what a value means to the person
+    "autonomy": "How far the agent goes by itself", "ask": "What it always asks you", "ship.review": "Your look at the result", "ship.shipped_by": "Who brings it out", "ship.way": "How it goes out",
+    "ship.release.dedicated": "Who makes a release", "ship.release.unified": "Who ships work that makes a release", "ship.release.branches": "Branch names that mark a release", "ship.release.titles": "Titles that mark a release",
+    ("autonomy", "phases"): "you decide what a user notices, approve the plan and start each phase", ("autonomy", "gates"): "you decide what a user notices, and approve the plan",
+    ("autonomy", "design"): "you decide the outline and approve a short plan, the agent decides the rest", ("autonomy", "full"): "the agent decides, and does not wait for your yes to the plan",
+    ("ship.review", "guided"): "you go through the changes", ("ship.review", "approval"): "you read a summary and say yes", ("ship.review", "automated"): "nobody looks before it is out",
+    ("ship.way", "push"): "straight to the main branch, where no checks are waited for", ("ship.way", "pull-request"): "by a pull request",
+}
+
+
+def in_words(value, nothing="not set"):
+    return nothing if value is None else ", ".join(value) or "none" if isinstance(value, list) else value
+
+
+def looser(name, before, now):
+    """Whether the agent gets more freedom by a value than it had before"""
+    good = ALL[name]
+    if name == "ask":
+        return bool(set(before) - set(now))
+    if name == "ship.release.titles":
+        return bool(set(before) - set(now))   # work with such a title went to the person
+    if name == "ship.release.branches":
+        return set(before) != set(now)   # one less is no release any more, and one more needs no review where the agent makes releases
+    return name in SAYS and good.index(now) > good.index(before)
+
+
+def main_folder(folder):
+    """The main folder of the project, also from a worktree. Its name is that of the project among the threads"""
+    with contextlib.suppress(Stop):
+        inside = Path(git(folder, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+        return inside.parent if inside.name == ".git" else Path(git(folder, "rev-parse", "--path-format=absolute", "--show-toplevel"))
+    return Path(folder).resolve()
+
+
+def replace(path, text):
+    """Writes a file whole or not at all"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = path.with_name(f".{path.name}.{os.getpid()}")
+    new.write_text(text)
+    new.replace(path)
+
+
+class Thread:
+    """What a thread wants to be different from the file, and what the person allowed it. Broken files count as empty"""
+
+    def __init__(self, folder, name):
+        self.at = Path(name).expanduser().absolute() if "/" in (name or "").strip("./") else ROOT / "threads" / main_folder(folder).name / (name or "")
+        if not name or not re.fullmatch(r"\w[\w-]*", self.at.name) or ".." in self.at.parts:
+            raise Stop("--thread takes the name of the thread, in letters, digits and hyphens")
+        self.id, self.wrong = f"{self.at.parent.name}/{self.at.name}", []
+        self.file, self.record = self.at / "thread.toml", ROOT / "allowed" / self.at.parent.name / f"{self.at.name}.json"
+        self.wants, self.allowed, self.pressed = self.wishes(), {}, []
+        with contextlib.suppress(FileNotFoundError):
+            try:
+                record = json.loads(self.record.read_text())
+                self.allowed = {name: value for name, value in record["values"].items() if name in ALL and fits(ALL[name], value)}
+                self.pressed = list(record["pressed"])
+            except (ValueError, KeyError, TypeError, AttributeError, OSError) as e:
+                if isinstance(e, FileNotFoundError):
+                    raise
+                self.wrong.append(f"what the person allowed this thread, because {self.record} cannot be read. It counts as not allowed")
+
+    def wishes(self):
+        try:
+            data = tomllib.loads(self.file.read_text())
+        except FileNotFoundError:
+            return {}
+        except (ValueError, OSError) as e:
+            self.wrong.append(f"thread.toml of this thread, because it cannot be read: {e}. The values of the repo count")
+            return {}
+        flat, out = {}, {}
+
+        def flatten(table, before):
+            for name, value in table.items():
+                if isinstance(value, dict):
+                    flatten(value, f"{before}{name}.")
+                else:
+                    flat[before + name] = value
+        flatten(data, "")
+        for name, value in flat.items():
+            if name in ALL and fits(ALL[name], value):
+                out[name] = value
+            else:
+                self.wrong.append(f"{name} in thread.toml of this thread: " + (f"it is not {wanted(ALL[name])}" if name in ALL else "there is no such field") + ". The value of the repo counts")
+        return out
+
+    def over(self, base):
+        """The values of the repo with those of the thread laid over them, then what differs and counts, then what waits for the press"""
+        values, counts, waits = dict(base), {}, {}
+        for name, value in self.wants.items():
+            if value == base.get(name):
+                continue
+            free = not looser(name, base.get(name), value) or name in self.allowed and not looser(name, self.allowed[name], value)
+            (counts if free else waits)[name] = (base.get(name), value)
+            if free:
+                values[name] = value
+        return values, counts, waits
+
+    def save(self):
+        lines = "".join(f"{name} = {json.dumps(value, ensure_ascii=False)}\n" for name, value in self.wants.items())
+        replace(self.file, f"# What this thread wants to be different from {FILE} of its repo. `repo.py override` writes it.\n" + lines)
+
+    def save_record(self):
+        if self.allowed:
+            replace(self.record, json.dumps({"thread": self.id, "values": self.allowed, "pressed": self.pressed}, indent=1, ensure_ascii=False) + "\n")
+        elif self.record.exists():
+            self.record.unlink()
+
+
+def values_of(file, kind, thread=None):
+    """The values that count for a kind of work, in a thread or without one"""
+    base = file.of(kind) | {f"design.{field}": value for field, value in file.design.items()}
+    return thread.over(base)[0] if thread else base
+
+
+def session_thread(folder, session=None):
+    """The thread that a session worked on last, when it is one of this project"""
+    sessions = Path(os.environ.get("TOWPATH_SESSIONS") or ROOT / "sessions")
+    name = os.path.basename(session or os.environ.get("CLAUDE_CODE_SESSION_ID") or "")
+    with contextlib.suppress(OSError, IndexError):
+        at = (sessions / name).read_text().splitlines()[-1] if name else ""
+        if at and Path(at).parent.name == main_folder(folder).name:
+            return Thread(folder, at)
+    return None
+
+
+def note_session(thread):
+    """Notes for this session which thread it works on. The newest stands last"""
+    name = os.path.basename(os.environ.get("CLAUDE_CODE_SESSION_ID") or "")
+    if name:
+        path = Path(os.environ.get("TOWPATH_SESSIONS") or ROOT / "sessions") / name
+        old = path.read_text().splitlines() if path.exists() else []
+        if old[-1:] != [str(thread.at)]:
+            replace(path, "\n".join([line for line in old if line != str(thread.at)] + [str(thread.at)]) + "\n")
+
+
+def fingerprint(cards):
+    """Stands for what a press allows: for each thread its name, the kind of work, and each value with the one of the repo"""
+    whole = [[name, kind, sorted([field, before, now] for field, (before, now) in waits.items())] for name, kind, waits in cards]
+    return hashlib.sha256(json.dumps(whole, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def table(waits):
+    rows = [f"| {SAYS[name]} | " + " | ".join(f"`{in_words(v)}`" + (f": {SAYS[name, v]}" if isinstance(v, str) and (name, v) in SAYS else "") for v in pair) + " |" for name, pair in waits.items()]
+    return "\n".join(["| | The repo | This thread, after your press |", "| --- | --- | --- |", *rows])
+
+
+def card(folder, thread, kind, waits):
+    words = [str(Path(__file__).resolve()), "allow", "--thread", thread.at.name if thread.at.parent.parent == ROOT / "threads" else str(thread.at)]
+    words += (["--kind", kind] if kind != "default" else []) + [fingerprint([(thread.id, kind, waits)]), str(main_folder(folder))]
+    return "\n".join([
+        ":::run", f"Let the thread {thread.at.name} go further than the repo says", "", table(waits), "",
+        "It ends with this thread. The repo and other threads stay as they are. To take it back, say so: that needs no press.", "",
+        "```sh", shlex.join(words), "```", ":::"])
+
+
+def hand():
+    """How the person runs this by their own hand: by a button of the Inbox, or in a terminal. Else it raises Stop"""
+    no = "this is the person's own hand. Send them the card that `repo.py settings --thread` prints, and go on with what counts without it"
+    try:
+        pid = "self"
+        while pid not in ("0", "1"):
+            process = Path("/proc") / pid
+            status = dict(line.split(":\t", 1) for line in (process / "status").read_text().splitlines() if ":\t" in line)
+            program = ""
+            with contextlib.suppress(OSError):   # that of another user cannot be read
+                program = os.readlink(process / "exe")
+            if status["Name"].strip() == "claude" or re.search(r"/claude(-code)?(/|$)", program):
+                raise Stop(f"Not allowed: {no}")
+            pid = status["PPid"].strip()
+        unit = Path("/proc/self/cgroup").read_text().strip().rsplit("/", 1)[-1]
+    except (OSError, KeyError) as e:
+        raise Stop(f"Not allowed: it cannot be seen here who runs this ({e})") from e
+    if re.fullmatch(r"plannotator-\d+-ends-[0-9a-f-]+\.service", unit):
+        return "button"
+    if os.isatty(0):
+        return "terminal"
+    raise Stop(f"Not allowed: {no}")
+
+
+def override(folder, name, kind, pairs, drops):
+    thread, new = Thread(folder, name), {}
+    if not thread.at.is_dir():
+        raise Stop(f"there is no folder {thread.at}. The thread needs one first")
+    if thread.file.exists() and any("cannot be read" in line for line in thread.wrong if line.startswith("thread.toml")):
+        raise Stop(f"{thread.file} cannot be read. Put it right, or take it away")
+    if not pairs and not drops or not all("=" in pair for pair in pairs):
+        raise Stop("override takes <field>=<value>, such as autonomy=design ask=spending,security, or --drop <field>")
+    for field, value in [pair.split("=", 1) for pair in pairs] + [(field, None) for field in drops]:
+        if field not in ALL:
+            raise Stop(f"{field}: there is no such field. There is: {', '.join(ALL)}")
+        good = ALL[field]
+        if value is not None:
+            new[field] = value if isinstance(good, tuple) or good is PLACE else [] if value in ("", "none") else [v.strip() for v in value.split(",")]
+            if not fits(good, new[field]):
+                raise Stop(f"{field}: {value} is not {wanted(good)}")
+    for field in drops:
+        thread.wants.pop(field, None)
+        thread.allowed.pop(field, None)
+    for field, value in new.items():
+        thread.wants[field] = value
+        if field in thread.allowed and looser(field, value, thread.allowed[field]):   # less is wanted now, and more needs a new press
+            thread.allowed[field] = value
+    thread.save()
+    thread.save_record()
+    show(folder, kind, thread)
+
+
+def allow(folder, name, kind, seen):
+    by, thread = hand(), Thread(folder, name)
+    waits = thread.over(read(folder, kind)[1])[2]
+    if not waits:
+        raise Stop("Not allowed: nothing of this thread waits for a press. Its values have changed since the card was sent, or were allowed already")
+    if fingerprint([(thread.id, kind, waits)]) != seen:
+        raise Stop("Not allowed: the values have changed since the card was sent. Ask the agent for a new one")
+    thread.allowed |= {field: now for field, (_, now) in waits.items()}
+    thread.pressed.append({"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "by": by, "kind": kind, "card": seen, "values": waits})
+    thread.save_record()
+    print(f"Allowed for the thread {thread.at.name}, until it ends:\n\n{table(waits)}")
+
+
+def close(folder, name):
+    thread = Thread(folder, name)
+    if not thread.record.exists():
+        print("Nothing was allowed for this thread")
+        return
+    saved = thread.at / "saved/allowed.json"
+    while saved.exists():   # the thread was opened again after its end
+        saved = saved.with_name(f"{saved.stem}-again.json")
+    replace(saved, thread.record.read_text())
+    thread.record.unlink()
+    print(f"What the person allowed this thread has ended. It is kept in {saved}")
 
 
 # ---- may this version go out
@@ -366,7 +629,8 @@ def may_merge(folder, number):
 
 # ---- what is typed
 
-def show(folder, kind):
+def read(folder, kind):
+    """The file, the values of the repo for a kind of work, and the lines that say where they come from"""
     where, place, old, failed = None, None, None, None
     try:
         where, place, old = newest(folder)
@@ -374,7 +638,7 @@ def show(folder, kind):
     except Stop as e:
         file, failed = Settings(None), " ".join(str(e).split())
     try:
-        values, unknown = file.of(kind), None
+        values, unknown = values_of(file, kind), None
     except Stop as e:
         values, unknown = DEFAULTS | CAREFUL | SLOW, f"{e}. Until the kind is right, the person reviews and ships"
     # There may be a file that says `phases`, and it was not seen. A folder without git, and a repo with nothing in it, have none.
@@ -382,20 +646,35 @@ def show(folder, kind):
     if unseen:
         values = values | SLOW
         file.wrong.append(f"whether this repo has a {FILE}, because its main branch could not be read. Until it can, the person starts each phase")
+    if unknown:
+        file.wrong.append(unknown)
     place = place or ("this computer" if old else "this repo, which has no main branch yet")
-    print(f"{FILE} on {place}" + (f", for work of the kind {kind}" if kind != "default" else "") if file.there else f"No {FILE} could be read here, so the defaults count: {failed}" if failed else f"No {FILE} on {place}, so the defaults count")
+    head = [f"{FILE} on {place}" + (f", for work of the kind {kind}" if kind != "default" else "") if file.there else f"No {FILE} could be read here, so the defaults count: {failed}" if failed else f"No {FILE} on {place}, so the defaults count"]
     if old:
-        print(f"Not up to date, because the server did not answer. It counts as it was last fetched. The error: {old}")
-    print("\n".join(f"{name} = {', '.join(v) or 'none' if isinstance(v, list) else v}" for name, v in values.items() if name != "when"))
+        head.append(f"Not up to date, because the server did not answer. It counts as it was last fetched. The error: {old}")
+    return file, values, head
+
+
+def show(folder, kind, thread=None):
+    file, base, head = read(folder, kind)
+    values, counts, waits = thread.over(base) if thread else (base, {}, {})
+    print("\n".join(head))
+    print("\n".join(f"{name} = {in_words(v)}" for name, v in values.items() if name != "when" and not name.startswith("design.")))
     print("\n".join([f"{phase}.{field} = that of the session" for phase in ("build", "verify") for field in MODEL if f"{phase}.{field}" not in values]))
-    print("\n".join(f"design.{field} = {file.design.get(field, 'the place in use, else docs/' + field + '.md')}" for field in FIELDS["design"]))
-    for name, table in file.kinds.items():
+    print("\n".join(f"design.{field} = {values.get(f'design.{field}', 'the place in use, else docs/' + field + '.md')}" for field in FIELDS["design"]))
+    for name, own in file.kinds.items():
         if name != "default":
-            print(f"kind {name}: {table.get('when', 'no `when`')}")
-    for line in [*file.wrong, *([unknown] if unknown else [])]:
+            print(f"kind {name}: {own.get('when', 'no `when`')}")
+    for name, (before, now) in counts.items():
+        print(f"Only in this thread: {name} = {in_words(now)}. The repo says: {in_words(before)}" + (". The person allowed it" if looser(name, before, now) else ""))
+    for name, (before, now) in waits.items():
+        print(f"Waits for the person's press: {name} = {in_words(now)}. Until then {in_words(before)} counts")
+    for line in [*file.wrong, *(thread.wrong if thread else [])]:
         print(f"Not understood: {line}")
     if {"default", kind} & file.careful:
         print("Because of that the person reviews and ships this work")
+    if waits:
+        print(f"The card for the press. Send it as it stands:\n\n{card(folder, thread, kind, waits)}")
 
 
 def note(folder, state, thread, kind, version):
@@ -454,32 +733,50 @@ def gh_repo(folder, field):
 
 
 def main(words):
-    named = {}
-    for name in ("--kind", "--thread"):
-        for i, word in enumerate(words):
-            if word == name and i + 1 < len(words):
-                named[name] = words[i + 1]
-                words = words[:i] + words[i + 2:]
-                break
-            if word.startswith(name + "="):
-                named[name] = word.partition("=")[2]
-                words = words[:i] + words[i + 1:]
-                break
-    does, rest = (words + [""])[0], words[1:]
-    if does == "settings" and len(rest) < 2 and "--thread" not in named:
-        show(rest[0] if rest else ".", named.get("--kind", "default"))
-    elif does == "note" and len(rest) == 2 and rest[0] in ("approved", "verified"):
-        note(".", rest[0], named.get("--thread"), named.get("--kind"), rest[1])
-    elif does == "ship" and len(rest) == 1 and not named:
+    named, drops, rest = {}, [], []
+    words = list(words)
+    while words:
+        word = words.pop(0)
+        name, is_there, value = word.partition("=")
+        if name not in ("--kind", "--thread", "--drop") or not is_there and not words:
+            rest.append(word)
+            continue
+        value = value if is_there else words.pop(0)
+        if name == "--drop":
+            drops.append(value)
+        else:
+            named[name] = value
+    (does, *rest), kind, name = rest or [""], named.get("--kind", "default"), named.get("--thread")
+    if does == "settings" and len(rest) < 2 and not drops:
+        folder = rest[0] if rest else "."
+        thread = Thread(folder, name) if name is not None else None
+        if thread and not thread.at.is_dir():
+            raise Stop(f"there is no folder {thread.at}. The thread needs one first")
+        if thread:
+            note_session(thread)
+        show(folder, kind, thread)
+    elif does == "override" and name is not None:
+        override(".", name, kind, rest, drops)
+    elif does == "allow" and name is not None and len(rest) in (1, 2) and not drops:
+        allow(rest[1] if len(rest) == 2 else ".", name, kind, rest[0])
+    elif does == "close" and name is not None and not rest and not drops and "--kind" not in named:
+        close(".", name)
+    elif does == "note" and len(rest) == 2 and rest[0] in ("approved", "verified") and not drops:
+        note(".", rest[0], name, named.get("--kind"), rest[1])
+    elif does == "ship" and len(rest) == 1 and not named and not drops:
         ship(".", rest[0])
     else:
         sys.exit(__doc__)
 
 
-if __name__ == "__main__":
+def start(words):
     try:
-        main(sys.argv[1:])
+        main(words)
     except Stop as e:
         sys.exit(f"{e}" + (". This is the person's own act: give them the command on a button" if e.person else ""))
     except subprocess.TimeoutExpired as e:
         sys.exit(f"{e.cmd[0]} {e.cmd[1]} gave no answer in time. Look whether something went out")
+
+
+if __name__ == "__main__":
+    start(sys.argv[1:])

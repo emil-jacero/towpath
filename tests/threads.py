@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Tries what one thread changes about the settings of its repo.   python3 tests/threads.py
+
+Each case is a towpath.toml on the main branch of a throwaway repo, then steps: what the agent types, and P, the person's
+press on the card that is there at that moment. Everything lies in a throwaway home. The press itself is played here by
+taking the place of the question who runs the program. That question is asked for real at the end, and says no to a test.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+REPO = Path(__file__).resolve().parent.parent
+PROGRAM = REPO / "guides/towpath-guards/repo.py"
+PRESS = f"import sys; sys.dont_write_bytecode = True; sys.path.insert(0, {str(PROGRAM.parent)!r}); import repo; repo.hand = lambda: 'button'; repo.start(sys.argv[1:])"
+SIX = "irreversible, spending, decided, security, breaking, dependency"
+AGENT = '[default.ship]\nshipped_by = "agent"\n[default.ship.release]\ndedicated = "agent"\nunified = "agent"\nbranches = ["rel-*"]\ntitles = ["feat*"]\n'
+FULL = '[default]\nautonomy = "full"\nask = []\n'
+DOCS = '[docs]\nwhen = "only documents change"\nautonomy = "design"\n'
+PATTERNS = {"ship.release.branches": "rel-*", "ship.release.titles": "feat*"}
+O, P = "override ", "press"
+
+# what it is, the file, the steps, what counts then, what waits for the press
+CASES = [
+    ("nothing", None, [], {"autonomy": "gates", "ask": SIX, "ship.shipped_by": "person"}, set()),
+    # looser: only after the press
+    *((f"looser: {field}", file, [O + pair], {field: before}, {field}) for field, pair, before, file in (
+        ("autonomy", "autonomy=design", "gates", None), ("ask", "ask=spending", SIX, None), ("ask", "ask=none", SIX, None),
+        ("ship.review", "ship.review=approval", "guided", None), ("ship.shipped_by", "ship.shipped_by=agent", "person", None), ("ship.way", "ship.way=push", "pull-request", None),
+        ("ship.release.dedicated", "ship.release.dedicated=agent", "person", None), ("ship.release.unified", "ship.release.unified=agent", "person", None),
+        ("ship.release.titles", "ship.release.titles=none", "feat*", AGENT), ("ship.release.branches", "ship.release.branches=none", "rel-*", AGENT), ("ship.release.branches", "ship.release.branches=rel-*,x*", "rel-*", AGENT))),
+    *((f"pressed: {field}", file, [O + pair, P], {field: after}, set()) for field, pair, after, file in (
+        ("autonomy", "autonomy=design", "design", None), ("ask", "ask=spending", "spending", None), ("ask", "ask=none", "none", None),
+        ("ship.review", "ship.review=automated", "automated", None), ("ship.shipped_by", "ship.shipped_by=agent", "agent", None), ("ship.way", "ship.way=push", "push", None),
+        ("ship.release.dedicated", "ship.release.dedicated=agent", "agent", None), ("ship.release.unified", "ship.release.unified=agent", "agent", None),
+        ("ship.release.titles", "ship.release.titles=none", "none", AGENT), ("ship.release.branches", "ship.release.branches=rel-*,x*", "rel-*, x*", AGENT))),
+    # stricter, or neither: at once
+    *((f"at once: {pair}", FULL + AGENT, [O + pair], {pair.split("=")[0]: pair.split("=")[1].replace(",", ", ")}, set()) for pair in (
+        "autonomy=phases", "ask=spending,security", "ship.shipped_by=person", "ship.release.dedicated=person", "ship.release.unified=person", "ship.release.titles=feat*,fix*",
+        "build.model=haiku", "build.effort=low", "verify.model=fable", "verify.effort=max", "design.decisions=docs/adr/", "design.words=WORDS.md")),
+    ("another list of the same length is looser", '[default]\nask = ["spending"]\n', [O + "ask=security"], {"ask": "spending"}, {"ask"}),
+    ("the same value as the repo waits for nothing", None, [O + "autonomy=gates ask=" + SIX.replace(" ", "")], {"autonomy": "gates", "ask": SIX}, set()),
+    # what a press covers
+    ("one press for two", None, [O + "autonomy=full ask=none", P], {"autonomy": "full", "ask": "none", "ship.shipped_by": "person"}, set()),
+    ("some at once, some wait", '[default]\nautonomy = "design"\n', [O + "autonomy=phases ask=none"], {"autonomy": "phases", "ask": SIX}, {"ask"}),
+    ("one more after the press", None, [O + "autonomy=full", P, O + "ask=none"], {"autonomy": "full", "ask": SIX}, {"ask"}),
+    ("looser than what was pressed", None, [O + "autonomy=design", P, O + "autonomy=full"], {"autonomy": "gates"}, {"autonomy"}),
+    ("stricter than what was pressed", None, [O + "autonomy=full", P, O + "autonomy=design"], {"autonomy": "design"}, set()),
+    ("stricter, and back again", None, [O + "autonomy=full", P, O + "autonomy=design", O + "autonomy=full"], {"autonomy": "gates"}, {"autonomy"}),
+    ("a longer list, and back again", None, [O + "ask=none", P, O + "ask=spending", O + "ask=none"], {"ask": SIX}, {"ask"}),
+    ("dropped", None, [O + "autonomy=full", P, O + "--drop autonomy"], {"autonomy": "gates"}, set()),
+    ("dropped, and wanted again", None, [O + "autonomy=full", P, O + "--drop autonomy", O + "autonomy=full"], {"autonomy": "gates"}, {"autonomy"}),
+    ("dropped one of two", None, [O + "autonomy=full ask=none", P, O + "--drop=ask"], {"autonomy": "full", "ask": SIX}, set()),
+    ("closed", None, [O + "autonomy=full", P, "close"], {"autonomy": "gates"}, {"autonomy"}),
+    ("closed twice", None, [O + "autonomy=full", P, "close", "close"], {"autonomy": "gates"}, {"autonomy"}),
+    # the file changes meanwhile
+    ("the repo becomes stricter after the press", FULL, [O + "ship.shipped_by=agent", P, "file " + '[default]\nautonomy = "phases"\n'], {"autonomy": "phases", "ship.shipped_by": "agent"}, set()),
+    ("the repo becomes stricter than the thread wants", FULL, [O + "autonomy=design", "file " + '[default]\nautonomy = "phases"\n'], {"autonomy": "phases"}, {"autonomy"}),
+    # kinds of work
+    ("a kind, looser than its own value", DOCS, [O + "--kind docs autonomy=full"], {"autonomy": "design"}, {"autonomy"}),
+    ("a kind, stricter than its own value", DOCS, [O + "--kind docs autonomy=gates"], {"autonomy": "gates"}, set()),
+    # files that are broken
+    ("thread.toml is broken", None, [O + "autonomy=full", P, "write thread.toml autonomy = "], {"autonomy": "gates"}, set()),
+    ("a wrong value in thread.toml", FULL, ['write thread.toml autonomy = "phases"\nask = ["spendin"]'], {"autonomy": "phases", "ask": "none"}, set()),
+    ("an unknown field in thread.toml", FULL, ['write thread.toml plan.length = "x"'], {"autonomy": "full"}, set()),
+    ("the record of the press is broken", None, [O + "autonomy=full", P, "break"], {"autonomy": "gates"}, {"autonomy"}),
+    ("the record is a list", None, [O + "autonomy=full", P, "break []"], {"autonomy": "gates"}, {"autonomy"}),
+    ("a file of the repo that is broken", "[default", [O + "autonomy=gates"], {"autonomy": "phases"}, {"autonomy"}),
+]
+REFUSED = [  # what `override` does not take, and what it says
+    ("autonomy=ful", '"phases" or "gates"'), ("ask=spending,securty", '"spending"'), ("plan=x", "no such field"), ("when=x", "no such field"), ("autonomy", "<field>=<value>"),
+    ("design.words=/etc/x", "a path in the repo"), ("--drop plan", "no such field"), ("", "<field>=<value>"),
+]
+
+
+def sh(folder, text):
+    env = {"PATH": os.environ["PATH"], "HOME": str(folder), "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@localhost", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@localhost"}
+    done = subprocess.run(["bash", "-ec", text], cwd=folder, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    assert done.returncode == 0, (text, done)
+    return done.stdout.strip()
+
+
+class House:
+    """A home with one repo, its server, and one thread"""
+
+    def __init__(self, at, text):
+        at.mkdir()
+        self.at, self.thread = at, at / ".towpath/threads/laundry/swap"
+        sh(at, "git init -q --bare -b trunk far; git clone -q far laundry 2>/dev/null; cd laundry; git switch -q -c trunk; mkdir sub; echo a > sub/a; git add .; git commit -qm a; git push -q origin trunk; git remote set-head origin -a")
+        self.thread.mkdir(parents=True)
+        if text is not None:
+            self.file(text)
+
+    def file(self, text):
+        (self.at / "laundry/towpath.toml").write_text(text)
+        sh(self.at / "laundry", "git add .; git commit -qm settings; git push -q origin HEAD:trunk")
+
+    def call(self, *words, press=False, folder="laundry", session="s1", **more):
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.at), "LANG": "C.UTF-8", "CLAUDE_CODE_SESSION_ID": session} | more
+        program = [sys.executable, "-c", PRESS] if press else [str(PROGRAM)]
+        done = subprocess.run([*program, *words], cwd=self.at / folder, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        assert "Traceback" not in done.stderr, (words, done.stderr)
+        return done.returncode, done.stdout + done.stderr
+
+    def card(self, said):
+        """The words after repo.py in the command on the card"""
+        found = re.findall(r"^(\S+/repo\.py allow .+)$", said, re.M)
+        assert len(found) == 1, said
+        return subprocess.run(["bash", "-c", f"printf '%s\\n' {found[0]}"], capture_output=True, text=True).stdout.splitlines()[1:]
+
+    def settings(self, *more, **how):
+        code, said = self.call("settings", "--thread", "swap", *more, **how)
+        assert code == 0, said
+        lines = said.splitlines()
+        return dict(l.split(" = ", 1) for l in lines if re.match(r"[a-z._]+ = ", l)), {re.search(r": (\S+) = ", l)[1] for l in lines if l.startswith("Waits for the person's press: ")}, said
+
+    def step(self, step):
+        does, _, rest = step.partition(" ")
+        if does == "override":
+            code, said = self.call("override", "--thread", "swap", *rest.split())
+        elif does == P:
+            code, said = self.call(*self.card(self.settings()[2]), press=True, folder=".")
+        elif does == "close":
+            code, said = self.call("close", "--thread", "swap")
+        elif does == "file":
+            code, said = 0, self.file(rest)
+        elif does == "write":
+            name, _, text = rest.partition(" ")
+            code, said = 0, (self.thread / name).write_text(text)
+        elif does == "break":
+            code, said = 0, (self.at / ".towpath/allowed/laundry/swap.json").write_text(rest or "{")
+        assert code == 0, (step, said)
+
+
+def one(top, i, case):
+    name, text, steps, counts, waits = case
+    house = House(top / str(i), text)
+    for step in steps:
+        house.step(step)
+    kind = ["--kind", "docs"] if any("--kind docs" in s for s in steps) else []
+    values, waiting, said = house.settings(*kind)
+    out = [f"{name}: {field} = {values.get(field)}" for field, value in counts.items() if values.get(field) != value]
+    if waiting != waits:
+        out.append(f"{name}: waits: {waiting}")
+    broken = "broken" in name or "in thread.toml" in name or "is a list" in name
+    if broken != ("Not understood" in said):
+        out.append(f"{name}: {said}")
+    return out
+
+
+def refused(top):
+    house, wrong = House(top / "refused", None), []
+    for words, says in REFUSED:
+        code, said = house.call("override", "--thread", "swap", *words.split())
+        if not code or says not in said or (house.thread / "thread.toml").exists():
+            wrong.append(f"override {words}: {code} {said}")
+    for thread, says in (("none", "no folder"), ("../x", "name of the thread"), ("a b", "name of the thread")):
+        code, said = house.call("override", "--thread", thread, "autonomy=full")
+        if not code or says not in said:
+            wrong.append(f"override in the thread {thread}: {code} {said}")
+    return wrong
+
+
+def presses(top):
+    """What a press covers, and who can press"""
+    house, wrong = House(top / "presses", None), []
+
+    def expect(name, good, fine):
+        if not fine:
+            wrong.append(f"{name}: {good}")
+
+    house.step(O + "autonomy=full ask=none")
+    said = house.settings()[2]
+    card, old = said[said.index(":::run"):], house.card(said)
+    expect("the card names both values and what the repo says", card, all(w in card for w in ("gates", "full", "spending", "swap", "The repo", "ends with this thread")) and card.count("```") == 2 and card.rstrip().endswith(":::"))
+    expect("the first words of settings and of override are the same card", "", card in house.call("override", "--thread", "swap", "ask=none")[1])
+    code, out = house.call(*old)
+    expect("the agent presses by itself", out, code and "the person's own hand" in out and house.settings()[1] == {"autonomy", "ask"})
+    code, out = house.call("settings", "--thread", "swap", press=True)
+    expect("a look is no press", out, not (house.at / ".towpath/allowed").exists())
+    house.step(O + "ask=spending")
+    code, out = house.call(*old, press=True)
+    expect("the values changed after the card", out, code and "changed since" in out and house.settings()[1] == {"autonomy", "ask"})
+    house.file('[default]\nautonomy = "phases"\n')
+    newer = house.card(house.settings()[2])
+    house.file('[default]\nautonomy = "design"\n')
+    code, out = house.call(*newer, press=True)
+    expect("the repo changed after the card", out, code and "changed since" in out)
+    code, out = house.call(*house.card(house.settings()[2]), press=True, folder=".")
+    expect("the press says what it allowed", out, not code and "Allowed" in out and "full" in out and "spending" in out)
+    record = json.loads((house.at / ".towpath/allowed/laundry/swap.json").read_text())
+    expect("the record", record, record["values"] == {"autonomy": "full", "ask": ["spending"]} and record["pressed"][0]["by"] == "button" and len(record["pressed"]) == 1)
+    code, out = house.call(*house.card(said), press=True)
+    expect("an old card after the press", out, bool(code))
+    # another thread, another session, another folder, a worktree
+    (house.at / ".towpath/threads/laundry/other").mkdir()
+    code, out = house.call("settings", "--thread", "other")
+    expect("another thread", out, "autonomy = design" in out and f"ask = {SIX}" in out)
+    expect("without a thread", "", "autonomy = design" in house.call("settings")[1])
+    sh(house.at / "laundry", "git worktree add -q ../elsewhere/tree")
+    for folder in ("laundry/sub", "elsewhere/tree"):
+        expect(f"from {folder}", "", house.settings(folder=folder, session="s2")[0]["autonomy"] == "full")
+    expect("by the path of the thread", "", "autonomy = full" in house.call("settings", "--thread", str(house.thread), folder="laundry")[1])
+    # which thread a session works on
+    note = house.at / ".towpath/sessions/s1"
+    expect("the session knows its last thread", note.read_text(), note.read_text().splitlines()[-1] == str(house.thread) and str(house.thread.parent / "other") in note.read_text())
+    house.call("settings", "--thread", "other")
+    expect("and the newer one after it", note.read_text(), note.read_text().splitlines()[-1].endswith("/other") and len(note.read_text().splitlines()) == 2)
+    # the end
+    house.step("close")
+    expect("the record moves into the thread", "", (house.thread / "saved/allowed.json").exists() and not (house.at / ".towpath/allowed/laundry/swap.json").exists())
+    # without git
+    (house.at / "letters").mkdir()
+    (house.at / ".towpath/threads/letters/invite").mkdir(parents=True)
+    code, out = house.call("override", "--thread", "invite", "autonomy=phases", folder="letters")
+    expect("a project without git", out, not code and "autonomy = phases" in out)
+    return wrong
+
+
+def who(top):
+    """The question who runs it, asked for real. Neither a button nor a terminal: the answer has to be no"""
+    house = House(top / "who", None)
+    house.step(O + "autonomy=full")
+    code, out = house.call(*house.card(house.settings()[2]))
+    return [] if code and "the person's own hand" in out else [f"a test could press: {out}"]
+
+
+with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor(8) as pool:
+    top = Path(temp).resolve()
+    wrong = [w for job in [pool.submit(one, top, i, case) for i, case in enumerate(CASES)] + [pool.submit(f, top) for f in (refused, presses, who)] for w in job.result()]
+print("\n".join(wrong) or f"All right: {len(CASES)} threads got what counts for them, looser values waited for the press, {len(REFUSED)} wrong ones were refused, and nobody but the person can press")
+sys.exit(bool(wrong))
