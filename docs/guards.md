@@ -20,11 +20,12 @@ The order matters, because each stop has a price. A guard that reads the text of
 | Merging a pull request, making a release, changing a branch over GitHub's interface | 2 and 3 | The same button. The guard `leave-to-person.py` stops the agent's own try |
 | Letting a thread go further than its repo says | 2 and 3 | A button of its own, whatever the person said in words. `repo.py allow` refuses when a session of Claude Code stands above it, and `leave-to-person.py` stops the agent's own try |
 | Anything on a real system that cannot be undone, such as deleting data | 2 | The same button. No program checks it |
+| Losing what was said and done in a thread, because Claude Code deletes old sessions | 1 | The keeper `archive.py` copies the sessions and the messages into the thread folder when the thread ends |
 | Losing the state of the thread when a conversation is shortened | 1 | The journal is written as things happen. Whether a keeper is needed too is open |
 
 They protect against mistakes and habits, not against intent. The note that a version was approved is the agent's word, and so is the kind of work. An agent that wants to get round them can. **What must hold in every case belongs where the act arrives, such as a protected main branch on GitHub.** For a private project that needs a paid plan there.
 
-## The four programs
+## The five programs
 
 They stand in [`guides/towpath-guards/`](../guides/towpath-guards/) and are installed with the guides. Each guide names the first two in its head, and so does [the helper type of Towpath](../guides/towpath-worker.md), as [hooks of a skill](https://code.claude.com/docs/en/hooks#hooks-in-skills-and-agents). So they run in a session from the moment a guide is opened there, and in no other session. The two that stop something also stand in the settings of Claude Code, because the hooks of a guide do not run in other helpers, nor after a session was closed and resumed.
 
@@ -35,6 +36,8 @@ They stand in [`guides/towpath-guards/`](../guides/towpath-guards/) and are inst
 **`pre-push.py`** gets the real branches and commits from git, so the spelling of the command does not matter.
 
 **`repo.py`** reads `towpath.toml`, for the guides and for `pre-push.py`, so that the two cannot understand the file differently. It lays over it what a thread wants to be different, and keeps what the person pressed for. It also brings finished work out, as the next part says.
+
+**`archive.py`** is run by Ship at the end of a thread, and by the guides when a new one starts. It copies the sessions of the thread and its conversation into `saved/`, compares each copy with its original, and archives the conversation when that is wanted. A copy is never replaced by one that lacks something, and nothing is deleted. The sessions are those that `repo.py settings --thread` noted, and those that wrote in the conversation. It is the only program of these that knows commands of the Plannotator Inbox. [What it does with each value](configuration.md#the-end-of-a-thread-kind) stands in the reference.
 
 ### What the agent may bring out
 

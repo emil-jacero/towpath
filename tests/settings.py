@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parent.parent
 PROGRAM = REPO / "guides/towpath-guards/repo.py"
 SIX = "irreversible, spending, decided, security, breaking, dependency"
 DEFAULTS = {
-    "autonomy": "gates", "ask": SIX, "helpers": "checks",
+    "autonomy": "gates", "ask": SIX, "helpers": "checks", "archive": "ask",
     "ship.review": "guided", "ship.shipped_by": "person", "ship.way": "pull-request", "ship.release.dedicated": "person", "ship.release.unified": "person",
     "ship.release.branches": "none", "ship.release.titles": "none", "design.decisions": "the place in use, else docs/decisions.md", "design.words": "the place in use, else docs/words.md",
 } | {f"{phase}.{field}": "that of the session" for phase in ("build", "verify") for field in ("model", "effort")}
@@ -118,6 +118,8 @@ CASES = [
     ("helpers as a number", '[default]\nhelpers = 0\n', "default", {}, ["default.helpers"]),
     ("a mistake in helpers in one kind", '[default]\nhelpers = "none"\n' + DOCS + 'helpers = true\n', "docs", {}, ["docs.helpers"]),
     ("a kind takes the model of the repo away", '[default.build]\nmodel = "sonnet"\neffort = "low"\n' + DOCS + '[docs.build]\nmodel = "session"\n', "docs", {"build.effort": "low"}, []),
+    *((f"archive = {value}", f'[default]\narchive = "{value}"\n' + LOOSE, "default", IS_LOOSE | {"archive": value}, []) for value in ("ask", "yes", "no")),
+    ("a wrong value of archive in one kind", '[default]\narchive = "yes"\n' + DOCS + 'archive = true\n', "docs", {}, ["docs.archive"]),
     ("helpers in [default.build]", '[default]\nautonomy = "full"\n[default.build]\nhelpers = "none"\n', "default", {"autonomy": "full"}, ["default.build.helpers"]),
     ("ask in [default.ship]", '[default.ship]\nask = ["spending"]\n', "default", SLOW, ["default.ship.ask"]),
     *((f"autonomy in [{table}]", f'[{table}]\nautonomy = "phases"\n', "default", SLOW, [name]) for table, name in
@@ -279,8 +281,9 @@ def reference(top):
                 wrong.append(f"the reference is wrong about what is looser: {name}: {says}")
             if not isinstance(good, tuple) and (not repo.looser(name, ["a", "b"], ["a"]) or repo.looser(name, ["a"], ["a", "b"]) != ("any other" in says)):
                 wrong.append(f"the reference is wrong about what is looser: {name}: {says}")
-    if f'| A value of `helpers` that is not known | `"{repo.DEFAULTS["helpers"]}"` for that kind |' not in text:
-        wrong.append("the reference is wrong about a mistake in helpers")
+    for field in ("helpers", "archive"):
+        if f'| A value of `{field}` that is not known | `"{repo.DEFAULTS[field]}"` for that kind |' not in text:
+            wrong.append(f"the reference is wrong about a mistake in {field}")
     whole, example = re.findall(r"```toml\n(.*?)```", text, re.S)
     shown = repo.Settings(whole.encode())
     fields = {f"{table}.{field}".removeprefix("<kind>.") for table in repo.FIELDS for field in repo.FIELDS[table]}

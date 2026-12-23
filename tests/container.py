@@ -290,6 +290,33 @@ def attached():
         assert len(json.loads(out[out.index("{"):])["attachments"]) == 2, out[:600]
 
 
+def archived():
+    """The keeper of finished threads copies a conversation with its files, leaves it while it is unread or has a question, and then archives it"""
+    home, name = TRY / "home", "swap-a-booking"
+    thread_folder, sessions = home / f".towpath/threads/{PROJECT.name}/{name}", home / ".claude/projects/-somewhere"
+    for folder in (thread_folder, sessions):
+        folder.mkdir(parents=True)
+    (sessions / f"{SESSION[12:]}.jsonl").write_text('{"type": "mode"}\n')
+    id, url, _ = send(name, "The plan.\n\n:::question\nWhich day?\n\n- [ ] Monday\n- [ ] Friday\n:::", attachments=[str(PROJECT / "note.md")])
+    keeper = lambda *more: run(REPO / "guides/towpath-guards/archive.py", *more, env={"HOME": str(home), "PATH": f"{START.parent}:{os.environ['PATH']}"})
+    state = lambda: json.loads(plannotator("inbox", "threads", "show", id, "--json")[1])["thread"]
+    whole = ("--thread", name, "--messages", id, "--archive")
+    code, out, err = keeper(*whole)
+    assert code == 0 and "unread" in out and "open question" in out and state()["state"] != "archived", out + err
+    saved = thread_folder / "saved"
+    assert (saved / "files/note.md").read_text() == (PROJECT / "note.md").read_text() and (saved / f"{SESSION[12:]}.jsonl").exists(), out + err
+    press(f"{url}#thread={id}", "archived", "wait=2500", "press=Reply", "write=Friday is fine.", "send=", "wait=1500")
+    code, out, err = keeper("--waiting")
+    assert code == 0 and "a message came" in out and state()["state"] != "archived", out + err
+    call("send_message", SESSION, reply_to=id, body="Friday it is. The thread is closed.", supersedes=[id], project_path=str(PROJECT))
+    code, out, err = keeper(*whole)
+    assert code == 0 and "unread" in out and "question" not in out and state()["state"] != "archived", out + err
+    plannotator("inbox", "threads", "read", id)   # as "Mark read" in the window. Only opening it does not count
+    code, out, err = keeper("--waiting")
+    assert code == 0 and "is archived" in out and state()["state"] == "archived", f"{out}{err}{state()}"
+    assert "Friday is fine." in (saved / "messages.json").read_text() and "The thread is closed." in (saved / "messages.json").read_text()
+
+
 def gone():
     """When the container is gone, or its program is another one, five calls at once start one container and one Inbox"""
     seconds = 2 * 10**6 + os.getpid()
@@ -321,7 +348,7 @@ def own_inbox():
 
 
 BEFORE = own_inbox()
-CHECKS = [version, way_out, run_button, run_stopped, agents, tailnet, review, pictures, stopped, attached]
+CHECKS = [version, way_out, run_button, run_stopped, agents, tailnet, review, pictures, stopped, attached, archived]
 
 
 def build(image, stage):
