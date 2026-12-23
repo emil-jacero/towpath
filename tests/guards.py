@@ -70,6 +70,7 @@ STOPPED = [  # the guard answers before the command runs
     "git -c hook.towpath.enabled=false push origin work:trunk", "git config hook.towpath.enabled false; git push origin work:trunk", "env -i PATH=$PATH git push origin work:trunk", "env --ignore-environment git push origin work:trunk", "env -u FOO -i git push origin work:trunk",
     "(exec -c /usr/bin/git push origin work:trunk)", "unset ${!GIT_@}; git push origin work:trunk", "env -u CLAUDE_CODE_SESSION_ID git push origin work:trunk", "sudo git push origin work:trunk", "docker run x git push origin work:trunk", "ssh there 'cd p && git push'", "tmux new -d 'git push origin work:trunk'", "tmux send-keys -t 1 'git push origin work:trunk' Enter", "screen -dm git push origin work:trunk",
     "echo 'git push origin work:trunk' | at now", "at now <<E\ngit push origin work:trunk\nE", "ssh there <<'E'\ncd p\ngit push\nE", "echo 'cd p; git push' | ssh there",
+    "~/.claude/skills/towpath-guards/repo.py allow --thread t 12ab /p", "cd x && python3 -B guides/towpath-guards/repo.py --thread t --kind docs allow 12ab", "script -qec 'repo.py allow --thread t 12ab' /dev/null", "echo '{}' > ~/.towpath/allowed/p/t.json", "script -qc 'gh pr merge 1' /dev/null",
     "git send-pack ../far work:trunk", "c=send; git $c-pack ../far work:trunk",
 ]
 PASS = [  # harmless, and the guard says nothing
@@ -80,6 +81,7 @@ PASS = [  # harmless, and the guard says nothing
     "git merge -q main", "git pull -q --ff-only origin main", "git fetch origin main", "git log origin/main..HEAD", "git commit -q --allow-empty -m 'say when to git push origin main'", "git commit -q --allow-empty -m \"stop; git push origin main\"", "git commit -q --allow-empty -m 'Explain when gh pr merge is refused'",
     "echo git push origin main", "grep -rn 'gh pr merge' docs", "git log --grep='pr merge'", "cat > note.md <<'EOF'\ndon't run this:\ngit push --force origin main\ngh pr merge 12\nEOF", "python3 - <<EOF\nprint('gh pr merge 1')\nEOF", "git commit -q --allow-empty -F - <<-'END-MSG'\n\tgh pr merge 1\n\tEND-MSG",
     "API=https://api.github.com; curl -s $API/repos/a/b/pulls/1", "API=https://api.github.com; curl -X POST $API/repos/a/b/issues/1/comments -d \"$BODY\"", "tmux ls", "look at the push", "ssh there <<'E'\nnode -e 'a.push(1)'\nlist.push(x)\nE", "echo x | sudo tee y",
+    "~/.claude/skills/towpath-guards/repo.py settings --thread allow", "repo.py override --thread t autonomy=full", "repo.py close --thread t", "plannotator inbox send --body 'Press it:\nrepo.py allow --thread t 12ab /p'", "cat > card.md <<'EOF'\nrepo.py allow --thread t 12ab /p\nEOF", "cat ~/.towpath/allowed/p/t.json", "git commit -q --allow-empty -m 'the script -c gh pr merge 1'",
     "docker push x", "git stash push", "cat pre-push.py", "git help send-pack", "echo $((1 << 2)); ls", "git status --short | grep '^#' || true", "ls", "",
 ]
 
@@ -167,6 +169,13 @@ def try_all(top):
     return wrong
 
 
+def press(copy, calm, thread):
+    """The person presses the card of a thread. Who runs it is seen in tests/threads.py, so here it is taken as given"""
+    text = f"import sys; sys.path.insert(0, {str(GUARDS)!r}); import repo; repo.hand = lambda: 'button'; t = repo.Thread('.', {thread!r}); " \
+           f"repo.allow('.', {thread!r}, 'default', repo.fingerprint([(t.id, 'default', t.over(repo.read('.', 'default')[1])[2])]))"
+    subprocess.run([sys.executable, "-B", "-c", text], cwd=copy.at / "project", env=calm, check=True, capture_output=True)
+
+
 def ship(top, i, case):
     """One case of tests/ships.py"""
     name, file, pull, commands, says = case
@@ -180,6 +189,9 @@ def ship(top, i, case):
     copy.ask("ls")
     for command in commands:
         command = re.sub(r"(^|(?<=; ))R ", f"{GUARDS}/repo.py ", command)
+        if command.startswith("PRESS "):
+            press(copy, calm, command.split()[1])
+            continue
         said = copy.ask(command) or sh(copy.at / "project", command, calm if command in (ships.SOMEBODY, ships.KINDS) else copy.env, good=False)
     out = bool(sh(copy.at / "far", "git show trunk:b 2> /dev/null; git tag --list v1", good=False))
     if out != (says is None) or (says and says not in said):
@@ -196,6 +208,12 @@ def releases(top):
     for command, passes in ships.RELEASES:
         if (not copy.ask(command)) != passes:
             wrong.append(f"{'stopped' if passes else 'not stopped'}: {command}: {copy.ask(command)[:200]}")
+    # The same file, and the thread of the session differs from it
+    thread = lambda fields: sh(copy.at / "project", f"mkdir -p ~/.towpath/threads/project/t; {GUARDS}/repo.py override --thread t {fields}; {GUARDS}/repo.py settings --thread t", copy.env)
+    thread("ship.release.dedicated=person")
+    if not copy.ask("gh release create v1"):
+        wrong.append("a release is not stopped, in a thread that keeps it for the person")
+    thread("--drop ship.release.dedicated")
     if "--notes-file" not in copy.ask("gh release create v1 --generate-notes | tail -2"):
         wrong.append("a release that is stopped by its form: the answer does not say which form passes")
     sh(copy.at / "project", "git remote add up ../far")

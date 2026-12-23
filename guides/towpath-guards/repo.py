@@ -379,7 +379,7 @@ def session_thread(folder, session=None):
     """The thread that a session worked on last, when it is one of this project"""
     sessions = Path(os.environ.get("TOWPATH_SESSIONS") or ROOT / "sessions")
     name = os.path.basename(session or os.environ.get("CLAUDE_CODE_SESSION_ID") or "")
-    with contextlib.suppress(OSError, IndexError):
+    with contextlib.suppress(OSError, IndexError, Stop):
         at = (sessions / name).read_text().splitlines()[-1] if name else ""
         if at and Path(at).parent.name == main_folder(folder).name:
             return Thread(folder, at)
@@ -505,6 +505,12 @@ def notes(folder, commit):
     return out
 
 
+def threads_of(folder, noted):
+    """The threads whose own values count for a version: those that noted it, else the one that this session works on"""
+    names = sorted({ref.removeprefix(NOTES + "/").split("/")[0] for _, _, ref in noted})
+    return [Thread(folder, name) for name in names] or [session_thread(folder)]
+
+
 def changes_settings(folder, commit, now):
     """Whether the version brings another settings file than it began with"""
     began = git(folder, "merge-base", "--all", now, commit).split()
@@ -516,15 +522,18 @@ def may_go_out(folder, commit, now, way, titles=()):
     if not is_here(folder, now):
         raise Stop("the main branch has moved on the server, so fetch first")
     file, noted = settings_in(folder, now), notes(folder, commit)
-    kinds = {kind for kind, _, _ in noted}
+    kinds, threads = {kind for kind, _, _ in noted}, threads_of(folder, noted)
     # What no kind allows is the person's act. It is said before anything else, so that nobody notes a version for nothing.
-    if all(file.of(k)["ship.shipped_by"] == "person" for k in file.kinds):
+    if all(values_of(file, k, t)["ship.shipped_by"] == "person" for k in file.kinds for t in threads):
         raise Stop("it goes to the main branch", person=True)
     if not noted:
         raise Stop("it goes to the main branch, and nobody has noted this version as approved")
     if len(kinds) > 1:
         raise Stop(f"this version is noted under two kinds of work. Take the wrong one away with git update-ref -d: {', '.join(ref for _, _, ref in noted)}")
-    s, states = file.of(kinds.pop()), {state for _, state, _ in noted}
+    kind, states = kinds.pop(), {state for _, state, _ in noted}
+    s, *others = [{name: value for name, value in values_of(file, kind, t).items() if name.startswith("ship.")} for t in threads]
+    if any(other != s for other in others):
+        raise Stop(f"this version is noted under two threads that ship in different ways. Take the wrong one away with git update-ref -d: {', '.join(ref for _, _, ref in noted)}")
     if s["ship.shipped_by"] != "agent":
         raise Stop("it goes to the main branch, and the person ships this kind of work", person=True)
     if s["ship.way"] != way:
@@ -542,7 +551,7 @@ def may_tag(folder, commit, was, now):
     """Raises Stop when a tag may not go to the server. `was`: what the server has under its name"""
     if not is_here(folder, now):
         raise Stop("the main branch has moved on the server, so fetch first")
-    if settings_in(folder, now).of()["ship.release.dedicated"] != "agent":
+    if values_of(settings_in(folder, now), "default", session_thread(folder))["ship.release.dedicated"] != "agent":
         raise Stop("it changes a tag on the server, and a tag can be a release", person=True)
     if was.strip("0"):
         raise Stop("it changes a tag that the server has already", person=True)
@@ -597,14 +606,14 @@ def may_merge(folder, number):
     git(folder, "fetch", "--quiet", remote, f"refs/pull/{pull['number']}/head")
     if not is_here(folder, head):
         raise Stop("its version could not be fetched")
-    file = settings_in(folder, now)
-    kinds = ["default", *{kind for kind, _, _ in notes(folder, head)} & set(file.kinds)]
-    release = [s for s in map(file.of, kinds) if matches(pull["headRefName"], s["ship.release.branches"])]
+    file, noted = settings_in(folder, now), notes(folder, head)
+    kinds, threads = {"default", *{kind for kind, _, _ in noted} & set(file.kinds)}, threads_of(folder, noted)
+    release = [s for s in (values_of(file, k, t) for k in kinds for t in threads) if matches(pull["headRefName"], s["ship.release.branches"])]
     if not release:
         may_go_out(folder, head, now, "pull-request", [pull["title"]])
     elif any(s["ship.release.dedicated"] != "agent" for s in release):
         raise Stop("it is a release, and the person ships that", person=True)
-    elif file.of()["ship.way"] != "pull-request":
+    elif any(values_of(file, "default", t)["ship.way"] != "pull-request" for t in threads):
         raise Stop("this repo pushes to its main branch, and nothing is merged")
     else:
         # GitHub names the same tool `app/<name>` as the author of a pull request, and `<name>[bot]` as the author of a commit.
