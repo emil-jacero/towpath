@@ -30,19 +30,22 @@ with open(at.with_name("calls"), "a") as f:
 if d.get("broken") in words:
     sys.exit("not_found: it does not work today")
 if words[:2] == ["call", "read_thread"]:
+    for m in d["messages"]:   # the real one notes each read, also one without a name, from the next answer on
+        m |= {"read_by_agent": {"session": None}} if d.get("read") else {}
+    at.write_text(json.dumps(json.loads(at.read_text()) | {"read": True}))
     print(json.dumps({"thread": {"thread_id": "msg_1", "messages": [m | ({"body": ""} if d.get("empty") else {}) for m in d["messages"][d.get("lacks", 0):]]}, "url": "x"}))
 elif words[:2] == ["threads", "show"]:
     if d.get("shape"):
         print(json.dumps({"waiting_for": "laptop"})); sys.exit()
     seen = [m for m in d["messages"] if not m.get("hidden")]
-    print(json.dumps({"thread": {"id": "msg_1", "name": d["name"], "project": d.get("project", "laundry"), "state": d["state"], "unread": d["unread"], "questions": d["questions"], "action_items": 0, "picked": 0, "pinned": d.get("pinned", False), "snoozed_until": None}, "messages": seen, "total": len(seen), "next": None}))
+    print(json.dumps({"thread": {"id": "msg_1", "name": d["name"], "project": d.get("project", "laundry"), "state": d["state"], "unread": d["unread"], "questions": d["questions"], "action_items": d.get("tasks", 0), "picked": 0, "pinned": d.get("pinned", False), "snoozed_until": d.get("snoozed")}, "messages": seen, "total": len(seen), "next": None}))
 elif words[:2] == ["threads", "archive"]:
     d["state"] = "archived"; at.write_text(json.dumps(d)); print('{"ok": true}')
 elif words[:2] == ["files", "list"]:
-    print(json.dumps({"files": [{"id": "att_1", "name": "plan.md", "missing": False}, {"id": "att_2", "name": "plan.md", "missing": True}]}))
+    print(json.dumps({"files": [] if d.get("unlisted") else [{"id": "att_1", "name": "plan.md", "missing": False}, {"id": "att_2", "name": "plan.md", "missing": True}]}))
 elif words[:2] == ["files", "save"]:
     to, sent = Path(words[words.index("--to") + 1]), "--sent" in words
-    (to / "plan.md").write_text("the plan" if sent else "as it is now"); (to / "plan (2).md").write_text("damaged" if d.get("damaged") else "the second plan")
+    (to / "plan.md").write_text(("cut" if d.get("cut") else "the plan") if sent else "as it is now"); (to / "plan (2).md").write_text("damaged" if d.get("damaged") else "the second plan")
     saved = [{"id": "att_1", "name": "plan.md", "saved_as": str(to / "plan.md")}, {"id": "att_2", "name": "plan.md", "saved_as": str(to / "plan (2).md")}]
     print(json.dumps({"saved": saved if sent and not d.get("unsaved") else saved[:1]}))
 else:
@@ -60,8 +63,8 @@ class Home:
         (at / "bin/plannotator").write_text(INBOX)
         (at / "bin/plannotator").chmod(0o755)
         self.inbox(name="swap", state="quiet", unread=False, questions=0, messages=[
-            {"id": "m1", "author": {"kind": "agent", "host": "claude-code", "session": MINE}, "body": "a plan", "attachments": [{"id": "att_1"}, {"id": "att_2", "sent_sha256": hashlib.sha256(b"the second plan").hexdigest()}]},
-            {"id": "m2", "author": {"kind": "person", "host": None, "session": None}, "body": "yes"},
+            {"id": "m1", "author": {"kind": "agent", "host": "claude-code", "session": MINE}, "body": "a plan", "attachments": [{"id": "att_1", "name": "plan.md", "size": 8}, {"id": "att_2", "name": "plan.md", "sent_sha256": hashlib.sha256(b"the second plan").hexdigest()}]},
+            {"id": "m2", "author": {"kind": "person", "host": None, "session": None}, "body": "yes", "delivery": {"state": "delivered"}},
             {"id": "m3", "author": {"kind": "person"}, "hidden": True, "body": "a note"}, {"id": "m4", "author": AGENT, "body": "The thread is closed."}], **inbox)
         self.session(MINE, "swap", "one\ntwo\n")
         self.session(OTHER, "other", "of another thread\n")
@@ -77,12 +80,18 @@ class Home:
         if thread:
             (self.sessions / name).write_text(f"{self.thread.with_name(thread)}\t{self.project}\n")
 
-    def says(self, text, **more):
-        """The person writes a message, as an answer or by themselves"""
+    def writes(self, author, text, more, new):
         d = json.loads((self.at / "inbox.json").read_text())
         id = f"m{len(d['messages']) + 1}"
-        self.inbox(messages=[*d["messages"], {"id": id, "author": {"kind": "person"}, "body": text}], unread=False, **more)
+        self.inbox(messages=[*d["messages"], {"id": id, "author": author, "body": text} | new], **more)
         return id
+
+    def says(self, text, new={}, **more):
+        """The person writes a message, as an answer or by themselves. No agent has got it"""
+        return self.writes({"kind": "person"}, text, {"unread": False} | more, new)
+
+    def agent(self, text, new={}, **more):
+        return self.writes(AGENT, text, more, new)
 
     def run(self, *words, program="archive.py", **more):
         env = more | {"HOME": str(self.at), "PATH": f"{self.at / 'bin'}:{os.environ['PATH']}", "GIT_CONFIG_GLOBAL": "/dev/null"}
@@ -115,6 +124,11 @@ class Home:
 YES = ("--archive", "yes")
 
 
+def commands(out):
+    """What the program offers to run, without its own name"""
+    return [line.split()[1:] for line in out.splitlines() if "--answer" in line]
+
+
 def without(h):
     """archive = no: everything is copied, and the conversation stays"""
     for more in ((), ("--archive", "no")):
@@ -129,29 +143,34 @@ def files(h):
     """Each file as it was sent, two of one name, and one whose original is gone. One that comes back damaged is named"""
     code, out = h.end()
     assert not code and {p.name: p.read_text() for p in (h.saved / "files").iterdir()} == {"plan.md": "the plan", "plan (2).md": "the second plan"}, out
-    for fault in ("damaged", "unsaved"):
-        h.inbox(**({"damaged": False, "unsaved": False} | {fault: True}))
+    for fault in ("damaged", "unsaved", "cut"):   # the last has no sum in its message, only a size
+        h.inbox(**({"damaged": False, "unsaved": False, "cut": False} | {fault: True}))
         code, out = h.end(*YES)
         assert code and "NOT COPIED" in out and "plan.md" in out and h.state() == "quiet", out
+    h.inbox(cut=False, unlisted=True)
+    code, out = h.end()
+    assert not code and "does not have these files" in out and "plan.md, plan.md" in out, out
 
 
 def at_once(h):
     """archive = yes, and nothing left to read: copied and archived in one go, and once more changes nothing"""
     code, out = h.end(*YES)
     assert not code and h.state() == "archived" and h.all_there(), out
-    before = {p: p.stat().st_size for p in h.saved.rglob("*")}
+    stands = lambda: {p: p.stat().st_size for p in h.saved.rglob("*") if p.name != "messages.json"}   # there the Inbox notes each read
+    before = stands()
     code, out = h.end(*YES)
-    assert not code and "archived already" in out and before == {p: p.stat().st_size for p in h.saved.rglob("*")}, out
+    assert not code and "archived already" in out and before == stands(), out
 
 
 def asked(h):
     """archive = ask: it waits for the answer. The yes is a message, in words or on the card, and the question may still be open"""
-    h.inbox(unread=True, questions=1)
+    h.agent("Shall it leave your list?", {"questions": [{"state": "open"}]}, unread=True, questions=1)
     code, out = h.end("--archive", "ask")
     assert not code and h.state() == "quiet" and h.marks() and not h.later(), out
     yes = h.says("Yes, archive it.")
-    code, out = h.end(*YES, "--answer", "m1")
-    assert code and h.state() == "quiet" and "is not the last message" in out, out
+    for wrong in ("m1", "m2", "nonsense"):   # it does nothing, and the mark stays too
+        code, out = h.end(*YES, "--answer", wrong)
+        assert code and h.state() == "quiet" and "Nothing was done" in out and "Yes, archive it." in out and h.marks(), out
     code, out = h.end(*YES, "--answer", yes)
     assert not code and h.state() == "archived" and not h.marks() and yes in (h.saved / "messages.json").read_text(), out
 
@@ -164,8 +183,7 @@ def answered_late(h):
     out = h.later()
     assert "Yes, archive it." in out and f"--answer {yes}" in out and "swap" in out and h.state() == "quiet", out
     assert yes in (h.saved / "messages.json").read_text() and not h.later(), "it was not copied, or told twice"
-    words = next(line for line in out.splitlines() if "--answer" in line).split("anybody: ")[1].split()
-    code, out = h.run(*words[1:])
+    code, out = h.run(*commands(out)[0])
     assert not code and h.state() == "archived" and not h.marks(), out
 
 
@@ -191,17 +209,114 @@ def unread(h):
 
 
 def written(h):
-    """The person writes before the program runs, or after it: their words are shown, and nothing is archived over them"""
+    """The person writes before the program runs: their words are shown at every value, and nothing is archived over them"""
     wait = h.says("Wait, the page is white!")
+    code, out = h.end("--archive", "no")
+    assert not code and "| Wait, the page is white!" in out and not commands(out), out
     code, out = h.end(*YES)
-    assert not code and h.state() == "quiet" and "the page is white!" in out and f"--answer {wait}" in out and not h.later(), out
-    more = h.says("Thanks!")
-    out = h.later()
-    assert "Thanks!" in out and h.state() == "quiet" and not h.later(), out
+    assert not code and h.state() == "quiet" and "the page is white!" in out and f"--answer {wait}" in out and not h.marks(), out
+    more = h.says("Otherwise thanks!")
     code, out = h.end(*YES, "--answer", wait)
-    assert code and "Thanks!" in out and h.state() == "quiet", out
+    assert code and "the page is white!" in out and "Otherwise thanks!" in out and h.state() == "quiet", "not all of the words were shown: " + out
+    main = h.claude / f"{MINE}.jsonl"
+    main.chmod(0)
+    code, out = h.end(*YES)
+    main.chmod(0o600)
+    assert code and "NOT COPIED" in out and "the page is white!" in out, "a copy that fails hides the words: " + out
     code, out = h.end(*YES, "--answer", more)
     assert not code and h.state() == "archived", out
+
+
+def written_later(h):
+    """The person writes twice while it waits, or their words cross with an agent's: a later thread shows all of it, once"""
+    before = json.loads((h.at / "inbox.json").read_text())["messages"]
+    for crossed in (False, True):
+        h.inbox(unread=True, messages=before)
+        h.agent("The thread is closed.")
+        h.end(*YES)
+        h.says("Wait, the page is white!")
+        last = h.says("Otherwise thanks!")
+        if crossed:
+            h.agent("The checks are green.")
+        out = h.later()
+        assert "the page is white!" in out and "Otherwise thanks!" in out and f"--answer {last}" in out and h.state() == "quiet", out
+        assert not h.later() and h.state() == "quiet" and not h.marks(), "told twice"
+
+
+def crossed(h):
+    """The person's words crossed with the last message, and no agent has read them. Asked, a thanks is no yes"""
+    thanks = h.says("Thanks!")
+    h.agent("The thread is closed. Shall it leave your list?", {"questions": [{"state": "open"}]}, unread=True, questions=1)
+    code, out = h.end("--archive", "ask")
+    assert not code and "| Thanks!" in out and not h.marks(), out
+    code, out = h.run(*commands(out)[1])
+    assert not code and h.marks() and f"--answer {thanks}" not in out and not h.later() and h.state() == "quiet", out
+    yes = h.says("Yes.")
+    out = h.later()
+    assert "Yes." in out and "Thanks!" not in out and f"--answer {yes}" in out, out
+
+
+def leave_it(h):
+    """The person asks that it stays, and the agent says yes to that: it is never archived later"""
+    h.says("Please leave it in my list.")
+    code, out = h.end(*YES)
+    assert not code and "leave it in my list" in out, out
+    h.agent("It stays.", unread=True)
+    h.later()
+    h.inbox(unread=False)
+    assert not h.later() and h.state() == "quiet"
+
+
+def still_there(h):
+    """The person said thanks, but has a pin, another question or a task there: it goes when that is over"""
+    before, asks = json.loads((h.at / "inbox.json").read_text())["messages"], lambda text, state: h.agent(text, {"questions": [{"state": state}]})
+    for there, gone in (({"pinned": True}, {"pinned": False}), ({"snoozed": "tomorrow"}, {"snoozed": None}), ({"tasks": 1}, {"tasks": 0})):
+        h.inbox(state="quiet", questions=1, messages=before, **there)
+        asks("Shall it leave your list?", "open")
+        code, out = h.end(*YES, "--answer", h.says("Yes, thanks!"))
+        assert not code and h.state() == "quiet" and h.marks() and "stays for now" in out and not h.later(), out
+        h.inbox(**gone)   # the card of the question that was answered in words is still open
+        assert "is archived" in h.later() and h.state() == "archived"
+    h.inbox(state="quiet", questions=2, messages=before)
+    asks("Which colour?", "open")
+    asks("Shall it leave your list?", "open")
+    code, out = h.end(*YES, "--answer", h.says("Yes, thanks!"))
+    assert not code and h.state() == "quiet" and "an open question" in out and not h.later(), out
+
+
+def strange_words(h):
+    """A long message, one with half an emoji, one that is only a picture, and a message that nobody wrote"""
+    h.says("Thanks. " * 100 + "But the page is white!")
+    h.says("Half \ud83d of it")
+    h.says("", {"files": ["white-page.png"]})
+    h.says("x" * 5000)
+    code, out = h.end(*YES)
+    assert not code and all(w in out for w in ("But the page is white!", "Half \\ud83d of it", "white-page.png", "3000 letters more", "Look at it in the Inbox")) and h.state() == "quiet", out
+    assert json.loads((h.saved / "messages.json").read_text())["thread"]["messages"][5]["body"] == "Half \ud83d of it"
+    d = json.loads((h.at / "inbox.json").read_text())
+    d["messages"][1]["author"] = None
+    h.inbox(messages=d["messages"])
+    code, out = h.end(*YES)
+    assert code and "NOT COPIED" in out and "Traceback" not in out and h.state() == "quiet", out
+
+
+def changed(h):
+    """Words that the newer record lacks stay in the earlier copy"""
+    h.end()
+    d = json.loads((h.at / "inbox.json").read_text())
+    d["messages"][0]["body"] = "(removed)"
+    h.inbox(messages=d["messages"])
+    h.end()
+    h.end()
+    assert ["a plan" in p.read_text() for p in sorted(h.saved.glob("messages*"))] == [True, False]
+
+
+def cut_short(h):
+    """A copy that ends early without an error is no copy"""
+    code = "import runpy, shutil, sys\nshutil.copy2 = lambda a, b: open(b, 'wb').write(open(a, 'rb').read()[:3])\nsys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')"
+    env = {"HOME": str(h.at), "PATH": f"{h.at / 'bin'}:{os.environ['PATH']}", "GIT_CONFIG_GLOBAL": "/dev/null"}
+    done = subprocess.run([sys.executable, "-B", "-c", code, PROGRAMS / "archive.py", "--thread", "swap", "--messages", "msg_1", *YES], cwd=h.project, env=env, capture_output=True, text=True)
+    assert done.returncode == 1 and "not the same" in done.stdout and h.state() == "quiet" and not (h.saved / f"{MINE}.jsonl").exists(), done.stdout + done.stderr
 
 
 def old_mark(h):
@@ -217,6 +332,13 @@ def old_mark(h):
         h.inbox(broken=None)
         (h.claude / f"{MINE}.jsonl").chmod(0o600)
         assert not h.later() and h.state() == "quiet", then
+    h.inbox(unread=True)
+    h.session(MINE, "bät", "one\ntwo\n")
+    there = h.thread.rename(h.thread.with_name("bät"))   # a letter that JSON writes in another way
+    assert not h.run("--thread", "bät", "--messages", "msg_1", *YES)[0] and h.marks()
+    h.run("--thread", "bät")
+    assert not h.marks()
+    there.rename(h.thread)
 
 
 def deleted(h):
@@ -251,7 +373,7 @@ def failed(h):
     main.unlink()
     shutil.rmtree(h.saved)
     code, out = h.end()   # only the files of its helpers are left
-    assert not code and (h.saved / MINE / "subagents/agent-1.jsonl").exists(), out
+    assert not code and "deleted the session" in out and "There is no copy of it. Copied: 1 files" in out and (h.saved / MINE / "subagents/agent-1.jsonl").exists(), out
     h.session(MINE, "swap", "one\n")
     code, out = h.end(*YES)
     assert not code and h.state() == "archived" and h.all_there(), out
@@ -261,6 +383,10 @@ def running(h):
     """The session that runs this and is not found is a fault, and not one that was deleted"""
     (h.sessions / OLD).write_text((h.sessions / MINE).read_text())
     code, out = h.run("--thread", "swap", "--messages", "msg_1", *YES, CLAUDE_CODE_SESSION_ID=OLD)
+    assert code and "it runs this" in out and h.state() == "quiet", out
+    (h.sessions / OLD).unlink()
+    (h.claude / f"{MINE}.jsonl").unlink()   # also when the files of its helpers are there
+    code, out = h.run("--thread", "swap", "--messages", "msg_1", *YES, CLAUDE_CODE_SESSION_ID=MINE)
     assert code and "it runs this" in out and h.state() == "quiet", out
 
 
@@ -363,7 +489,7 @@ def two_folders(h):
     assert not code and {p.read_text() for p in h.saved.glob("*.jsonl")} == {"one\ntwo\n", "in a worktree\n"}, out
 
 
-CHECKS = [without, files, at_once, asked, answered_late, set_aside, unread, written, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
+CHECKS = [without, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
 
 
 def judge(check, top):

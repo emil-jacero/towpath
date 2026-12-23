@@ -321,7 +321,12 @@ def archived():
     code, out, err = end("yes", "--answer", last())
     assert code == 0 and state() == "archived" and "Yes, archive it." in (saved / "messages.json").read_text(), out + err
     id, url, _ = send(name, "Once more from the start, and nothing is asked.")
+    reply("Wait, the page is white!", "crossed")
+    wait = last()
+    say("The thread is closed.")   # written before anybody read that
     code, out, err = end("yes")
+    assert code == 0 and "the page is white!" in out and state() != "archived", out + err
+    code, out, err = end("yes", "--answer", wait)
     assert code == 0 and "unread" in out and state() != "archived", out + err
     plannotator("inbox", "threads", "read", id)   # as "Mark read" in the window. Only opening it does not count
     code, out, err = keeper("--waiting")
