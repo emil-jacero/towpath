@@ -2,7 +2,7 @@
 
 Written on 2026-12-23. The question, the four ways and the measures were settled before the first run. The texts for the agents were repaired between runs, see [what went wrong first](#what-went-wrong-first).
 
-**The result in short:** all four ways bring the work to its end, with a true list and one main agent. They differ in what the person sees. One agent in one thread is by far the cheapest for work this small. With several agents, a thread for each part and a swarm on top keeps the person's threads the cleanest. No way notices reliably that an agent has stopped, so that has to be built. A person has not tried the ways yet, and that weighs more than these numbers.
+**The result in short:** all four ways bring the work to its end, with a true list and one main agent. They differ in what the person sees. One agent in one thread is by far the cheapest for work this small. With several agents, a thread for each part and a swarm on top keeps the person's threads the cleanest. No way notices reliably that an agent has stopped, so that has to be built. No person has tried the ways: the owner saw these results and did not need to.
 
 ## Question
 
@@ -17,7 +17,7 @@ A large piece of work has parts in several repos. Which way of holding the agent
 | **3. Main and part threads** | One thread for each agent | A message into the other agent's thread |
 | **4. As 3, with a swarm on top** | One thread for each agent | The ghost thread of the main thread |
 
-All four use only Plannotator (0.29.51), so another agent than Claude Code could take a part. That is not tried yet.
+All four use only Plannotator (0.29.51), so another agent than Claude Code could take a part. That is not tried. A started Codex takes its connection to Plannotator from its own settings, so in this test it would write into the person's real Inbox.
 
 ## Setup
 
@@ -72,7 +72,7 @@ The numbers above are from the runs after these. Ways 1, 3 and 4 ran side by sid
 
 ## What it does not show
 
-- **How it feels.** A person tries the ways next.
+- **How it feels.** The person here is a program.
 - **Which way is better by a little.** One run each, and runs differ. Only large differences mean something: the time and use of way 1, and the 23 messages of way 3.
 - **Large work.** The parts take a minute each, so starting an agent costs more than it gives. With parts of hours, way 1 would take the longest, and its one session would be shortened many times.
 - **A stop in way 1.** It came after the last part was built.
