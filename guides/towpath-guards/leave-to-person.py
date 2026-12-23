@@ -337,8 +337,12 @@ def wrong_with_press(words):
     rest, _ = after(words, "repo.py")
     if rest is not None and acts(rest, {"--thread", "--kind", "--drop"})[:1] == ["allow"]:
         return PRESS
-    reads = os.path.basename(words[0]) in ("cat", "ls", "head", "tail", "grep", "jq", "stat", "wc", "diff") and ">" not in words
-    return PRESS if ".towpath/allowed" in " ".join(words) and not reads else None
+    place, line = ".towpath/allowed", " ".join(words)
+    if place not in line:
+        return None
+    reads = os.path.basename(words[0]) in ("cat", "ls", "head", "tail", "grep", "rg", "jq", "stat", "wc", "diff", "test", "[", "echo", "git", "find", "sed", "sha256sum") or "json.tool" in words
+    changes = any(word == ">" and place in after for word, after in zip(words, words[1:])) or re.search(r"\s(-delete|-exec\w*|-ok\w*|-fprint\w*|--in-place\S*|-[a-zA-Z]*i\S*)(\s|$)", line) and words[0] in ("find", "sed")
+    return None if reads and not changes else PRESS
 
 
 def git_asks():

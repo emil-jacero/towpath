@@ -257,6 +257,19 @@ def reference(top):
         wrong.append(f"the defaults of the reference: {dict(set(defaults.items()) ^ set(DEFAULTS.items()))}")
     if set(re.findall(r"`(\w+)`", re.search(r"\*\*Names:\*\* not possible: (.*?)\. ", text)[1])) != {"default", "design", *repo.NOT_A_KIND}:
         wrong.append("the reference names other words that cannot be a kind")
+    # what is looser for a thread, held against the program: the rows name each field that has a loose side, and no other
+    part = text.split("## For one thread", 1)[1].split("\n## ", 1)[0]
+    rows = [(re.findall(r"`([a-z._]+)`", names), says) for names, says in re.findall(r"^\| (`[a-z._]+`(?:, `[a-z._]+`)*) \| (.*) \|$", part, re.M)]
+    loose = {name for name, good in repo.ALL.items() if name in repo.SAYS}
+    if {name for names, _ in rows for name in names} != loose or set(re.findall(r"`([a-z._]+)`", re.search(r"^(.*) are never looser\.$", part, re.M)[1])) != set(repo.ALL) - loose:
+        wrong.append("the reference names other fields that can be looser")
+    for names, says in rows:
+        for name in names:
+            good, ends = repo.ALL[name], re.findall(r'`"([^"]+)"`', says)
+            if isinstance(good, tuple) and (len(ends) != 2 or not repo.looser(name, *(ends if says.startswith("a step") else ends[::-1])) or repo.looser(name, *(ends[::-1] if says.startswith("a step") else ends))):
+                wrong.append(f"the reference is wrong about what is looser: {name}: {says}")
+            if not isinstance(good, tuple) and (not repo.looser(name, ["a", "b"], ["a"]) or repo.looser(name, ["a"], ["a", "b"]) != ("any other" in says)):
+                wrong.append(f"the reference is wrong about what is looser: {name}: {says}")
     whole, example = re.findall(r"```toml\n(.*?)```", text, re.S)
     shown = repo.Settings(whole.encode())
     fields = {f"{table}.{field}".removeprefix("<kind>.") for table in repo.FIELDS for field in repo.FIELDS[table]}

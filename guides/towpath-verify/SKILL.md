@@ -25,7 +25,7 @@ Open the thread as [the journal form](../towpath-forms/journal.md) says: $ARGUME
 
 ## Two jobs, with fresh eyes
 
-Whoever built it reads what they meant and not what stands there. So give each job to a helper that starts fresh, of the type `towpath-worker`, with `verify.model` and `verify.effort` when the settings of the repo name them. It gets the path of the thread folder, the path of the project, and the text of its job, and nothing from you about what to expect.
+Whoever built it reads what they meant and not what stands there. So give each job to a helper that starts fresh, of the type `towpath-worker`, with `verify.model` and `verify.effort` when the settings of this thread name them. It gets the path of the thread folder, the path of the project, and the text of its job, and nothing from you about what to expect.
 
 1. [rules.md](rules.md): hold the work to every requirement and every decision.
 2. [use.md](use.md): use the result the way a person would.

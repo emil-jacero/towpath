@@ -46,7 +46,7 @@ The picture shows one thread, from the idea to the result.
 | **Verify** | The result was used the way a person would use it, and it does what the plan says | Is told what was found |
 | **Ship** | The result is out, and what was learned is kept | Reviews the result, and brings it out with a button |
 
-This is how it goes when a repo says nothing. In its file `towpath.toml` a repo can say that the person starts each phase, or that the agent decides more by itself. It can also leave the last act to the agent, or say that finished work goes out without a review. [The reference](configuration.md) has every setting.
+This is how it goes when a repo says nothing. In its file `towpath.toml` a repo can say that the person starts each phase, or that the agent decides more by itself. It can also leave the last act to the agent, or say that finished work goes out without a review. For one thread you can say all of this in your own words. Where the agent gets more freedom by it, you press a button first. [The reference](configuration.md) has every setting.
 
 ## Not only software
 

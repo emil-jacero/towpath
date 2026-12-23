@@ -8,6 +8,7 @@ taking the place of the question who runs the program. That question is asked fo
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -43,7 +44,7 @@ CASES = [
     *((f"at once: {pair}", FULL + AGENT, [O + pair], {pair.split("=")[0]: pair.split("=")[1].replace(",", ", ")}, set()) for pair in (
         "autonomy=phases", "ask=spending,security", "ship.shipped_by=person", "ship.release.dedicated=person", "ship.release.unified=person", "ship.release.titles=feat*,fix*",
         "build.model=haiku", "build.effort=low", "verify.model=fable", "verify.effort=max", "design.decisions=docs/adr/", "design.words=WORDS.md")),
-    ("another list of the same length is looser", '[default]\nask = ["spending"]\n', [O + "ask=security"], {"ask": "spending"}, {"ask"}),
+    ("another list of the same length is looser", '[default]\nask = ["spending"]\n', [O + "ask=security"], {"ask": "spending, security"}, {"ask"}),
     ("the same value as the repo waits for nothing", None, [O + "autonomy=gates ask=" + SIX.replace(" ", "")], {"autonomy": "gates", "ask": SIX}, set()),
     # what a press covers
     ("one press for two", None, [O + "autonomy=full ask=none", P], {"autonomy": "full", "ask": "none", "ship.shipped_by": "person"}, set()),
@@ -53,16 +54,29 @@ CASES = [
     ("stricter than what was pressed", None, [O + "autonomy=full", P, O + "autonomy=design"], {"autonomy": "design"}, set()),
     ("stricter, and back again", None, [O + "autonomy=full", P, O + "autonomy=design", O + "autonomy=full"], {"autonomy": "gates"}, {"autonomy"}),
     ("a longer list, and back again", None, [O + "ask=none", P, O + "ask=spending", O + "ask=none"], {"ask": SIX}, {"ask"}),
+    # a list that is neither longer nor shorter than the pressed one was never seen by the person
+    ("another list than the pressed one", None, [O + "ask=spending", P, O + "ask=security"], {"ask": SIX}, {"ask"}),
+    ("another list, and back to the pressed one", None, [O + "ask=spending", P, O + "ask=security", O + "ask=spending"], {"ask": SIX}, {"ask"}),
+    ("other titles than the pressed ones", AGENT.replace('"feat*"', '"feat*", "fix*", "rel*"'), [O + "ship.release.titles=feat*,fix*", P, O + "ship.release.titles=other*"], {"ship.release.titles": "feat*, fix*, rel*, other*"}, {"ship.release.titles"}),
+    ("other branches than the pressed ones", AGENT, [O + "ship.release.branches=rel-*,x*", P, O + "ship.release.branches=never"], {"ship.release.branches": "rel-*"}, {"ship.release.branches"}),
+    ("a shorter list than the pressed one, and back again", None, [O + "ask=spending", P, O + "ask=none", O + "ask=spending"], {"ask": "spending"}, set()),
     ("dropped", None, [O + "autonomy=full", P, O + "--drop autonomy"], {"autonomy": "gates"}, set()),
     ("dropped, and wanted again", None, [O + "autonomy=full", P, O + "--drop autonomy", O + "autonomy=full"], {"autonomy": "gates"}, {"autonomy"}),
     ("dropped one of two", None, [O + "autonomy=full ask=none", P, O + "--drop=ask"], {"autonomy": "full", "ask": SIX}, set()),
-    ("closed", None, [O + "autonomy=full", P, "close"], {"autonomy": "gates"}, {"autonomy"}),
-    ("closed twice", None, [O + "autonomy=full", P, "close", "close"], {"autonomy": "gates"}, {"autonomy"}),
+    ("closed", None, [O + "autonomy=full", P, "close"], {"autonomy": "gates"}, set()),
+    ("closed twice", None, [O + "autonomy=full", P, "close", "close"], {"autonomy": "gates"}, set()),
+    ("closed, and wanted again", None, [O + "autonomy=full", P, "close", O + "autonomy=full"], {"autonomy": "gates"}, {"autonomy"}),
+    ("its folder was thrown away, and a new thread has the same name", None, [O + "autonomy=full", P, "new", O + "autonomy=full"], {"autonomy": "gates"}, {"autonomy"}),
+    # a list that is stricter in one name and looser in another: the stricter part counts at once
+    ("stricter and looser in one list", '[default]\nask = ["spending", "breaking"]\n', [O + "ask=spending,security"], {"ask": "spending, security, breaking"}, {"ask"}),
+    ("the same with titles", AGENT, [O + "ship.release.titles=fix*"], {"ship.release.titles": "feat*, fix*"}, {"ship.release.titles"}),
     # the file changes meanwhile
     ("the repo becomes stricter after the press", FULL, [O + "ship.shipped_by=agent", P, "file " + '[default]\nautonomy = "phases"\n'], {"autonomy": "phases", "ship.shipped_by": "agent"}, set()),
     ("the repo becomes stricter than the thread wants", FULL, [O + "autonomy=design", "file " + '[default]\nautonomy = "phases"\n'], {"autonomy": "phases"}, {"autonomy"}),
     # kinds of work
     ("a kind, looser than its own value", DOCS, [O + "--kind docs autonomy=full"], {"autonomy": "design"}, {"autonomy"}),
+    ("a kind, pressed", DOCS, [O + "--kind docs autonomy=full", "press --kind docs"], {"autonomy": "full"}, set()),
+    ("pressed for all other work, and it is of a kind", DOCS, [O + "autonomy=full", P, O + "--kind docs ship.way=pull-request"], {"autonomy": "design"}, {"autonomy"}),
     ("a kind, stricter than its own value", DOCS, [O + "--kind docs autonomy=gates"], {"autonomy": "gates"}, set()),
     # files that are broken
     ("thread.toml is broken", None, [O + "autonomy=full", P, "write thread.toml autonomy = "], {"autonomy": "gates"}, set()),
@@ -124,9 +138,12 @@ class House:
         if does == "override":
             code, said = self.call("override", "--thread", "swap", *rest.split())
         elif does == P:
-            code, said = self.call(*self.card(self.settings()[2]), press=True, folder=".")
+            code, said = self.call(*self.card(self.settings(*rest.split())[2]), press=True, folder=".")
         elif does == "close":
             code, said = self.call("close", "--thread", "swap")
+        elif does == "new":
+            shutil.rmtree(self.thread)
+            code, said = 0, self.thread.mkdir()
         elif does == "file":
             code, said = 0, self.file(rest)
         elif does == "write":
@@ -194,9 +211,14 @@ def presses(top):
     code, out = house.call(*house.card(house.settings()[2]), press=True, folder=".")
     expect("the press says what it allowed", out, not code and "Allowed" in out and "full" in out and "spending" in out)
     record = json.loads((house.at / ".towpath/allowed/laundry/swap.json").read_text())
-    expect("the record", record, record["values"] == {"autonomy": "full", "ask": ["spending"]} and record["pressed"][0]["by"] == "button" and len(record["pressed"]) == 1)
+    expect("the record", record, record["values"] == {"default": {"autonomy": "full", "ask": ["spending"]}} and record["pressed"][0]["by"] == "button" and len(record["pressed"]) == 1)
     code, out = house.call(*house.card(said), press=True)
     expect("an old card after the press", out, bool(code))
+    # two sessions at the same moment
+    with ThreadPoolExecutor(8) as at_once:
+        list(at_once.map(lambda pair: house.call("override", "--thread", "swap", pair), ("build.model=haiku", "build.effort=low", "verify.model=fable", "verify.effort=max")))
+    values = house.settings()[0]
+    expect("four wishes at once", values, [values[f] for f in ("build.model", "build.effort", "verify.model", "verify.effort", "autonomy")] == ["haiku", "low", "fable", "max", "full"])
     # another thread, another session, another folder, a worktree
     (house.at / ".towpath/threads/laundry/other").mkdir()
     code, out = house.call("settings", "--thread", "other")
@@ -208,11 +230,31 @@ def presses(top):
     expect("by the path of the thread", "", "autonomy = full" in house.call("settings", "--thread", str(house.thread), folder="laundry")[1])
     # which thread a session works on
     note = house.at / ".towpath/sessions/s1"
-    expect("the session knows its last thread", note.read_text(), note.read_text().splitlines()[-1] == str(house.thread) and str(house.thread.parent / "other") in note.read_text())
+    noted = lambda: [line.split("\t") for line in note.read_text().splitlines()]
+    main = str(house.at / "laundry")
+    expect("the session knows its last thread", noted(), noted() == [[str(house.thread.parent / "other"), main], [str(house.thread), main]])
     house.call("settings", "--thread", "other")
-    expect("and the newer one after it", note.read_text(), note.read_text().splitlines()[-1].endswith("/other") and len(note.read_text().splitlines()) == 2)
+    expect("and the newer one after it", noted(), noted()[-1][0].endswith("/other") and len(noted()) == 2)
+    # a thread folder with the same two names in another place is another thread
+    twin = house.at / "copy/laundry/swap"
+    twin.mkdir(parents=True)
+    code, out = house.call("override", "--thread", str(twin), "autonomy=full")
+    expect("the same names in another place", out, "autonomy = design" in out and "Waits" in out)
+    code, out = house.call(*house.card(out), press=True)
+    expect("a press for it", out, not code and "autonomy = full" in house.call("settings", "--thread", str(twin))[1])
+    # its own folder, from another clone of the project
+    sh(house.at, "git clone -q far second")
+    code, out = house.call("override", "--thread", str(house.thread.parent / "other"), "autonomy=full", folder="second")
+    code, out = house.call(*house.card(out), press=True, folder=".")
+    expect("a press from another clone", out, not code)
     # the end
+    last = house.card(house.call("override", "--thread", "swap", "ship.way=push")[1])
+    house.step(O + "--drop autonomy --drop ask")
+    record = json.loads((house.at / ".towpath/allowed/laundry/swap.json").read_text())
+    expect("what was pressed stays known after it was taken back", record, record["values"] == {"default": {}} and len(record["pressed"]) == 1)
     house.step("close")
+    code, out = house.call(*last, press=True)
+    expect("an old card after the end", out, code and "Not allowed" in out)
     expect("the record moves into the thread", "", (house.thread / "saved/allowed.json").exists() and not (house.at / ".towpath/allowed/laundry/swap.json").exists())
     # without git
     (house.at / "letters").mkdir()

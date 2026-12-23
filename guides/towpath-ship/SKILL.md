@@ -32,7 +32,7 @@ This is part of the result, so that the person sees it and it goes out with the 
 - **How to start and try the project,** when that changed or was hard to find out.
 - **Open points** from `findings.md` that are about the project, where the project keeps such things.
 
-Decisions and words go where the settings of the repo say, under `design`. When they name no place, use the one that the project has, else `docs/decisions.md` and `docs/words.md`.
+Decisions and words go where the settings of this thread say, under `design`. When they name no place, use the one that the project has, else `docs/decisions.md` and `docs/words.md`.
 
 ## Gate 2
 

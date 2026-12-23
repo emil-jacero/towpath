@@ -24,6 +24,8 @@ KINDS = f"printf '%s' '{AGENT}{INFRA % "person"}' > ../on-main/towpath.toml; git
 PERSON = "the person's own act"
 ALLOW_PUSH, ALLOW_MERGE = "ship.shipped_by=agent ship.way=push", "ship.shipped_by=agent"
 
+ELSEWHERE = "mkdir -p ~/else.where/t; R override --thread ~/else.where/t "
+
 
 def wish(fields, thread="t"):
     return f"mkdir -p ~/.towpath/threads/project/{thread}; R override --thread {thread} {fields}"
@@ -112,7 +114,7 @@ SHIPS = [
     ("the same, by hand", None, {}, [wish(ALLOW_PUSH), YES, "git push origin work:trunk"], PERSON),
     ("a thread lets the agent ship", None, {}, [wish(ALLOW_PUSH), "PRESS t", YES, "R ship work"], None),
     ("the same, by hand", None, {}, [wish(ALLOW_PUSH), "PRESS t", YES, "git push origin work:trunk"], None),
-    ("the same, not noted", None, {}, [wish(ALLOW_PUSH), "PRESS t", "R settings --thread t", "R ship work"], "nobody has noted"),
+    ("the same, not noted", None, {}, [wish(ALLOW_PUSH), "PRESS t", "R ship work"], "nobody has noted"),
     ("another thread lets the agent ship", None, {}, [wish(ALLOW_PUSH, "t2"), "PRESS t2", YES, "R ship work"], PERSON),
     ("a thread lets the agent ship, and the work is from another one", INFRA % "agent", {}, [wish(ALLOW_PUSH, "t2"), "PRESS t2", YES + " --kind default", "R ship work"], "the person ships this kind"),
     ("a thread let the agent ship, and it has ended", None, {}, [wish(ALLOW_PUSH), "PRESS t", "R close --thread t", YES, "R ship work"], PERSON),
@@ -123,16 +125,23 @@ SHIPS = [
     ("a thread wants a review where nobody reviews", AUTO, {}, [wish("ship.review=approval"), SEEN, "R ship work"], "the person has to approve"),
     ("a thread leaves shipping to the person", AGENT, {}, [wish("ship.shipped_by=person"), YES, "R ship work"], PERSON),
     ("a thread wants a pull request where work is pushed", AGENT, {}, [wish("ship.way=pull-request"), YES, "R ship work"], "merges pull requests"),
+    ("a wrong name of the thread", AGENT, {}, [wish("ship.shipped_by=person"), YES.replace("--thread t", "--thread tt")], "there is no folder"),
+    ("a mistake in the file, and the thread lets the agent ship", AGENT.replace("agent", "Agent"), {}, [wish(ALLOW_PUSH), "PRESS t", YES, "R ship work"], None),
     ("noted under two threads that differ", AGENT, {}, [wish("ship.shipped_by=person", "t2"), YES, YES.replace("--thread t", "--thread t2"), "R ship work"], "two threads"),
     ("noted under two threads that do not differ", AGENT, {}, [YES, YES.replace("--thread t", "--thread t2"), "R ship work"], None),
+    ("a thread in another place leaves shipping to the person", AGENT, {}, [ELSEWHERE + "ship.shipped_by=person", YES.replace("--thread t", "--thread $HOME/else.where/t"), "R ship work"], PERSON),
+    ("the same, not noted", AGENT, {}, [ELSEWHERE + "ship.shipped_by=person", "R settings --thread ~/else.where/t", "R ship work"], PERSON),
+    ("a thread in another place lets the agent ship", None, {}, [ELSEWHERE + ALLOW_PUSH, "PRESS ~/else.where/t", YES.replace("--thread t", "--thread $HOME/else.where/t"), "R ship work"], None),
+    ("a thread lets the agent ship, and the work is of a kind that the person ships", INFRA % "person", {}, [wish(ALLOW_PUSH), "PRESS t", YES + " --kind infra", "R ship work"], PERSON),
+    ("other titles than the pressed ones", AGENT + (TITLES % "person").replace('"feat*"', '"work*", "feat*"'), {}, [wish("ship.release.titles=feat*"), "PRESS t", wish("ship.release.titles=other*"), MORE + "'feat: more'", YES, "R ship work"], "it makes a release"),
     ("a thread lets the agent merge", None, {}, [wish(ALLOW_MERGE), "PRESS t", OPEN, YES, "R ship 1"], None),
     ("a thread wants the agent to merge, and nobody pressed", None, {}, [wish(ALLOW_MERGE), OPEN, YES, "R ship 1"], PERSON),
     ("a thread lets the agent make a release by its title", AGENT + TITLES % "person", {}, [wish("ship.release.unified=agent"), "PRESS t", MORE + "'feat: more'", YES, "R ship work"], None),
-    ("a thread lets the agent bring out a release of the tool", MERGE + RELEASE % "person", TOOL, [wish("ship.release.dedicated=agent"), "PRESS t", "R settings --thread t", TO_TOOL, "R ship 1"], None),
+    ("a thread lets the agent bring out a release of the tool", MERGE + RELEASE % "person", TOOL, [wish("ship.release.dedicated=agent"), "PRESS t", TO_TOOL, "R ship 1"], None),
     ("the same, and nobody pressed", MERGE + RELEASE % "person", TOOL, [wish("ship.release.dedicated=agent"), "R settings --thread t", TO_TOOL, "R ship 1"], "the person ships that"),
-    ("the same, and the session is in no thread", MERGE + RELEASE % "person", TOOL, [wish("ship.release.dedicated=agent"), "PRESS t", TO_TOOL, "R ship 1"], "the person ships that"),
+    ("the same, and the session is in no thread", MERGE + RELEASE % "person", TOOL, [wish("ship.release.dedicated=agent"), "PRESS t", ": > $TOWPATH_SESSIONS/s1", TO_TOOL, "R ship 1"], "the person ships that"),
     ("a thread keeps a release for the person", MERGE + RELEASE % "agent", TOOL, [wish("ship.release.dedicated=person"), "R settings --thread t", TO_TOOL, "R ship 1"], "the person ships that"),
-    ("a thread lets the agent make a tag", RELEASE % "person", {}, [wish("ship.release.dedicated=agent"), "PRESS t", "R settings --thread t", "git tag v1 origin/trunk; git push origin v1"], None),
+    ("a thread lets the agent make a tag", RELEASE % "person", {}, [wish("ship.release.dedicated=agent"), "PRESS t", "git tag v1 origin/trunk; git push origin v1"], None),
     ("the same, and the session went on to another thread", RELEASE % "person", {}, [wish("ship.release.dedicated=agent"), "PRESS t", "R settings --thread t", wish("autonomy=phases", "t2"), "R settings --thread t2", "git tag v1 origin/trunk; git push origin v1"], PERSON),
 ]
 RELEASES = [  # with `dedicated = "agent"`: what the text check lets pass, and what not
@@ -145,6 +154,7 @@ git switch -q trunk; git reset -q --hard origin/trunk
 if [ -e ../towpath.toml ]; then mv ../towpath.toml .; git add .; git commit -qm settings; git push -q origin trunk; fi
 git branch -f work; git switch -q work; echo b > b; git add b; git commit -qm b
 cd ../on-main; git fetch -q; git reset -q --hard origin/trunk; echo theirs > theirs; git add .; git commit -qm theirs; cd ../project
+mkdir -p ~/.towpath/threads/project/t ~/.towpath/threads/project/t2
 git config --global url."$HOME/far".insteadOf git@github.com:house/laundry.git; git remote set-url origin git@github.com:house/laundry.git
 cat > ../far/hooks/post-receive <<'END'
 #!/bin/sh

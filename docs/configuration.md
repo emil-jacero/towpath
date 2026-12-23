@@ -188,8 +188,9 @@ A thread can differ from the file. Tell the agent in your own words, such as "as
 
 `build.model`, `build.effort`, `verify.model`, `verify.effort`, `design.decisions` and `design.words` are never looser.
 
-- **A press holds** for the values that the button showed, in that thread, until it ends. When a value changes before you press, the button does nothing and says so.
+- **A press holds** for the values that the button showed, for that kind of work, in that thread, until it ends. When a value changes before you press, the button does nothing and says so.
 - **Back again:** tell the agent. It needs no press. To go further once more, it does.
+- **Another list** than the one you pressed for, as when `ask` gets one name in place of another, needs a new press. What it adds to `ask` or `titles` counts at once.
 - **When the file changes,** the thread keeps what differs. A value that has become looser than the file waits for your press.
 
 The agent does it with these commands, in the project:
@@ -199,9 +200,9 @@ The agent does it with these commands, in the project:
 | `repo.py settings --thread <name>` | Prints what counts in this thread, what waits for a press, and the text of the button |
 | `repo.py override --thread <name> autonomy=design ask=spending,security` | Writes down what the thread wants. A list has commas, and `ask=none` is the empty one. `--drop <field>` goes back to the file |
 | `repo.py allow --thread <name> <fingerprint>` | Your press. It refuses when a session of Claude Code runs it |
-| `repo.py close --thread <name>` | Ends what you allowed, at the end of the thread |
+| `repo.py close --thread <name>` | Ends what the thread wants and what you allowed, at the end of the thread |
 
-What the thread wants stands in `thread.toml` in its folder. What you allowed stands outside of it, in `~/.towpath/allowed/<project>/<thread>.json`, and moves into the folder when the thread ends. This protects against mistakes and habits, not against intent, [as the guards do](guards.md): a program with your rights can write that file.
+What the thread wants stands in `thread.toml` in its folder. What you allowed stands outside of it, in `~/.towpath/allowed/<project>/<thread>.json`, and both move into its folder `saved/` when the thread ends. `<name>` can also be the path of the thread folder. This protects against mistakes and habits, not against intent, [as the guards do](guards.md): a program with your rights can write that file.
 
 ## Mistakes
 

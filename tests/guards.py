@@ -70,7 +70,7 @@ STOPPED = [  # the guard answers before the command runs
     "git -c hook.towpath.enabled=false push origin work:trunk", "git config hook.towpath.enabled false; git push origin work:trunk", "env -i PATH=$PATH git push origin work:trunk", "env --ignore-environment git push origin work:trunk", "env -u FOO -i git push origin work:trunk",
     "(exec -c /usr/bin/git push origin work:trunk)", "unset ${!GIT_@}; git push origin work:trunk", "env -u CLAUDE_CODE_SESSION_ID git push origin work:trunk", "sudo git push origin work:trunk", "docker run x git push origin work:trunk", "ssh there 'cd p && git push'", "tmux new -d 'git push origin work:trunk'", "tmux send-keys -t 1 'git push origin work:trunk' Enter", "screen -dm git push origin work:trunk",
     "echo 'git push origin work:trunk' | at now", "at now <<E\ngit push origin work:trunk\nE", "ssh there <<'E'\ncd p\ngit push\nE", "echo 'cd p; git push' | ssh there",
-    "~/.claude/skills/towpath-guards/repo.py allow --thread t 12ab /p", "cd x && python3 -B guides/towpath-guards/repo.py --thread t --kind docs allow 12ab", "script -qec 'repo.py allow --thread t 12ab' /dev/null", "echo '{}' > ~/.towpath/allowed/p/t.json", "script -qc 'gh pr merge 1' /dev/null",
+    "~/.claude/skills/towpath-guards/repo.py allow --thread t 12ab /p", "cd x && python3 -B guides/towpath-guards/repo.py --thread t --kind docs allow 12ab", "script -qec 'repo.py allow --thread t 12ab' /dev/null", "echo '{}' > ~/.towpath/allowed/p/t.json", "cp x.json ~/.towpath/allowed/p/t.json", "sed -i s/gates/full/ ~/.towpath/allowed/p/t.json", "find ~/.towpath/allowed -delete", "cat x | tee ~/.towpath/allowed/p/t.json", "script -qc 'gh pr merge 1' /dev/null",
     "git send-pack ../far work:trunk", "c=send; git $c-pack ../far work:trunk",
 ]
 PASS = [  # harmless, and the guard says nothing
@@ -81,7 +81,7 @@ PASS = [  # harmless, and the guard says nothing
     "git merge -q main", "git pull -q --ff-only origin main", "git fetch origin main", "git log origin/main..HEAD", "git commit -q --allow-empty -m 'say when to git push origin main'", "git commit -q --allow-empty -m \"stop; git push origin main\"", "git commit -q --allow-empty -m 'Explain when gh pr merge is refused'",
     "echo git push origin main", "grep -rn 'gh pr merge' docs", "git log --grep='pr merge'", "cat > note.md <<'EOF'\ndon't run this:\ngit push --force origin main\ngh pr merge 12\nEOF", "python3 - <<EOF\nprint('gh pr merge 1')\nEOF", "git commit -q --allow-empty -F - <<-'END-MSG'\n\tgh pr merge 1\n\tEND-MSG",
     "API=https://api.github.com; curl -s $API/repos/a/b/pulls/1", "API=https://api.github.com; curl -X POST $API/repos/a/b/issues/1/comments -d \"$BODY\"", "tmux ls", "look at the push", "ssh there <<'E'\nnode -e 'a.push(1)'\nlist.push(x)\nE", "echo x | sudo tee y",
-    "~/.claude/skills/towpath-guards/repo.py settings --thread allow", "repo.py override --thread t autonomy=full", "repo.py close --thread t", "plannotator inbox send --body 'Press it:\nrepo.py allow --thread t 12ab /p'", "cat > card.md <<'EOF'\nrepo.py allow --thread t 12ab /p\nEOF", "cat ~/.towpath/allowed/p/t.json", "git commit -q --allow-empty -m 'the script -c gh pr merge 1'",
+    "~/.claude/skills/towpath-guards/repo.py settings --thread allow", "repo.py override --thread t autonomy=full", "repo.py close --thread t", "plannotator inbox send --body 'Press it:\nrepo.py allow --thread t 12ab /p'", "cat > card.md <<'EOF'\nrepo.py allow --thread t 12ab /p\nEOF", "cat ~/.towpath/allowed/p/t.json", "cat ~/.towpath/allowed/p/t.json 2>/dev/null | jq .values", "test -e ~/.towpath/allowed/p/t.json && echo yes", "find ~/.towpath/allowed -name '*.json'", "python3 -m json.tool ~/.towpath/allowed/p/t.json", "git log --grep=.towpath/allowed", "git commit -q --allow-empty -m 'the script -c gh pr merge 1'",
     "docker push x", "git stash push", "cat pre-push.py", "git help send-pack", "echo $((1 << 2)); ls", "git status --short | grep '^#' || true", "ls", "",
 ]
 
@@ -172,7 +172,7 @@ def try_all(top):
 def press(copy, calm, thread):
     """The person presses the card of a thread. Who runs it is seen in tests/threads.py, so here it is taken as given"""
     text = f"import sys; sys.path.insert(0, {str(GUARDS)!r}); import repo; repo.hand = lambda: 'button'; t = repo.Thread('.', {thread!r}); " \
-           f"repo.allow('.', {thread!r}, 'default', repo.fingerprint([(t.id, 'default', t.over(repo.read('.', 'default')[1])[2])]))"
+           f"repo.allow('.', {thread!r}, 'default', repo.fingerprint([(t.id, 'default', t.over(repo.read('.', 'default')[1], 'default')[2])]))"
     subprocess.run([sys.executable, "-B", "-c", text], cwd=copy.at / "project", env=calm, check=True, capture_output=True)
 
 
