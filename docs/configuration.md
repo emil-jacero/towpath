@@ -127,22 +127,22 @@ A helper is a second agent that the agent starts for one job. It begins without 
 | --- | --- | --- | --- |
 | `helpers` | `"none"` | | The agent that you talk with does everything, the checks too. The report says that nobody looked with fresh eyes |
 | | `"checks"` | yes | It builds. Two helpers check the result, one against the plan, and one by using it |
-| | `"build"` | | One more helper builds, and repairs what the checks find |
-| | `"pieces"` | | One helper for each piece of the plan, one after the other, one for the repairs, and one for each larger search in Idea |
+| | `"build"` | | Another helper builds, and one more repairs what the checks find |
+| | `"pieces"` | | One helper for each piece of the plan, one after the other, one for the repairs, and one for each larger search in Idea. The searches can run at the same time |
 
-- **More helpers** keep the conversation that you have small, so it stays clear for longer. They take longer and cost more, because each one reads the plan again. In one trial, the same small change at all four values, `"pieces"` took 44 minutes and `"none"` 12, at three times the cost.
-- **Fewer helpers** are quicker and cheaper. With `"none"`, the one who built the work also checks it, and sees less of its own faults. In the same trial, the three others asked about a contradiction in the plan, and `"none"` only noted it.
-- A model or an effort that is named [for a phase](#kindbuild-kindverify) always means that a helper does that phase, also with `"none"` and `"checks"`.
+- **More helpers** take longer and cost more, because each one reads the plan again. With `"build"` and `"pieces"`, the conversation that you have stays smaller, which is meant for long work. In one trial of a small change, one run for each value, `"none"` took 12 minutes, `"checks"` 14, `"build"` 23 and `"pieces"` 44, and `"pieces"` cost three times as much as `"none"`.
+- **Fewer helpers** are quicker and cheaper. With `"none"`, the one who built the work also checks it, and sees less of its own faults.
+- A model or an effort that is named [for a phase](#kindbuild-kindverify) always means that a helper does that phase, also with `"none"` and `"checks"`. The value `"session"` there takes such a name away, for a kind of work or for one thread.
 - [The guards](guards.md) hold in helpers too.
 
 ## `[<kind>.build]`, `[<kind>.verify]`
 
 | Field | Values | Default | Description |
 | --- | --- | --- | --- |
-| `model` | `"opus"`, `"sonnet"`, `"haiku"`, `"fable"` | that of the session | Model that does the work of the phase |
-| `effort` | `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` | that of the session | Effort of that model. Not every model has every level |
+| `model` | `"opus"`, `"sonnet"`, `"haiku"`, `"fable"`, `"session"` | that of the session | Model that does the work of the phase. `"session"` names none: for a kind of work or a thread, where the rest of the repo has one |
+| `effort` | `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"`, `"session"` | that of the session | Effort of that model. Not every model has every level. `"session"` as above |
 
-With one of them set, helpers do that phase, whatever `helpers` says. The repairs of Verify run with the settings of `build`. With none set, `helpers` alone says who does the work, and a helper has the model of the session.
+With one of them set to anything but `"session"`, helpers do that phase, whatever `helpers` says. The repairs of Verify run with the settings of `build`. With none set, `helpers` alone says who does the work, and a helper has the model of the session.
 
 ## `[<kind>.ship]`
 

@@ -117,6 +117,7 @@ CASES = [
     ("a wrong letter in helpers leaves all else alone", '[default]\nautonomy = "full"\nask = []\nhelpers = "piece"\n' + LOOSE, "default", IS_LOOSE | {"autonomy": "full", "ask": "none"}, ["default.helpers"]),
     ("helpers as a number", '[default]\nhelpers = 0\n', "default", {}, ["default.helpers"]),
     ("a mistake in helpers in one kind", '[default]\nhelpers = "none"\n' + DOCS + 'helpers = true\n', "docs", {}, ["docs.helpers"]),
+    ("a kind takes the model of the repo away", '[default.build]\nmodel = "sonnet"\neffort = "low"\n' + DOCS + '[docs.build]\nmodel = "session"\n', "docs", {"build.effort": "low"}, []),
     ("helpers in [default.build]", '[default]\nautonomy = "full"\n[default.build]\nhelpers = "none"\n', "default", {"autonomy": "full"}, ["default.build.helpers"]),
     ("ask in [default.ship]", '[default.ship]\nask = ["spending"]\n', "default", SLOW, ["default.ship.ask"]),
     *((f"autonomy in [{table}]", f'[{table}]\nautonomy = "phases"\n', "default", SLOW, [name]) for table, name in
@@ -278,6 +279,8 @@ def reference(top):
                 wrong.append(f"the reference is wrong about what is looser: {name}: {says}")
             if not isinstance(good, tuple) and (not repo.looser(name, ["a", "b"], ["a"]) or repo.looser(name, ["a"], ["a", "b"]) != ("any other" in says)):
                 wrong.append(f"the reference is wrong about what is looser: {name}: {says}")
+    if f'| A value of `helpers` that is not known | `"{repo.DEFAULTS["helpers"]}"` for that kind |' not in text:
+        wrong.append("the reference is wrong about a mistake in helpers")
     whole, example = re.findall(r"```toml\n(.*?)```", text, re.S)
     shown = repo.Settings(whole.encode())
     fields = {f"{table}.{field}".removeprefix("<kind>.") for table in repo.FIELDS for field in repo.FIELDS[table]}

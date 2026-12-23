@@ -49,7 +49,7 @@ The question to ask is: *if the agent gets this wrong once, can you take it back
 | **Guides** | One short text for each phase: what to reach, what must hold, and why | Text |
 | **Forms** | One short pattern each for the journal, a question, a message, a plan, a report and the text of a pull request. One more says how far the agent goes by itself | Text |
 | **Guards** | Stop an act that cannot be taken back | Small programs that Claude Code and git call before an act |
-| **Settings** | Say how Towpath behaves in one repo: how far the agent goes by itself, who reviews and ships, which model builds and verifies, where decisions are kept. Every field is in [the reference](configuration.md) | The file `towpath.toml` in the repo, and one program that reads it |
+| **Settings** | Say how Towpath behaves in one repo: how far the agent goes by itself, how many helpers it uses, who reviews and ships, which model builds and verifies, where decisions are kept. Every field is in [the reference](configuration.md) | The file `towpath.toml` in the repo, and one program that reads it |
 | **Helper type** | `towpath-worker`: does one job of a phase, such as the whole of Build or one piece of it, with the model that the settings name. It talks with the agent that started it, never with the person | Text, with the guards and the keeper in its head |
 | **Keepers** | Save what must not be lost, such as the state of the thread before a conversation is shortened | Small programs that Claude Code calls at fixed moments |
 | **Thread folder** | Everything about one piece of work | Files |
@@ -174,8 +174,8 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | The repo names its kinds itself, each with one sentence. The agent picks one, and the plan names it | No list of ours fits every repo. No program can check the choice, so the person approves it with the plan. At `autonomy = full` nobody does, and the message with the plan names it |
 | The final review has three forms: guided, a summary to approve, or none. Without a file it is guided, and the person ships | The owner of a repo decides how much they look at. A repo that says nothing keeps everything with the person |
 | With `review = "automated"` the agent still asks when a fault is left, a point was not proved as the plan wants, or the result differs from the plan in what the person gets | The yes to the plan is the only one in this form. In a trial the agent brought out more than the plan held |
-| How many helpers work is a setting of its own with four steps, and the two checks are the default | Fresh eyes find what the builder does not see. In trials more helpers took longer and cost more, and kept the main conversation small |
-| A model or an effort that is named for a phase always means a helper | A running session cannot change its own model |
+| How many helpers work is a setting of its own with four steps, and the two checks are the default | Fresh eyes find what the builder does not see. In one trial more helpers took longer and cost more, and the main conversation stayed smaller where helpers built |
+| A model or an effort that is named for a phase always means a helper | A running session cannot change its own model. Who wants no helper sets the name to `session` |
 | Idea and Ship have no model of their own | Idea's session runs already when it reads the file, and Ship is mostly a talk with the person |
 | No setting is taken from `i2c.yaml` | It belongs to another tool. In trials the agent weighed the two against each other, and once did not ship because of it |
 | How far the agent goes is one value for the whole thread, and no program checks it. In trials the agent kept to it | A program sees a merge, but not whether a choice was a critical one |

@@ -38,7 +38,7 @@ FILE, NOTES = "towpath.toml", "refs/towpath/notes"
 # Where the values of a field stand in a row, they go from the careful one to the loose one: `looser` relies on that.
 WHO, LIST, PLACE = ("person", "agent"), "a list of texts", "a path in the repo"
 ASK = ["irreversible", "spending", "decided", "security", "breaking", "dependency"]   # a list: any of them, or none
-MODEL = {"model": ("opus", "sonnet", "haiku", "fable"), "effort": ("low", "medium", "high", "xhigh", "max")}
+MODEL = {"model": ("opus", "sonnet", "haiku", "fable", "session"), "effort": ("low", "medium", "high", "xhigh", "max", "session")}   # "session" names none, and takes the place of one that is named further out
 FIELDS = {
     "<kind>": {"autonomy": ("phases", "gates", "design", "full"), "ask": ASK, "helpers": ("none", "checks", "build", "pieces")},   # these stand in [default] or a kind of work itself
     "build": MODEL,
@@ -715,12 +715,16 @@ def show(folder, kind, thread=None):
     file, base, head = read(folder, kind)
     values, counts, waits = thread.over(base, kind) if thread else (base, {}, {})
     print("\n".join(head))
-    print("\n".join(f"{name} = {in_words(v)}" for name, v in values.items() if name != "when" and not name.startswith("design.")))
-    print("\n".join([f"{phase}.{field} = that of the session" for phase in ("build", "verify") for field in MODEL if f"{phase}.{field}" not in values]))
+    print("\n".join(f"{name} = {in_words(v)}" for name, v in values.items() if name != "when" and v != "session" and not name.startswith("design.")))
+    print("\n".join([f"{phase}.{field} = that of the session" for phase in ("build", "verify") for field in MODEL if values.get(f"{phase}.{field}", "session") == "session"]))
     print("\n".join(f"design.{field} = {values.get(f'design.{field}', 'the place in use, else docs/' + field + '.md')}" for field in FIELDS["design"]))
     for name, own in file.kinds.items():
         if name != "default":
             print(f"kind {name}: {own.get('when', 'no `when`')}")
+    for phase, alone in (("build", ("none", "checks")), ("verify", ("none",))):   # where the session would do the phase itself
+        named = [f"{phase}.{field}" for field in MODEL if values.get(f"{phase}.{field}", "session") != "session"]
+        if named and values["helpers"] in alone:
+            print(f"Helpers do {phase.capitalize()} all the same, because {' and '.join(named)} is set. The value `session` there changes that")
     for name, (before, now) in counts.items():
         print(f"Only in this thread: {name} = {in_words(now)}. The repo says: {in_words(before)}" + (". The person allowed it" if looser(name, before, now) else ""))
     for name, (before, now) in waits.items():
