@@ -440,7 +440,7 @@ def hand():
         raise Stop(f"Not allowed: it cannot be seen here who runs this ({e})") from e
     if re.fullmatch(r"plannotator-\d+-ends-[0-9a-f-]+\.service", unit):
         return "button"
-    if os.isatty(0):
+    if os.isatty(0) and not re.fullmatch(r"run-.*\.service", unit):   # systemd-run can make a terminal too, for anybody
         return "terminal"
     raise Stop(f"Not allowed: {no}")
 
