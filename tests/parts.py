@@ -208,13 +208,13 @@ class Try:
         (self.home / "text.md").write_text(text)
         self.list, self.session = self.folder / "parts.md", None
 
-    def call(self, *words):
+    def call(self, *words, at=None):
         if words[0] == "make" and len(words) == 2:
             words = (*words, "approved=msg_yes")
         env = {"PATH": f"{self.home / 'bin'}:{os.environ['PATH']}", "HOME": str(self.home), "GIT_CONFIG_GLOBAL": str(self.home / "gitconfig"), "TOWPATH_WATCH": "0.1 0.5 60 2"}
         if self.session:
             env |= {"CLAUDE_CODE_SESSION_ID": self.session, "PLANNOTATOR_SESSION_TAG": f"claude-code:{self.session}", "PLANNOTATOR_SESSION_PROJECT": "x"}
-        return subprocess.run([PROGRAM, "--thread", "greetings", *words], cwd=self.home, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        return subprocess.run([PROGRAM, "--thread", "greetings", *words], cwd=at or self.home, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
 
     def ok(self, name, *words, says=(), steps=True):
         global count
@@ -631,6 +631,12 @@ def the_agents(swarm):
     t.list.write_text(t.list.read_text() + "\nby hand\n")
     t.no("ready, and nobody noted its version", "tell", "main", "READY: x", says="nobody has noted")
     t.ok("a part reads the list", "show", says=["by hand"])
+    t.session = None   # as Codex calls it, which hands on no session
+    for at, said in ((tree, "Part 1: x"), (folder, "Part 1: x")):
+        if t.call("tell", "main", "x", at=at).returncode or t.inbox()["said"][-1]["text"] != said:
+            wrong.append(f"an agent without a session is not known by its place: {t.inbox()['said'][-1]}")
+    if "you are the agent of part 1" not in t.call("set", "1", "state=ready", at=tree).stderr:
+        wrong.append("an agent without a session can write the list")
     t.session = "s-main"
     t.no("and what it read counts as unread for the main agent", "set", "2", "state=can start", says="changed the list by hand")
     t.ok("show", "show")

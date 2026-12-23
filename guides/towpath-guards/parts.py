@@ -457,9 +457,13 @@ class Thread:
         self.me = self.who()
 
     def who(self):
-        """The number of the part whose agent calls, or "main". The session tells it, so that no agent has to say it"""
+        """The number of the part whose agent calls, or "main". The session tells it, so that no agent has to say it. Agents other
+        than Claude Code hand on no session, so there it is the place that they call from: the worktree or the folder of a part"""
         session = (os.environ.get("PLANNOTATOR_SESSION_TAG") or os.environ.get("CLAUDE_CODE_SESSION_ID") or "").rpartition(":")[2]
-        if not session or not self.kept["parts"]:
+        if not session:
+            here = Path.cwd().resolve()
+            return next((n for n, p in self.kept["parts"].items() if any(p.get(k) and here.is_relative_to(Path(p[k]).resolve()) for k in ("tree", "folder"))), "main")
+        if not self.kept["parts"]:
             return "main"
         known = self.kept.setdefault("sessions", {})
         if session not in known:
@@ -815,7 +819,7 @@ def start(thread, n, **how):
         raise Stop(f"the Inbox does not know {space} as a project. Send the messages of the main thread with project_path set to it")
     again = " Another agent worked on it before you. Go on from what the journal says, and do nothing twice." if mine.get("agents") else ""
     words = (f"You do part {n} of a large piece of work: {p.name}. Your thread folder is {mine['folder']}. Read its journal.md first, then {FORM}, and go on at Next.{again} "
-             f"Do all work in {mine['tree']}, and read the rules of that repo there first, such as AGENTS.md and CLAUDE.md. It is a worktree of your own already: go there with cd, and use no tool that makes or enters one, because that asks the person for a permission.\n\n{where_to_ask(thread, n)}")
+             f"Do all work in {mine['tree']}, and read the rules of that repo there first, such as AGENTS.md and CLAUDE.md. It is a worktree of your own already: go there with cd, and use no tool that makes or enters one, because that asks the person for a permission. Call parts.py from there too: it can know you by that place.\n\n{where_to_ask(thread, n)}")
     # An open thread holds its name in the Inbox, so the one of the agent before is archived, and the new one gets a number.
     count = len(mine.get("agents", []))
     name = cut(f"{n}. {p.name}") if not count else cut(f"{n}. ({count + 1}) {p.name}")
