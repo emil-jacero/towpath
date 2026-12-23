@@ -1,4 +1,5 @@
 # How Towpath behaves in this repo. Each field: docs/configuration.md
+# "docs" is a kind of work that this repo names itself. All other work has the defaults: the person reviews and ships it.
 [docs]
 when = "only documents change, and no guide, form or program"
 

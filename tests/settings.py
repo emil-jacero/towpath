@@ -183,6 +183,8 @@ def reference(top):
         head, field = part.splitlines()[0], None
         tables = [t.replace("<kind>.", "") for t in re.findall(r"`\[([^\]]+)\]`", head)]
         for row in re.findall(r"^\| (.*) \|$", part, re.M) if tables else []:
+            if len(re.findall(r" ?\| ", row)) < 3:   # a table of examples
+                continue
             name, values, default, _ = [cell.strip() for cell in re.split(r" ?\| ", row, maxsplit=3)]
             if name in ("Field", "---"):
                 continue
@@ -199,9 +201,15 @@ def reference(top):
         wrong.append(f"the reference names {named}, and the program {program}")
     if defaults.pop("<kind>.when", None) != "required" or defaults != DEFAULTS:
         wrong.append(f"the defaults of the reference: {dict(set(defaults.items()) ^ set(DEFAULTS.items()))}")
-    if set(re.findall(r"`(\w+)`", re.search(r"Not possible: (.*) \|", text)[1])) != {"default", "design", *repo.NOT_A_KIND}:
+    if set(re.findall(r"`(\w+)`", re.search(r"\*\*Names:\*\* not possible: (.*?)\. ", text)[1])) != {"default", "design", *repo.NOT_A_KIND}:
         wrong.append("the reference names other words that cannot be a kind")
-    example = re.search(r"```toml\n(.*?)```", text, re.S)[1]
+    whole, example = re.findall(r"```toml\n(.*?)```", text, re.S)
+    shown = repo.Settings(whole.encode())
+    fields = {f"{table}.{field}" for table in repo.FIELDS for field in repo.FIELDS[table]}
+    if shown.wrong or {*shown.kinds["default"], *(f"design.{f}" for f in shown.design)} != fields or len(shown.kinds) != 2:
+        wrong.append(f"the list of every setting: {shown.wrong} {fields ^ {*shown.kinds['default'], *(f'design.{f}' for f in shown.design)}}")
+    if any(shown.kinds["default"].get(name) != value for name, value in repo.DEFAULTS.items()):
+        wrong.append("the list of every setting shows a default that the program does not have")
     _, values, mistakes = read(put(top / "example", example), "--kind", "docs")
     if mistakes or values["ship.review"] != "automated" or values["ship.release.titles"] != "feat*, fix*":
         wrong.append(f"the example of the reference: {mistakes} {values}")
