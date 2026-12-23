@@ -162,6 +162,14 @@ def no_space(h):
     assert code and "NOT COPIED" in out and h.state() == "quiet", out
 
 
+def no_mark(h):
+    """The mark for later cannot be written: it says so, and the conversation stays"""
+    h.inbox(unread=True)
+    (h.at / ".towpath/to-archive").write_text("in the way")
+    code, out = h.end("--archive")
+    assert code and "could not be read or written" in out and "Traceback" not in out and h.state() == "quiet", out
+
+
 def inbox_fails(h):
     """The Inbox does not answer, answers with too little, or cannot save the files: the sessions are copied, and nothing is archived"""
     for broken in ({"broken": "read_thread"}, {"broken": "show"}, {"broken": "save"}, {"broken": None, "lacks": 1}):
@@ -235,7 +243,7 @@ def two_folders(h):
     assert not code and {p.read_text() for p in h.saved.glob("*.jsonl")} == {"one\ntwo\n", "in a worktree\n"}, out
 
 
-CHECKS = [without, at_once, unread, written, question, failed, no_space, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
+CHECKS = [without, at_once, unread, written, question, failed, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
 
 
 def judge(check, top):

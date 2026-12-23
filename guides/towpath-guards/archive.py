@@ -256,3 +256,5 @@ if __name__ == "__main__":
         sys.exit(1 if main(sys.argv[1:]) else 0)
     except Stop as e:
         sys.exit(str(e))
+    except OSError as e:
+        sys.exit(f"{e.filename} could not be read or written: {e.strerror}. The conversation stays. Run this again when that is put right")
