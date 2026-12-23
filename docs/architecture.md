@@ -179,7 +179,7 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | Critical decisions go to the person at every step of autonomy | A wrong one costs more than a question |
 | A value of `autonomy` that is not understood counts as `phases`, and so does a file that cannot be read | A wrong letter must not open a door |
 | At `full`, work goes out without a review only when the plan went to Plannotator before | In trials the chat showed only a short version of what the agent wrote while it worked. Then nobody could stop the work before it was out |
-| What the person types can give a thread more freedom than the file, after one question. The guards still go by the file | They know what they want. The question makes sure that both mean the same |
+| What the person types can give a thread more freedom than the file. The agent asks only when it is not clear how far. The guards still go by the file | In trials the agent did not ask when the words forbade it, and rightly so. A confirmation that no one can skip needs a program, [issue 2](https://github.com/emil-jacero/towpath/issues/2) |
 | No field for the name of the main branch | The server knows it |
 
 ## Open points

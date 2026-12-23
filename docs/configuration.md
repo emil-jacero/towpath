@@ -101,7 +101,7 @@ The example: tenants of a house shall be able to swap laundry bookings.
 
 One value counts for a whole thread. No program checks it: the agent keeps to it, as to every other word of the guides. The first message of a thread names it.
 
-What you type can change it for one thread, such as "ask me about every detail" or "do it all by yourself". Less freedom for the agent counts at once. More counts after one question, which says what the file has and what you would get. Who reviews and ships stays as the file says.
+What you type can change it for one thread, such as "ask me about every detail" or "do it all by yourself". It counts at once when your words say what changes. When you ask for more and it is not clear how far, the agent asks once. Its first message says what counts in this thread and what the file has. Who reviews and ships stays as the file says.
 
 ## `[<kind>.build]`, `[<kind>.verify]`
 

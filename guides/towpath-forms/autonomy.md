@@ -2,7 +2,7 @@
 
 `repo.py settings` prints `autonomy`. The value counts for the whole thread, in every phase and for helpers. It is the person's word: follow it as it stands, also when you would ask more or less by yourself. This form says when to ask, when to wait and when to go on.
 
-**When the person asks for something else in this thread,** such as "do it all by yourself": less freedom for you counts at once. More counts after one question, which names the value of the repo, the value they would get, and what changes with it. Ask it before anything else, and go on with what both values allow. Write their answer into the journal. It changes nothing about who reviews and ships.
+**When the person asks for something else in this thread,** such as "do it all by yourself": it counts at once when their words name what changes, such as "do not wait for my yes to the plan". When they ask for more freedom for you and it is not clear how far, ask one question first: the value of the repo, the value they would get, and what changes with it. Write their words into the journal, and say in your first message what counts in this thread and what the repo has. It changes nothing about who reviews and ships.
 
 | | `phases` | `gates` | `design` | `full` |
 | --- | --- | --- | --- | --- |
