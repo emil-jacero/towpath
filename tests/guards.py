@@ -15,7 +15,8 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import ships
+sys.dont_write_bytecode = True
+import ships  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 GUARDS = REPO / "guides/towpath-guards"
@@ -179,7 +180,7 @@ def ship(top, i, case):
     copy.ask("ls")
     for command in commands:
         command = re.sub(r"(^|(?<=; ))R ", f"{GUARDS}/repo.py ", command)
-        said = copy.ask(command) or sh(copy.at / "project", command, calm if command == ships.SOMEBODY else copy.env, good=False)
+        said = copy.ask(command) or sh(copy.at / "project", command, calm if command in (ships.SOMEBODY, ships.KINDS) else copy.env, good=False)
     out = bool(sh(copy.at / "far", "git show trunk:b 2> /dev/null; git tag --list v1", good=False))
     if out != (says is None) or (says and says not in said):
         return f"{name}: {'went out' if out else 'stayed'}: {said[-400:]}"
@@ -195,6 +196,8 @@ def releases(top):
     for command, passes in ships.RELEASES:
         if (not copy.ask(command)) != passes:
             wrong.append(f"{'stopped' if passes else 'not stopped'}: {command}: {copy.ask(command)[:200]}")
+    if "--notes-file" not in copy.ask("gh release create v1 --generate-notes | tail -2"):
+        wrong.append("a release that is stopped by its form: the answer does not say which form passes")
     sh(copy.at / "project", "git remote add up ../far")
     if not without or not copy.ask("gh release create v1"):
         wrong.append("a release without a file, or with two servers, is not stopped")
@@ -396,7 +399,6 @@ def keeper(top):
     return wrong
 
 
-sys.dont_write_bytecode = True
 with tempfile.TemporaryDirectory() as temp:
     top = Path(temp).resolve()
     first(top)

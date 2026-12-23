@@ -56,7 +56,7 @@ flowchart TD
   W -->|yes| O[out]
 ```
 
-- **A pull request** is merged in the way that the repo has as its default on GitHub, and only when no check failed or is still running. A pull request that holds only a release goes out without a note when `dedicated = "agent"`, all of it comes from the release tool, and GitHub calls it ready.
+- **A pull request** is merged in the way that the repo has as its default on GitHub, and only when no check failed, was cancelled or is still running. A pull request that holds only a release goes out without a note when `dedicated = "agent"`, all of it comes from the release tool, and GitHub calls it ready.
 - **A tag and `gh release create`** need `dedicated = "agent"`. The tag has to be new, and on work that the main branch has.
 - **A change to `towpath.toml`** always needs an approval, also where the repo wants none.
 
@@ -123,7 +123,7 @@ Settings of git that somebody hands to Claude Code in the variables `GIT_CONFIG_
 | Tags and releases are left to the person, like the main branch, unless the repo allows them | A tag can start a release |
 | The settings are those on the server's main branch at that moment | A thread could loosen its own rules on its branch, and a clone can be out of date |
 | A mistake under `ship` makes the person review and ship that kind of work | A wrong letter must not open a door |
-| Any check that failed or still runs stops a merge, not only the required ones | Most repos name no required ones, and a red check would then stop nothing |
+| Any check that failed, was cancelled or still runs stops a merge, not only the required ones | Most repos name no required ones, and a red check would then stop nothing. A cancelled one passes when the same check passed in another run, because a newer run often cancels the older one |
 | Only a new tag, and only on work of the main branch | Moving a tag changes what others already have. A tag on unmerged work would publish what nobody approved |
 | What the person types with `!` in a session of Towpath is stopped like a push of the agent | Git cannot tell the two apart, and their own terminal is always free |
 | The agent may replace its own commits on its own branch, also by force | What counts is whether this computer has seen the work that goes away |

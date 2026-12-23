@@ -20,6 +20,7 @@ OPEN = "git push -q origin work"
 MORE = "git commit -q --allow-empty -m "
 LOOSER = "echo '[default.ship]' > towpath.toml; git add .; git commit -qm looser"
 SOMEBODY = "git -C ../on-main push -q origin trunk"   # in a terminal of their own
+KINDS = f"printf '%s' '{AGENT}{INFRA % "person"}' > ../on-main/towpath.toml; git -C ../on-main add .; git -C ../on-main commit -qm kinds; git -C ../on-main push -q origin trunk"   # somebody else does it
 PERSON = "the person's own act"
 
 SHIPS = [
@@ -45,6 +46,7 @@ SHIPS = [
     ("a mistake in a field", AGENT + 'reviev = "automated"\n', {}, [YES, "R ship work"], PERSON),
     ("two kinds", AGENT + DOCS, {}, [YES + " --kind docs", YES + " --kind=default", "R ship work"], "two kinds"),
     ("no kind said, where there are some", AGENT + DOCS, {}, [YES], "say with --kind"),
+    ("no kind said, and the kinds are new on the server", AGENT, {}, [KINDS, YES], "say with --kind"),
     ("a kind that does not exist", AGENT + DOCS, {}, [YES + " --kind dosc"], "no kind of work"),
     ("documents by the agent", DOCS, {}, [SEEN + " --kind docs", "R ship work"], None),
     ("something else, where only documents are the agent's", DOCS, {}, [YES + " --kind default", "R ship work"], "the person ships this kind"),
@@ -71,6 +73,8 @@ SHIPS = [
     ("still a draft", MERGE, {"isDraft": True}, [OPEN, YES, "R ship 1"], "still a draft"),
     ("a failed check", MERGE, {"mergeStateStatus": "UNSTABLE", "statusCheckRollup": [{"name": "tests", "status": "COMPLETED", "conclusion": "FAILURE"}]}, [OPEN, YES, "R ship 1"], "tests (failure)"),
     ("a check that still runs", MERGE, {"mergeStateStatus": "UNSTABLE", "statusCheckRollup": [{"name": "tests", "status": "IN_PROGRESS", "conclusion": ""}]}, [OPEN, YES, "R ship 1"], "tests (in_progress)"),
+    ("a cancelled check", MERGE, {"mergeStateStatus": "UNSTABLE", "statusCheckRollup": [{"workflowName": "CI", "name": "tests", "status": "COMPLETED", "conclusion": "CANCELLED"}, {"workflowName": "Docs", "name": "tests", "status": "COMPLETED", "conclusion": "SUCCESS"}]}, [OPEN, YES, "R ship 1"], "tests (cancelled)"),
+    ("a cancelled check that passed in a newer run", MERGE, {"statusCheckRollup": [{"workflowName": "CI", "name": "tests", "status": "COMPLETED", "conclusion": c} for c in ("CANCELLED", "SUCCESS")]}, [OPEN, YES, "R ship 1"], None),
     ("a required check is missing", MERGE, {"mergeStateStatus": "BLOCKED"}, [OPEN, YES, "R ship 1"], "blocked"),
     ("no checks at all", MERGE, {"statusCheckRollup": []}, [OPEN, YES, "R ship 1"], None),
     ("to another branch", MERGE, {"baseRefName": "main"}, [OPEN, YES, "R ship 1"], "does not go to the main branch"),

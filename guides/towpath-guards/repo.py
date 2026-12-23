@@ -122,7 +122,10 @@ def matches(text, patterns):
 
 def run(words, folder, good=(0,), timeout=60, **more):
     # `git replace` could show another file than the one that goes out.
-    done = subprocess.run(words, cwd=folder, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, env=os.environ | {"GIT_NO_REPLACE_OBJECTS": "1"} | more)
+    try:
+        done = subprocess.run(words, cwd=folder, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, env=os.environ | {"GIT_NO_REPLACE_OBJECTS": "1"} | more)
+    except OSError as e:
+        raise Stop(f"{words[0]} could not be started: {e.strerror}: {e.filename}") from e
     if done.returncode not in good:
         raise Stop(f"{words[0]} {words[1]} failed: {(done.stderr or done.stdout).strip()}")
     return done.returncode, done.stdout.strip()
@@ -166,6 +169,10 @@ def settings_in(folder, commit):
     there = entry(folder, commit)
     if not there:
         return Settings(None)
+    if there.split()[1] != "blob":
+        file = Settings(None)
+        file.mistake("the whole file", f"{FILE} is a folder and not a file")
+        return file
     done = subprocess.run(["git", "cat-file", "blob", there.split()[2]], cwd=folder, capture_output=True, timeout=60, stdin=subprocess.DEVNULL, env=os.environ | {"GIT_NO_REPLACE_OBJECTS": "1"})
     if done.returncode:
         raise Stop(f"{FILE} could not be read out of git: {done.stderr.decode(errors='replace').strip()}")
@@ -175,14 +182,30 @@ def settings_in(folder, commit):
 def last_known(folder):
     """The main branch as this computer last fetched it, by a name that git understands"""
     remote = the_remote(folder)
-    if not remote:
-        for name in ("main", "master"):
-            if not run(["git", "show-ref", "--verify", "--quiet", f"refs/heads/{name}"], folder, good=(0, 1))[0]:
-                return f"refs/heads/{name}"
-        return None
-    code, known = run(["git", "symbolic-ref", "--quiet", f"refs/remotes/{remote}/HEAD"], folder, good=(0, 1, 128))
-    known = known if code == 0 else f"refs/remotes/{remote}/{server(folder, remote)[0]}"
-    return known if not run(["git", "show-ref", "--verify", "--quiet", known], folder, good=(0, 1))[0] else None
+    if remote:   # without this note nobody knows which branch it is, and a guess could read the file of another one
+        code, known = run(["git", "symbolic-ref", "--quiet", f"refs/remotes/{remote}/HEAD"], folder, good=(0, 1, 128))
+    for name in ([known] if code == 0 else []) if remote else ["refs/heads/main", "refs/heads/master"]:
+        if not run(["git", "show-ref", "--verify", "--quiet", name], folder, good=(0, 1))[0]:
+            return name
+    return None
+
+
+def newest(folder):
+    """The main branch as the server has it now: the commit, its name, and why it is only the last known one, if it is.
+
+    Work can be old by days when a phase begins, and somebody can have changed the file on GitHub meanwhile."""
+    remote = the_remote(folder)
+    try:
+        if remote:
+            main, now = server(folder, remote)
+            if not is_here(folder, now):
+                git(folder, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", remote, f"+refs/heads/{main}:refs/remotes/{remote}/{main}", timeout=300)
+            return now, f"{remote}/{main}", None
+        why = None
+    except (Stop, subprocess.TimeoutExpired) as e:
+        why = " ".join(str(e).split())
+    known = last_known(folder)
+    return known, known and known.split("/", 2)[2], why
 
 
 # ---- may this version go out
@@ -257,10 +280,14 @@ def gh(folder, *words):
 
 def checks_of(pull):
     """The checks of a pull request that did not end well, each with its state"""
-    out = []
-    for check in pull.get("statusCheckRollup") or []:
-        state = (check.get("conclusion") or check.get("state") or check.get("status") or "").upper()
-        if state not in ("SUCCESS", "NEUTRAL", "SKIPPED", "CANCELLED"):
+    out, checks = [], pull.get("statusCheckRollup") or []
+    state_of = lambda check: (check.get("conclusion") or check.get("state") or check.get("status") or "").upper()
+    name_of = lambda check: (check.get("workflowName"), check.get("name") or check.get("context"))
+    passed = {name_of(check) for check in checks if state_of(check) == "SUCCESS"}
+    for check in checks:
+        state = state_of(check)
+        # A newer run of the same check often cancels the older one. A cancelled check that never passed proves nothing.
+        if state not in ("SUCCESS", "NEUTRAL", "SKIPPED") and not (state == "CANCELLED" and name_of(check) in passed):
             out.append(f"{check.get('name') or check.get('context')} ({state.lower() or 'no answer'})")
     return out
 
@@ -317,14 +344,20 @@ def may_merge(folder, number):
 # ---- what is typed
 
 def show(folder, kind):
-    where = last_known(folder)
-    file = settings_in(folder, where) if where else Settings(None)
+    where, place, old, failed = None, None, None, None
+    try:
+        where, place, old = newest(folder)
+        file = settings_in(folder, where) if where else Settings(None)
+    except Stop as e:
+        file, failed = Settings(None), " ".join(str(e).split())
     try:
         values, unknown = file.of(kind), None
     except Stop as e:
         values, unknown = DEFAULTS | CAREFUL, f"{e}. Until the kind is right, the person reviews and ships"
-    place = where.split("/", 2)[2] if where else "this repo, which has no main branch yet"
-    print(f"{FILE} on {place}" + (f", for work of the kind {kind}" if kind != "default" else "") if file.there else f"No {FILE} on {place}, so the defaults count")
+    place = place or ("this computer" if old else "this repo, which has no main branch yet")
+    print(f"{FILE} on {place}" + (f", for work of the kind {kind}" if kind != "default" else "") if file.there else f"No {FILE} could be read here, so the defaults count: {failed}" if failed else f"No {FILE} on {place}, so the defaults count")
+    if old:
+        print(f"Not up to date, because the server did not answer. It counts as it was last fetched. The error: {old}")
     print("\n".join(f"{name} = {', '.join(v) or 'none' if isinstance(v, list) else v}" for name, v in values.items() if name != "when"))
     print("\n".join([f"{phase}.{field} = that of the session" for phase in ("build", "verify") for field in MODEL if f"{phase}.{field}" not in values]))
     print("\n".join(f"design.{field} = {file.design.get(field, 'the place in use, else docs/' + field + '.md')}" for field in FIELDS["design"]))
@@ -343,7 +376,7 @@ def note(folder, state, thread, kind, version):
     code, commit = run(["git", "rev-parse", "--quiet", "--verify", "--end-of-options", version + "^{commit}"], folder, good=(0, 1, 128))
     if code:
         raise Stop(f"there is no commit {version}")
-    where = last_known(folder)
+    where = newest(folder)[0]
     file = settings_in(folder, where) if where else Settings(None)
     if kind is None and len(file.kinds) > 1:
         raise Stop(f"{FILE} names kinds of work, so say with --kind which one the plan names: {', '.join(file.kinds)}")

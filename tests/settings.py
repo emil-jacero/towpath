@@ -13,6 +13,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
 PROGRAM = REPO / "guides/towpath-guards/repo.py"
 DEFAULTS = {
@@ -143,6 +144,24 @@ def places(top):
     expect("a server with another name", "agent")
     sh(project, "git push -q upstream work:trunk")
     expect("the change, once it is on the main branch", "person")
+    # somebody changes things on the server, and nobody fetches here
+    other = 'cd ..; rm -rf other; git clone -q far other; cd other; '
+    sh(project, other + f"printf '%s' '{LOOSE}' > towpath.toml; git commit -qam looser; git push -q origin trunk")
+    expect("a change on the server that was not fetched", "agent")
+    sh(project, other + "git -C ../far branch -m trunk newmain; git fetch -q; git switch -q -c n origin/newmain; git rm -q towpath.toml; git commit -qm none; git push -q origin n:newmain")
+    expect("another name for the main branch on the server", "person")
+    sh(project, "git remote set-url upstream ../gone")
+    said = subprocess.run([PROGRAM, "settings"], cwd=project, capture_output=True, text=True, timeout=60).stdout
+    if "Not up to date" not in said:
+        wrong.append(f"the server does not answer, and nothing says so: {said}")
+    sh(project, f"git remote set-head upstream -d; git switch -q --orphan guess; printf '%s' '{LOOSE}' > towpath.toml; git add .; git commit -qm x; git update-ref refs/remotes/upstream/main HEAD")
+    expect("the server does not answer, and nobody knows which branch is the main one", "person")
+    (top / "plain").mkdir()
+    expect("a folder without git", "person", folder=top / "plain")
+    folder = put(top / "folder", None)
+    sh(folder, "git switch -q trunk; mkdir towpath.toml; echo x > towpath.toml/x; git add .; git commit -qm f; git push -q origin trunk")
+    if read(folder)[1] != DEFAULTS or "is a folder" not in str(read(folder)[2]):
+        wrong.append(f"towpath.toml is a folder: {read(folder)}")
     alone = top / "alone"
     alone.mkdir()
     sh(alone, f"git init -q -b main; printf '%s' '{LOOSE}' > towpath.toml; git add .; git commit -qm a; git switch -q -c work; git rm -q towpath.toml; git commit -qm b")

@@ -404,5 +404,7 @@ if found:
         "A merge, a release and a push to the main branch are the person's own act, unless the repo leaves it to you: then "
         f"`{os.path.join(os.path.dirname(os.path.realpath(__file__)), 'repo.py')} ship` does it. Else give them the exact command on a button, "
         f"as {form} shows under the two gates, and go on with what does not need it."
+        + (" Where the repo leaves releases to you (`ship.release.dedicated = agent`), a release goes out with one plain `gh release create <tag>`, in a command of its own, "
+           "with `--notes-file <file>` or `--generate-notes`, and with each file by its name." if found == "a release" else "")
         + (" Your own branch is not meant: a plain `git push origin <branch>`, in a command of its own, goes out." if found == "a push that git does not check" else ""),
     }}))

@@ -52,7 +52,10 @@ What the person gets is said by `ship.review` in the settings:
 
 - **`guided`:** the summary, and with it a guided review of exactly the version that would go out. Work without changes in git gets the summary only.
 - **`approval`:** the summary.
-- **`automated`:** nothing before it is out, and the summary afterwards. This holds only when Verify left no fault that breaks the plan, saw every point of "What must hold" in the way that the plan wants it proved, and the work does not change `towpath.toml`. Else it is as `approval`, and the first line says why.
+- **`automated`:** nothing before it is out, and the summary afterwards. This holds only when all of these are true. Else it is as `approval`, and the first line says why.
+  - Verify left no fault that breaks the plan, and saw every point of "What must hold" in the way that the plan wants it proved.
+  - The result differs from the approved plan in nothing that changes what the person gets. Their yes to the plan is the only one here. What you or a helper added beyond it, also as a repair, has none. Other words for the same thing, or a part inside that nobody notices, are no such difference: name them in the summary.
+  - The work does not change `towpath.toml`, and `ship.shipped_by` is `agent`.
 
 [The message form](../towpath-forms/message.md) shows how each is sent. The yes holds for the result as it was shown, so write it into the journal with the exact version, such as the commit.
 
@@ -71,6 +74,8 @@ Prepare everything up to the last act. What can be undone in a minute is yours. 
 
 - **`person`:** leave it to their own hand, as the message form shows.
 - **`agent`:** it is yours once the person said yes to this version, or at once where `automated` holds. Note the version with `../towpath-guards/repo.py note approved --thread <name> --kind <kind> <commit>`, or `note verified` when nobody was asked. It lists every commit that goes out: when one stands there that the person did not hear of, ask. Then `repo.py ship <commit>` pushes it, or `repo.py ship <number>` merges the pull request, as `ship.way` says. When it refuses, it says why. Put that right, or give the person the button when it calls the act theirs. Nothing else brings the work out.
+
+**A release of its own** is a tag, a release on GitHub, or a pull request that only a release tool made. When the work needs one, `ship.release.dedicated` says who does it. `agent`: push a new tag on work of the main branch, use one plain `gh release create <tag>`, or give `repo.py ship` the number of the pull request. No note is needed. `person`: a button. Do not start one that nobody asked for.
 
 Then look at the real place to see that the result arrived and works there, and keep the output in `evidence/`. Tell the person.
 
