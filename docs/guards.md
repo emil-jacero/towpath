@@ -84,7 +84,7 @@ It needs git 2.54. Where git does not ask, `leave-to-person.py` stops every push
 
 ## How it was tried
 
-[`tests/guards.py`](../tests/guards.py) lets commands really run, each on a copy of a throwaway project with a server beside it. It also tries a project with hooks of its own, other sessions, a button, and each part broken on purpose.
+[`tests/guards.py`](../tests/guards.py) lets commands really run, each on a copy of a throwaway project with a server beside it. It also tries a project with hooks of its own, other sessions, a button, and each part broken on purpose. [`tests/ships.py`](../tests/ships.py) holds the ways to ship that it tries, each with its settings, and [`tests/settings.py`](../tests/settings.py) tries how the settings are read. They need git, jq and Python, and take less than a minute.
 
 **Before 2026-12-22 one program read the commands and looked for pushes in them.** Of 14 ordinary spellings, 12 got past it, such as `git push origin 2>&1 | tail -3` on the main branch. Three sessions then tried about 1,300 commands against such a reader and found several hundred ways. The same commands against the programs of today:
 
@@ -133,5 +133,6 @@ Settings of git that somebody hands to Claude Code in the variables `GIT_CONFIG_
 - **A forked session** has no guard at first. Claude Code would have to name the session that it came from.
 - **A project's own hook before a push** still runs after Towpath has refused, so slow tests run for nothing.
 - **`repo.py ship` was never used against the real GitHub.** One merge by an agent was tried there, in a private repo, before this program was written. The tests use a stand-in for `gh`.
+- **Taking a yes back.** `repo.py` has no command for it. `git update-ref -d <name of the note>` does it.
 - **How long the copies are kept.** They take little room, but nobody clears them yet.
 - **What happens when the person asked for the act in words.** For now there is no exception: the button is one press.

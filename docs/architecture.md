@@ -161,6 +161,21 @@ This uses a real thread, so its files stay on one computer. The result and the s
 
 **5. The installer.** It is in: [the installer](installer.md).
 
+## Decided
+
+About the settings of a repo. What concerns the guards stands in [guards and keepers](guards.md#decided).
+
+| Decision | Why |
+| --- | --- |
+| Settings stand under `[<kind of work>.<phase>]`, and the kind `default` counts for all work | One repo holds several kinds of work. Another kind names only what differs |
+| The repo names its kinds itself, each with one sentence. The agent picks one, and the plan names it | No list of ours fits every repo. No program can check the choice, so the person approves it with the plan |
+| The final review has three forms: guided, a summary to approve, or none. Without a file it is guided, and the person ships | The owner of a repo decides how much they look at. A repo that says nothing keeps everything with the person |
+| With `review = "automated"` the agent still asks when a fault is left, a point was not proved as the plan wants, or the result differs from the plan in what the person gets | The yes to the plan is the only one in this form. In a trial the agent brought out more than the plan held |
+| Build runs in a helper only when the repo names a model or an effort for it | A running session cannot change its own model. A repo without a file works as before |
+| Idea and Ship have no model of their own | Idea's session runs already when it reads the file, and Ship is mostly a talk with the person |
+| No setting is taken from `i2c.yaml` | It belongs to another tool. In trials the agent weighed the two against each other, and once did not ship because of it |
+| No field for the name of the main branch | The server knows it |
+
 ## Open points
 
 | Point | What I lean to | What it waits for |
@@ -170,4 +185,5 @@ This uses a real thread, so its files stay on one computer. The result and the s
 | **How the commands are named.** A command named just `ship` is not loaded, because Claude Code has [one of its own](https://code.claude.com/docs/en/skills) | `/towpath-idea`, `/towpath-build`, `/towpath-verify`, `/towpath-ship` | The design of the interfaces |
 | **The language of the programs** | `sh`, and Python where a file with structure is read or changed. The installer and the guards are made so | What the eval suite must do |
 | **`/goal` of Claude Code** keeps the agent going until something is true. A person has to type it | Try it for Build, where "done" can be stated | An experiment |
+| **An override for one thread.** What the person says at its start should win over the file, [issue 2](https://github.com/emil-jacero/towpath/issues/2). Today the guards know only the file | A design of its own | How a guard learns of it, and knows that it came from the person |
 | **How much one thread reads of the project knowledge** | Little: an index first, and the rest when it is needed | The recordings of the eval suite |
