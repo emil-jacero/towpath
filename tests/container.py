@@ -290,6 +290,49 @@ def attached():
         assert len(json.loads(out[out.index("{"):])["attachments"]) == 2, out[:600]
 
 
+def archived():
+    """The keeper of finished threads copies a conversation with each file as it was sent, and archives it only when nothing is left in it for anybody"""
+    home, name, mine = TRY / "home", "swap-a-booking", SESSION[12:]
+    thread_folder, sessions = home / f".towpath/threads/{PROJECT.name}/{name}", home / ".claude/projects/-somewhere"
+    for folder in (thread_folder, sessions):
+        folder.mkdir(parents=True)
+    (sessions / f"{mine}.jsonl").write_text('{"type": "mode"}\n')
+    keeper = lambda *more: run(REPO / "guides/towpath-guards/archive.py", *more, env={"HOME": str(home), "PATH": f"{START.parent}:{os.environ['PATH']}", "PLANNOTATOR_SESSION_TAG": SESSION})
+    end = lambda *more: keeper("--thread", name, "--messages", id, "--archive", *more)
+    state = lambda: json.loads(plannotator("inbox", "threads", "show", id, "--json")[1])["thread"]["state"]
+    reply = lambda text, picture: press(f"{url}#thread={id}", picture, "wait=2500", "press=Reply", f"write={text}", "send=", "wait=1500")
+    last = lambda: json.loads(plannotator("inbox", "threads", "show", id, "--json")[1])["messages"][-1]["id"]
+    say = lambda body, **more: call("send_message", SESSION, reply_to=id, body=body, project_path=str(PROJECT), **more)
+    plan, saved = PROJECT / "sent.md", thread_folder / "saved"
+    plan.write_text("first")
+    id, url, _ = send(name, "The plan.", attachments=[str(plan)])
+    plan.write_text("second")
+    say("The plan, once more.", attachments=[str(plan)])
+    plan.unlink()
+    ask_them = "The thread is closed.\n\n:::question\nShall this conversation leave your list?\n\n- [ ] Yes\n- [ ] No\n:::"
+    say(ask_them)
+    code, out, err = end("ask")
+    assert code == 0 and state() != "archived" and sorted(p.read_text() for p in (saved / "files").iterdir()) == ["first", "second"] and (saved / f"{mine}.jsonl").exists(), out + err
+    reply("Yes, archive it.", "archived")   # in words, so the card with the question stays open
+    code, out, err = keeper("--waiting")
+    assert code == 0 and "Yes, archive it." in out and state() != "archived", out + err
+    unread = json.loads(call("read_thread", SESSION, project_path=str(PROJECT)))["threads"]
+    assert next(t for t in unread if t["thread_id"] == id)["unread"], "the copy counts as read by the agent"
+    code, out, err = end("yes", "--answer", last())
+    assert code == 0 and state() == "archived" and "Yes, archive it." in (saved / "messages.json").read_text(), out + err
+    id, url, _ = send(name, "Once more from the start, and nothing is asked.")
+    reply("Wait, the page is white!", "crossed")
+    wait = last()
+    say("The thread is closed.")   # written before anybody read that
+    code, out, err = end("yes")
+    assert code == 0 and "the page is white!" in out and state() != "archived", out + err
+    code, out, err = end("yes", "--answer", wait)
+    assert code == 0 and "unread" in out and state() != "archived", out + err
+    plannotator("inbox", "threads", "read", id)   # as "Mark read" in the window. Only opening it does not count
+    code, out, err = keeper("--waiting")
+    assert code == 0 and "is archived" in out and state() == "archived", f"{out}{err}{state()}"
+
+
 def gone():
     """When the container is gone, or its program is another one, five calls at once start one container and one Inbox"""
     seconds = 2 * 10**6 + os.getpid()
@@ -321,7 +364,7 @@ def own_inbox():
 
 
 BEFORE = own_inbox()
-CHECKS = [version, way_out, run_button, run_stopped, agents, tailnet, review, pictures, stopped, attached]
+CHECKS = [version, way_out, run_button, run_stopped, agents, tailnet, review, pictures, stopped, attached, archived]
 
 
 def build(image, stage):

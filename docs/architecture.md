@@ -51,7 +51,7 @@ The question to ask is: *if the agent gets this wrong once, can you take it back
 | **Guards** | Stop an act that cannot be taken back | Small programs that Claude Code and git call before an act |
 | **Settings** | Say how Towpath behaves in one repo: how far the agent goes by itself, how many helpers it uses, who reviews and ships, which model builds and verifies, where decisions are kept. Every field is in [the reference](configuration.md) | The file `towpath.toml` in the repo, and one program that reads it |
 | **Helper type** | `towpath-worker`: does one job of a phase, such as the whole of Build or one piece of it, with the model that the settings name. It talks with the agent that started it, never with the person | Text, with the guards and the keeper in its head |
-| **Keepers** | Save what must not be lost, such as the state of the thread before a conversation is shortened | Small programs that Claude Code calls at fixed moments |
+| **Keepers** | Save what must not be lost, such as the state of the thread before a conversation is shortened | Small programs. Claude Code or a guide calls them at fixed moments |
 | **Thread folder** | Everything about one piece of work | Files |
 | **Project knowledge** | What later threads must know: decisions, words, standards, how to run and try the project | Files in the project |
 | **Findings** | What was seen on the way and not fixed | Files |
@@ -82,6 +82,7 @@ These limits keep a change in one place from spreading. The first one answers th
 | --- | --- | --- |
 | The computer, outside every project | The installed guides, forms, guards and tools | Until the next version |
 | The thread folder, outside every repo | The journal, the plan, evidence, reports and saved sessions of one thread | For good, because later analysis reads it |
+| `~/.towpath/to-archive/` | Which conversations of finished threads wait until the person has read or answered them | Until they are archived, or the person wants something else |
 | `~/.towpath/allowed/`, outside every repo and thread folder | What the person allowed a thread by their press | Until the thread ends. Then it moves into the thread folder |
 | The project | Decisions, glossary, standards, how to start and try it, and its settings for Towpath | As long as the project |
 | This repo | The example recordings, all research and all experiments | For good |
@@ -96,7 +97,7 @@ These limits keep a change in one place from spreading. The first one answers th
   evidence/     research, experiments, pictures, and the output of each check on a real system
   findings.md   what was seen on the way and left alone
   reports/      what Build made and what Verify found
-  saved/        the sessions and the messages, copied for later analysis
+  saved/        the sessions, the messages and their files, copied at the end for later analysis
 ```
 
 A thread can hold more than one change, in one repo or several. Then each change gets its own line in the plan.
@@ -133,7 +134,7 @@ sequenceDiagram
     Note over A,T: and here
     P->>A: gate 2: the result is right
     A->>K: decisions that later threads need
-    A->>T: findings, saved sessions
+    A->>T: findings, copies of the sessions and the messages
 ```
 
 ## How Towpath gets better
@@ -176,6 +177,7 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | With `review = "automated"` the agent still asks when a fault is left, a point was not proved as the plan wants, or the result differs from the plan in what the person gets | The yes to the plan is the only one in this form. In a trial the agent brought out more than the plan held |
 | How many helpers work is a setting of its own with four steps, and the two checks are the default | Fresh eyes find what the builder does not see. In one trial more helpers took longer and cost more, and the main conversation stayed smaller where helpers built |
 | A model or an effort that is named for a phase always means a helper | A running session cannot change its own model. Who wants no helper sets the name to `session` |
+| The copies at the end of a thread are always made, and `archive` says only whether the conversation leaves the list. One with something unread stays | Claude Code deletes old sessions. At `full`, the summary in the conversation is all that the person gets |
 | Idea and Ship have no model of their own | Idea's session runs already when it reads the file, and Ship is mostly a talk with the person |
 | No setting is taken from `i2c.yaml` | It belongs to another tool. In trials the agent weighed the two against each other, and once did not ship because of it |
 | How far the agent goes is one value for the whole thread, and no program checks it. In trials the agent kept to it | A program sees a merge, but not whether a choice was a critical one |

@@ -16,6 +16,7 @@ This is the whole set. Each field stands here with its default, or with an examp
 autonomy = "gates"
 ask = ["irreversible", "spending", "decided", "security", "breaking", "dependency"]
 helpers = "checks"
+archive = "ask"
 
 [default.build]
 model = "sonnet"            # example. Not set: the model of the session
@@ -52,7 +53,7 @@ words = "GLOSSARY.md"        # example. Not set: the place in use, else docs/wor
 
 | Table | Name | Holds |
 | --- | --- | --- |
-| `[default]` | fixed | How far the agent goes by itself, what it always asks, and how many helpers it uses, for all work |
+| `[default]` | fixed | How far the agent goes by itself, what it always asks, how many helpers it uses, and what becomes of the conversation at the end, for all work |
 | `[default.build]`, `[default.verify]`, `[default.ship]`, `[default.ship.release]` | fixed | Settings of one phase, for all work |
 | `[<kind>]` | chosen by the repo | A kind of work, such as `[docs]` or `[infra]`, with the same fields as `[default]` |
 | `[<kind>.build]`, `[<kind>.verify]`, `[<kind>.ship]`, `[<kind>.ship.release]` | as the kind | Settings that differ for that kind |
@@ -176,6 +177,21 @@ With one of them set to anything but `"session"`, helpers do that phase, whateve
 - The agent makes a release on GitHub with one plain `gh release create <tag>`. Changing or deleting one stays with the person.
 - A tag from the agent has to be new, and on work that the default branch has. For tags and releases on GitHub, `[default.ship.release]` counts.
 
+## The end of a thread: `[<kind>]`
+
+| Field | Values | Default | Description |
+| --- | --- | --- | --- |
+| `archive` | `"ask"` | yes | The last message asks whether the conversation leaves your list in the Plannotator Inbox |
+| | `"yes"` | | It leaves the list by itself |
+| | `"no"` | | It stays |
+
+- **With every value, the copies are made.** The messages with their files, each as it was sent, and the sessions of Claude Code that worked on the thread, are copied into `saved/` in the folder of the thread, `~/.towpath/threads/<project>/<thread>/`. A program compares each copy with its original.
+- **Nothing leaves your list unread.** While something in the conversation is unread, a question is open, or you pinned it or put it off, it stays. Read means that you marked it as read: only opening it is not enough for the Inbox. After that it leaves the list when a later thread starts or ends.
+- **Your words are never archived unseen.** When you write there, also while the agent writes its last message, an agent reads all of it first. That can be the agent of a later thread. A yes or a "thanks" lets the conversation go. Anything else keeps it in your list, for good when you ask for that, and you hear of it.
+- **When a copy fails,** the conversation stays, and the agent tells you.
+- **Archived is not deleted.** You find the conversation in the Inbox under the archived ones, and can open it again there.
+- **The copies hold all that was said and read in these sessions,** also what a program printed. They stay on this computer, and only your account can read them.
+
 ## `[design]`
 
 | Field | Values | Default | Description |
@@ -203,7 +219,7 @@ A thread can differ from the file. Tell the agent in your own words, such as "as
 | `ship.release.branches` | any other list. One pattern less hides a release, and one more lets work go out without a review where the agent makes releases |
 | `ship.release.titles` | a list in which a pattern is missing that the file has |
 
-`helpers`, `build.model`, `build.effort`, `verify.model`, `verify.effort`, `design.decisions` and `design.words` are never looser.
+`helpers`, `archive`, `build.model`, `build.effort`, `verify.model`, `verify.effort`, `design.decisions` and `design.words` are never looser.
 
 - **A press holds** for the values that the button showed, for that kind of work, in that thread, until it ends. When a value changes before you press, the button does nothing and says so.
 - **Back again:** tell the agent. It needs no press. To go further once more, it does.
@@ -233,6 +249,7 @@ The agent names each one to the person.
 | A value of `autonomy` that is not known | `"phases"` for that kind. Who reviews and ships stays as the file says |
 | Anything in `ask` that is not one of the six names, or no list | All six for that kind |
 | A value of `helpers` that is not known | `"checks"` for that kind |
+| A value of `archive` that is not known | `"ask"` for that kind |
 | A field or value under `build`, `verify` or `design` that is not known | The default of that field |
 | A field or value under `ship` that is not known | For that kind, the person reviews and ships |
 | A kind without `when` | For that kind, the person reviews and ships |
