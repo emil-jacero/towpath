@@ -45,6 +45,8 @@ def answer(what):
 def awake(agent):
     agent |= {"state": "working", "run": None, "last_seen_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}
 if a[:2] == ["call", "steps"]:
+    if not os.environ.get("PLANNOTATOR_SESSION_TAG"):
+        sys.exit("validation_error: agent_session: steps belong to an agent session")
     steps = json.loads(a[2])
     assert steps["thread_id"] == "msg_1" and len(steps["steps"]) <= 12, steps
     assert all(len(s["step"]) <= 80 and len(s.get("note", "")) <= 80 and s["status"] in ("todo", "doing", "done", "waiting", "dropped") for s in steps["steps"]), steps
@@ -52,6 +54,8 @@ if a[:2] == ["call", "steps"]:
 elif a[:2] == ["call", "read_thread"]:
     answer({"thread": {"messages": [{"id": "msg_plan", "author": {"kind": "agent"}, "body": "The plan of the whole, for your yes"}, {"id": "msg_yes", "author": {"kind": "person"}, "body": "Approved.", "reply_to": "msg_plan", "created_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}, {"id": "msg_early", "author": {"kind": "person"}, "body": "Approved.", "reply_to": "msg_plan", "created_at": "2026-01-01T10:00:00.000Z"}, *(json.loads((home / "more").read_text()) if (home / "more").exists() else [])]}})
 elif a[:2] == ["call", "send_message"]:
+    if (home / "mute").exists():
+        sys.exit("internal: not now")
     now["said"].append({"by": me, "how": "person", **json.loads(a[2])})
     answer({"ok": True})
 elif a[:2] == ["call", "resolve_message"]:
@@ -121,7 +125,8 @@ if a[0] == "issue" or "visibility" in a and where == "list":   # the tracker is 
         print(f"https://github.com/house/list/issues/{number}")
     elif a[1] == "view":
         if (home / "gh-hiccup").exists():
-            (home / "gh-hiccup").unlink()
+            left = (home / "gh-hiccup").read_text()
+            (home / "gh-hiccup").write_text(left[1:]) if left[1:] else (home / "gh-hiccup").unlink()
             sys.exit("HTTP 502")
         print(json.dumps({"body": issues[a[2]]["body"]}))
     elif a[1] == "edit":
@@ -211,7 +216,7 @@ class Try:
         self.folder.mkdir(parents=True)
         (self.folder / "journal.md").write_text(f"# Greetings\n\n**Project:** {self.space} · **Messages:** Plannotator Inbox, {inbox}\n\n## Idea\n")
         (self.home / "text.md").write_text(text)
-        self.list, self.session = self.folder / "parts.md", None
+        self.list, self.session = self.folder / "parts.md", "s-main"
 
     def call(self, *words, at=None):
         if words[0] == "make" and len(words) == 2:
@@ -484,6 +489,12 @@ def in_an_issue():
     t.no("and nobody has read them yet", "set", "3", "state=can start", says="changed the list by hand")
     t.ok("they are shown", "show", says=["closed on Tuesday"])
     t.ok("then it goes on", "set", "3", "state=can start")
+    by_hand("- shop: closed on Tuesday", "- shop: closed on Friday")
+    (t.home / "gh-hiccup").write_text("xx")
+    t.ok("no reading answers", "set", "4", "state=can start", says=["IS OLDER THAN THE LIST"], steps=False)
+    if "closed on Friday" not in issues()["7"]["body"]:
+        wrong.append("the issue was written although nobody could look at it")
+    t.ok("they are shown", "show", says=["closed on Friday"])
     for n in "1234":
         t.ok("dropped", "set", n, "state=dropped: x")
     t.ok("end", "end", says=["issue house/list#7 is closed"])
@@ -591,6 +602,12 @@ def the_plan():
     t.list.write_text(t.list.read_text().replace("State: waits for you: its changed plan", "State: can start"))
     t.ok("the person writes it into the list", "show")
     t.ok("and that is a yes too", "set", "1", "state=building")
+    t.ok("in capitals", "set", "1", "state=waits for you: PLAN, changed")
+    t.no("that needs a yes too", "set", "1", "state=building", says="the plan of part 1 is not approved yet")
+    t.ok("approved", "set", "1", "state=can start")
+    t.ok("built", "set", "1", "state=building")
+    t.ok("its result", "set", "1", "state=waits for you: the result, it departs from the plan")
+    t.ok("that is no question about the plan", "set", "1", "state=ready")
 
 
 def many():
@@ -899,6 +916,14 @@ def dropped():
     sh(t.tree[4], f"GIT_CONFIG_GLOBAL={t.home}/gitconfig git push -q --force origin HEAD:greetings-4; git -C {t.home}/page.git update-ref refs/pull/4/head refs/heads/greetings-4")
     t.note(4)
     t.ok("without it", "check", says=["with part 4 at"])
+    t = ready({name: MINE for name in ("greeter", "page", "bot")})
+    t.ok("check", "check")
+    t.ok("part 4 needs it no more", "set", "4", "needs=nothing", "why=2 is dropped")
+    t.ok("the person wants all but part 2", "set", "2", "state=dropped: not wanted")
+    t.no("that was never tried", "out", "approved=msg_yes", says="part 2 was checked with the others and does not go out any more")
+    t.no("nor may it go early", "out", "4", "why=x", says="part 4 holds work of part 2, which is dropped")
+    if (t.home / "merges").exists():
+        wrong.append("the work of a dropped part went out")
 
 
 def names():
@@ -962,6 +987,10 @@ def button():
 
     t = ready({"greeter": MINE, "bot": MINE})
     t.ok("check", "check")
+    t.ok("the button alone brings nothing out", "button", says=["Part 1 is brought out by you: out approved="])
+    if (t.home / "merges").exists():
+        wrong.append("printing the button brought something out")
+    t.no("the button takes no yes", "button", "approved=msg_yes", says="prints the command for the person's button")
     said = t.ok("the agent's parts go, and the button is for the rest", "out", "approved=msg_yes", says=["Part 1 is out", "Part 3 is out", "The person brings out part 2 and 4, with one button"])
     if said.count("gh pr merge") != 1 or "gh pr merge 4 -R github.invalid/house/page --squash --match-head-commit" not in said:
         wrong.append(f"the button: {said}")
@@ -971,7 +1000,7 @@ def button():
 
     t = ready({"page": MINE, "bot": MINE})
     t.ok("check", "check")
-    said = t.ok("the person's part is first", "out", "approved=msg_yes", says=["The person brings out part 1, with one button", "goes on with part 3 and 4"])
+    said = t.ok("the person's part is first", "out", "approved=msg_yes", says=["The person brings out part 1, with one button", "Then part 3 and 4 can go out too"])
     if (t.home / "merges").exists():
         wrong.append("a part went out before what it needs")
     press(t, said)
@@ -979,14 +1008,14 @@ def button():
 
     t = ready({})
     t.ok("check", "check")
-    said = t.ok("all by the person, and their press is the yes", "out", says=["part 1, 2, 3 and 4, with one button"])
+    said = t.ok("all by the person, and their press is the yes", "button", says=["part 1, 2, 3 and 4, with one button"])
     if re.findall(r"merge (\d) ", said) != ["1", "3", "4"]:
         wrong.append(f"the order of the button: {said}")
     t.pulls["bot"]["pulls"]["3"]["breaks"] = True
     (t.home / "pulls.json").write_text(json.dumps(t.pulls))
     if not press(t, said)[0] or t.server("page"):
         wrong.append("the button goes on after a refusal")
-    t.ok("what arrived is seen", "out", says=["Part 1 is out", "part 2, 3 and 4, with one button"])
+    t.ok("what arrived is seen", "button", says=["Part 1 is out", "part 2, 3 and 4, with one button"])
 
     push = '[default.ship]\nway = "push"\n'
     t = ready({"greeter": push, "page": push + 'shipped_by = "agent"\nreview = "approval"\n', "bot": MINE})
@@ -1100,6 +1129,17 @@ def watcher():
     t.until("a message that nobody could pass on goes back to the person", lambda: [x for x in said("has not got your message", "Stop part 2") if x["how"] == "person"])
     (t.home / "more").unlink()
     (t.home / "refuses").unlink()
+    # neither the main agent nor the person can be reached for a moment
+    t.agent("lch_1", state="working", run=None)
+    time.sleep(1)
+    before = len(said("part 1 is designing", "it is stopped"))
+    (t.home / "refuses").touch()
+    (t.home / "mute").touch()
+    t.agent("lch_1", state="idle", run="stopped")
+    t.until("it was tried", lambda: "the person could not be told" in (t.folder / "watch.log").read_text())
+    (t.home / "refuses").unlink()
+    (t.home / "mute").unlink()
+    t.until("it is said again", lambda: len(said("part 1 is designing", "it is stopped")) > before)
     # the agent of a part with a thread of its own is gone while the person is asked there
     t.ok("its own thread", "set", "2", "questions=parts")
     t.agent("lch_2", state="waiting")
@@ -1135,6 +1175,7 @@ def watcher():
     t.agent("lch_2", state="working")
     # only the main agent can go on, and it does nothing
     t.agent("lch_0", state="idle")
+    t.agent("lch_1", state="idle")
     t.ok("part 1 can start", "set", "1", "state=can start")
     t.until("a part that can start", lambda: said("part 1 can start, and nobody builds"))
     t.ok("it builds", "set", "1", "state=building")
@@ -1142,6 +1183,7 @@ def watcher():
         t.ok("all are out or dropped", "set", n, "state=out" if n != "4" else "state=dropped: x")
     t.ok("one is approved", "set", "3", "state=can start")
     t.ok("and ready", "set", "3", "state=ready")
+    t.agent("lch_2", state="idle")
     button = {"id": "msg_button", "author": {"kind": "agent"}, "body": "x\n\n:::run\nBring it out", "created_at": "2099-01-01T00:00:00Z"}
     (t.home / "more").write_text(json.dumps([button]))
     t.agent("lch_0", state="idle")
@@ -1150,8 +1192,13 @@ def watcher():
         wrong.append("the main agent is called quiet while a button waits for the person")
     (t.home / "more").write_text(json.dumps([button, {"id": "msg_pressed", "author": {"kind": "person"}, "body": "Command you asked for", "reply_to": "msg_button", "created_at": "2099-01-01T00:00:01Z"}]))
     t.until("all are ready, and nothing goes on", lambda: said("all parts are ready, and nothing goes on"))
+    t.agent("lch_2", state="working")
     t.ok("the last one is out", "set", "3", "state=out")
     t.agent("lch_0", state="idle")
+    time.sleep(1.2)
+    if said("the work is not ended"):
+        wrong.append("the main agent is called quiet while a part still closes its thread")
+    t.agent("lch_2", state="idle")
     t.until("all are out, and nobody ends it", lambda: said("every part is out or dropped, and the work is not ended"))
     t.close()
     t.ok("end", "end")
