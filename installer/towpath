@@ -434,7 +434,7 @@ check_short() {
 # Asks the server and fetches nothing, so the clone stays as it is. A clone that is ahead of main has nothing newer to get.
 newer() {
   main=$(GIT_TERMINAL_PROMPT=0 timeout 10 git -C "$clone" ls-remote origin refs/heads/main 2> /dev/null < /dev/null | cut -f1)
-  [ -n "$main" ] || fail "The server of Towpath did not answer, so nobody knows whether there is a newer one."
+  [ -n "$main" ] || fail "The main branch of Towpath could not be read from its server, so nobody knows whether there is a newer one."
   git -C "$clone" merge-base --is-ancestor "$main" HEAD 2> /dev/null ||
     echo "There is a newer Towpath: $(echo "$main" | cut -c1-7). Here is $(name). To get it: towpath update"
 }

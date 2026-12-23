@@ -1,6 +1,6 @@
 # The settings
 
-Each field with its values, the default in bold, and the day on which it came. What a wrong value does is said by `repo.py settings --file <path>`. The whole reference: https://github.com/emil-jacero/towpath/blob/main/docs/configuration.md
+Each field with its values, the default in bold, and the day on which it came to the main branch of Towpath. One that is added gets a later day than all others here, because the setup knows by it what is new. What a wrong value does is said by `repo.py settings --file <path>`. The whole reference: https://github.com/emil-jacero/towpath/blob/main/docs/configuration.md
 
 A field stands under `[default]` for all work, such as `[default.ship]` for `ship.review`. It can also stand under a kind of work that the repo names itself, such as `[docs]` with `when = "only documents change"`, and `[docs.ship]`. Only `design` has a table of its own, `[design]`, for all work.
 
@@ -8,10 +8,10 @@ A field stands under `[default]` for all work, such as `[default.ship]` for `shi
 | --- | --- | --- | --- |
 | `autonomy` | `phases`, **`gates`**, `design`, `full` | How far the agent goes by itself, up to the checked result. `phases`: they decide what a user would notice, approve the plan, and start each phase. `gates`: the same, but the phases follow each other. `design`: they decide the outline and approve a short plan. `full`: the agent decides, and sends the plan without waiting | 2026-12-23 |
 | `ask` | a list of `irreversible`, `spending`, `decided`, `security`, `breaking`, `dependency`. **All six** | Which critical decisions come to them, also at `full`. `[]` is none. It makes the most difference at `design` and `full` | 2026-12-23 |
-| `helpers` | `none`, **`checks`**, `build`, `pieces` | How many other agents take part. `checks`: two look at the result with fresh eyes. More take longer and cost more, and keep the conversation small in long work. `none` is quick, and nobody else looks | 2026-12-23 |
-| `archive` | **`ask`**, `yes`, `no` | Whether the conversation of a finished thread leaves their list in the Plannotator Inbox. The copies are made at every value | 2026-12-23 |
-| `build.model`, `verify.model` | `opus`, `sonnet`, `haiku`, `fable`, `session`. **Not set** | The model for that phase. A helper then does the phase. Not set, it is the model of the session. `session` takes a named one away, for one kind of work | 2026-12-22 |
-| `build.effort`, `verify.effort` | `low`, `medium`, `high`, `xhigh`, `max`, `session`. **Not set** | The effort of that model, in the same way | 2026-12-22 |
+| `helpers` | `none`, **`checks`**, `build`, `pieces` | How many other agents take part. A flat can swap its laundry time, for example. `none`: the agent that they talk with builds and checks it, which is quick, and nobody else looks. `checks`: it builds, and two others look with fresh eyes, one against the plan and one by swapping a time. `build`: another agent builds, and the one that they talk with only leads, which keeps the conversation small in long work. `pieces`: a new agent for each piece of the plan, such as the offer and then the answer to it. The last two take longer and cost more | 2026-12-23 |
+| `archive` | **`ask`**, `yes`, `no` | Whether the conversation of a finished thread leaves their list in the Plannotator Inbox. The copies are made at every value | 2026-12-24 |
+| `build.model`, `verify.model` | `opus`, `sonnet`, `haiku`, `fable`, `session`. **Not set** | The model for that phase. A helper then does the phase. Not set, it is the model of the session. `session` takes a named one away, for one kind of work | 2026-12-22, `session` 2026-12-23 |
+| `build.effort`, `verify.effort` | `low`, `medium`, `high`, `xhigh`, `max`, `session`. **Not set** | The effort of that model, in the same way | 2026-12-22, `session` 2026-12-23 |
 | `ship.review` | **`guided`**, `approval`, `automated` | How they look at the result. `guided`: a summary, and a guided walk through the changes. `approval`: the summary. `automated`: nobody looks before it is out | 2026-12-22 |
 | `ship.shipped_by` | **`person`**, `agent` | Who merges or pushes. `person`: they press a button. `agent`: it does so once the work is approved, or checked with `automated` | 2026-12-22 |
 | `ship.way` | **`pull-request`**, `push` | How work gets to the main branch | 2026-12-22 |

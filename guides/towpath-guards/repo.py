@@ -811,6 +811,8 @@ def main(words):
         word = words.pop(0)
         name, is_there, value = word.partition("=")
         if name not in ("--kind", "--thread", "--drop", "--file") or not is_there and not words:
+            if word in ("--kind", "--thread", "--drop", "--file"):
+                sys.exit(f"{word} needs a value")
             rest.append(word)
             continue
         value = value if is_there else words.pop(0)
@@ -822,6 +824,8 @@ def main(words):
     if "--file" in named:
         if does != "settings" or rest or drops or "--thread" in named:
             sys.exit(__doc__)
+        if not named["--file"]:
+            raise Stop("--file needs the path of a file")
         show(".", kind, path=named["--file"])
     elif does == "settings" and len(rest) < 2 and not drops:
         folder = rest[0] if rest else "."

@@ -24,7 +24,7 @@ hooks:
 
 What they typed, if anything: $ARGUMENTS
 
-This is not a thread: make no thread folder and no journal. It is about the one repo in which you stand. Change nothing in it but `towpath.toml`. All fields stand in [the list of settings](settings.md).
+This is not a thread: make no thread folder and no journal. Where a form names one, the conversation with the person takes its place. Look first whether a setup of this repo was left half way: a conversation, a branch or an open pull request. Then go on with that one. It is about the one repo in which you stand. Change nothing in it but `towpath.toml`. All fields stand in [the list of settings](settings.md).
 
 ## Look before you ask
 
@@ -61,13 +61,13 @@ Write **only what differs from the default.** A field that says the same as the 
 **When nothing differs, there is no file.** Say what counts then, that it counts already, and that `/towpath-setup` can be called again at any time. That is the end.
 
 ```toml
-# How Towpath behaves in this repo. Set up with /towpath-setup on <today, as 2026-01-31>.
+# How Towpath behaves in this repo. Set up with /towpath-setup, which knew the settings up to <day, as 2026-01-31>.
 # Each field: https://github.com/emil-jacero/towpath/blob/main/docs/configuration.md
 [default]
 autonomy = "design"
 ```
 
-- The line with the day stays in this form, because the next setup reads it.
+- The day is the newest one in [the list of settings](settings.md), and not today: this guide can be older than the newest Towpath. The line stays in this form, because the next setup reads it.
 - A comment stands only where the value does not say why it is there.
 - Write it in a temporary folder first and run `repo.py settings --file <path>`, for each kind of work once more with `--kind <name>`. It prints what would count. Nothing may be named as not understood, and what counts must be what the person said.
 
@@ -80,21 +80,23 @@ The file counts only on the main branch, and the person brings it there, whateve
 1. Make a branch from the main branch as the server has it, in a worktree of its own in a temporary folder. So the person's own files and branch stay as they are.
 2. Commit the file and nothing else, in the way that the repo writes its commits. Push the branch and open a pull request with [its form](../towpath-forms/pull-request.md). It is not a draft.
 3. Send the person the button that merges exactly this version, as [the message form](../towpath-forms/message.md) shows, in the way of merging that GitHub has as the default of the repo. Where work is pushed to the main branch, or the server is not GitHub, the button pushes this commit there. In a repo without a server, it brings the commit to the main branch on this computer.
-4. After the press, run `repo.py settings` again and look that it prints what they approved. Tell them so, and that threads which are open now go by the new values from their next phase on. Remove your worktree and the branch.
+4. After the press, run `repo.py settings` again and look that it prints what they approved. Tell them so, and what it means for threads that are open now: who reviews and who ships counts at once, and the rest when the agent opens the thread the next time or begins its next phase. Remove your worktree and the branch.
+
+A repo without a commit has no main branch yet. There the file goes in with the first commit, and that one is the person's: give them the file and say so.
 
 ## A repo that has a file
 
-Look for the day of the last setup in its comment. Without one, take the day of the last change: `git log -1 --format=%as <main branch> -- towpath.toml`.
+Its comment says up to which day the last setup knew the settings. What came **after** that day is new. Without such a line, everything is new that came **on or after** the day on which the file was made: the last line of `git log --format=%as <main branch> -- towpath.toml`.
 
 Tell the person in one message:
 
 - **What is not understood,** what has counted because of it, and the repair that you suggest. A repair can make things looser than they were until now, for example when a wrong letter in `shipped_by` kept the merges with the person. Say that where it is so.
-- **What came after that day** and does not stand in the file: from [the list of settings](settings.md), all with that day or a later one. For each, a line in the message itself: what it is for, what counts today without it, and whether you would set it here.
+- **What is new** and does not stand in the file, from [the list of settings](settings.md). For each, a line in the message itself: what it is for, what counts today without it, and whether you would set it here.
 - **What they typed,** as a change of the file.
 
 Ask only what they have to decide, in one round of at most four questions. **Everything else in the file stays as it is,** letter by letter: its values, its order and its comments, also where you would write it differently. When you see something there that surprises you, say it and leave it.
 
-When nothing is wrong, nothing is new and they want nothing changed, say that in one line and stop. Else go on as with a new file: the check, the whole file for approval, with what changed in it, and the button. The day in the comment becomes today, and a file without such a line gets it.
+When nothing is wrong, nothing is new and they typed nothing, say so, say in a few lines what counts now in this repo, and that `/towpath-setup` with a wish behind it changes it, such as `/towpath-setup ask me less`. Then stop. Else go on as with a new file: the check, the whole file for approval, with what changed in it, and the button. The line with the day is brought up to date, and a file without one gets it.
 
 ## A repo with an `i2c.yaml`
 
@@ -104,8 +106,9 @@ It belongs to another tool, Idea to Code. **Read it for suggestions and never ch
 | --- | --- |
 | `glossary`, `adr_folder`, the home of the decisions | `design.words`, `design.decisions` |
 | `gates` for the plan and the result | `autonomy`, `ship.review`. Both on is the default |
+| `autonomy` | `autonomy`, with other values: `step` is most like `phases`, and `run` like `gates` |
 | The rule about merging | `ship.shipped_by`, `ship.way`, perhaps a kind of work with its own values |
 | The rule about releases | `ship.release` |
 
 - **The rules are written in words, with conditions.** A setting has none. Take the value that holds in every case that the rule names. When one case would need more care, the careful value holds for all, or a kind of work of its own when one sentence can say which work it is.
-- **Name what has no setting here,** each condition that is lost and each rule that nobody would follow any more, such as the form of commits, the commands for the tests or the words that a pull request may have. One list, a line each. An agent of Towpath reads `AGENTS.md` and `CLAUDE.md`: say which of these rules stand there already. The others are the person's to move, and not part of this.
+- **Name what has no setting here,** key by key through the whole file: each switch, each condition that is lost, and each rule that nobody would follow any more, such as the form of commits, the commands for the tests or the words that a pull request may have. One list, a line each. An agent of Towpath reads `AGENTS.md` and `CLAUDE.md`: say which of these rules stand there already. The others are the person's to move, and not part of this.
