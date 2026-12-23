@@ -10,6 +10,18 @@ The words of Towpath, each with one meaning. Where [Loom](https://github.com/emi
 One piece of work from the idea to the finished result, with everything that belongs to it. It outlives every session. Towpath always says thread, in its guides, documents, issues and messages. Idea to Code calls the same thing a run, and the notes about it in `research/` keep that word.
 _Avoid_: Run, task, ticket
 
+**Main thread**:
+A thread that carries work too large for one thread. It holds the plan of the whole and the list of the parts, and brings them out together. It builds nothing itself.
+_Avoid_: Parent, epic, project
+
+**Part**:
+One thread of a larger piece of work, in one repo and with an agent of its own. The list of the parts says where each one stands and what it needs.
+_Avoid_: Subthread, child, subtask
+
+**Workspace**:
+The folder that holds the checkouts of several repos. A main thread stands there, and the table `[workspace]` in its `towpath.toml` says how the parts are held together.
+_Avoid_: Monorepo, project
+
 **Phase**:
 One of the four large parts of a thread: Idea, Build, Verify and Ship.
 _Avoid_: Step, stage

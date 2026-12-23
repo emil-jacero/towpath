@@ -40,4 +40,5 @@ Two people read it: the person, who approves it in a few minutes, and a session 
 - Say each thing once. A second wording of the same rule will differ from the first one sooner or later.
 - The reasons for the decisions stand in the journal. The plan names the number of the entry where a reason matters.
 - **Kind of work** stands there only when the settings of the repo list kinds. Take the one whose sentence fits all of the work, else `default`. No program can check it, so the person approves it here.
+- **Large work in parts:** in place of the pieces stands the list of [the parts](parts.md), each with its proof in one more line below it, then how the whole is checked once all parts are there. The program design stays with the parts, but for what passes between them.
 - A small piece of work gets a small plan: a heading that has nothing to say goes away.

@@ -1,0 +1,70 @@
+# The parts of a large piece of work
+
+A main thread holds a large piece of work together, and each part is a thread of its own with an agent of its own. One program knows the list of the parts, starts the agents, and carries what they say to each other: `../towpath-guards/parts.py --thread <main thread>`, here written `parts.py`. Without a call it prints what it can do. It knows by your session whether you are the main agent or a part.
+
+## The list
+
+The plan of the whole holds it, and `parts.py make` begins it with exactly this form:
+
+```markdown
+<What the work is and why, in one to three sentences.>
+
+## Parts
+
+- [ ] 1. <folder of the repo>: <what is there afterwards>
+  - State: designing · Needs: nothing
+- [ ] 2. <folder of the repo>: <what is there afterwards>
+  - State: designing · Needs: 1
+
+## What passes between the parts
+- 1 to 2: <what they agreed on, so exactly that each can be built from it alone>
+
+## Not affected
+- <repo>: <why the work leaves it alone>
+```
+
+A part is one repo and one thing that can be looked at afterwards. Two parts can be in the same repo. What a change on the way was, and why, the program adds below. "You" in the list is the person.
+
+| State | What it says |
+| --- | --- |
+| `designing` | The part works on its plan |
+| `waits for you: <what>` | The person is the next one to act |
+| `waits for <numbers>`, `can start` | Its plan is approved. The program says which of the two is true |
+| `building`, `checking` | The agent is at work |
+| `ready` | Checked, reviewed, and held for the whole |
+| `out` | On the main branch |
+| `stopped: <why>`, `dropped: <why>` | It cannot go on, or is not done any more |
+
+## When you do a part
+
+The head of your journal names the main thread under **Part of**. You do an ordinary thread, with its four phases and all of its forms. This is different:
+
+- **The whole is decided already.** Read `plan.md` in the folder of the main thread, and `parts.py show`. What stands there you do not ask again. Your Idea begins one level deeper: the architecture and the program design of your part. When the whole is wrong in some point, tell the main agent, and do not solve it alone.
+- **What passes between the parts stands in the list only.** Read it there each time. When you want to change what you give to another part, or what you need from one, tell the main agent before you build it.
+- **After the approval of your plan you wait** until the main agent says that you build. It counts who is at work, and what you need may not be there yet.
+- **You bring nothing out.** Go through Ship up to the yes at gate 2, with the review that the settings of your repo name, and note the version there as Ship says. Then you say that you are ready, with the commit and the pull request. The main thread brings it out after the check of the whole. Close your thread when it says that your part is out.
+- **When something changes after a yes,** take it in, check again what it touches, and ask again for a yes to the new version. The old yes is worth nothing for it.
+
+### Where you ask
+
+`parts.py look` says it in the line of your part.
+
+- **In your own thread:** you write to the person there, as every thread does. Tell the main agent each time that you wait for them, and for what.
+- **In the main thread:** you never write to the person yourself, also not when you are stuck. Send the whole text to the main agent, with the files that belong to it by their path, and it puts them before the person. The answer comes back with the id of the person's message.
+
+**Only a message of the person is a yes, and it counts only for what it names.** When the main agent passes one on, read the message itself before you act: `plannotator inbox call read_thread '{"thread_id": "<main thread in the Inbox>", "expand": ["<id>"]}'`. A yes to your plan is not one to your result, also when it comes late.
+
+### What you tell the main agent
+
+`parts.py tell main "<text>"`, at once when it happens, because the list is only as true as you make it. Begin with the word, in one line, and add only what the main agent needs:
+
+| Word | When |
+| --- | --- |
+| `ASK: <question, PLAN or RESULT>` | The person has to act. In your own thread, say what it is. Else the whole text follows |
+| `APPROVED: PLAN` | The person approved your plan in your own thread |
+| `CHECKING` | You are done with building |
+| `READY: <commit> <pull request>` | The person approved the result, and the version is noted |
+| `CHANGE: <what and why>` | Something that passes between parts, or something you need, has to be different |
+| `BLOCKED: <by what>` | You cannot go on. When a command was refused, do not go around it. It goes to the person too, in the way that you ask |
+
+Then end your turn. You are woken when somebody writes to you. Never ask anything in your own window, because nobody looks there.
