@@ -20,13 +20,13 @@ It brings Plannotator along, in a container and in a fixed version, and switches
 
 Then start Claude Code in a project and type `/towpath-idea` with your idea. After your yes the agent goes on to the next phases by itself. To go on with a thread in a new session, type the command of its phase with the name of the thread: `/towpath-build swap-a-booking`. Threads are kept in `~/.towpath/threads/`.
 
-In such a session, [small programs](docs/guards.md) save work that git does not hold yet, and leave merges, releases and pushes to the main branch to you, unless the repo's own file `towpath.toml` says that the agent does them, or you allow it to one thread with a button. It also says how you review finished work, which model builds, and how many helpers the agent uses. [The reference](docs/configuration.md) has every setting.
+In such a session, [small programs](docs/guards.md) save work that git does not hold yet, and leave merges, releases and pushes to the main branch to you, unless the repo's own file `towpath.toml` says that the agent does them, or you allow it to one thread with a button. It also says how you review finished work, which model builds, and how many helpers the agent uses. Type `/towpath-setup` in a repo to get such a file, or to look after the one that is there. [The reference](docs/configuration.md) has every setting.
 
 ## Layout
 
 | Folder | What it holds |
 | --- | --- |
-| `guides/` | What the agent reads: one folder for each phase, `towpath-forms/`, the helper `towpath-worker.md`, and the programs in `towpath-guards/`. All of it gets installed. |
+| `guides/` | What the agent reads: one folder for each phase, `towpath-setup/` for the settings of a repo, `towpath-forms/`, the helper `towpath-worker.md`, and the programs in `towpath-guards/`. All of it gets installed. |
 | `installer/` | The command `towpath`, the versions, and the image of Plannotator. |
 | `examples/` | Small projects with a recorded thread, to try the guides on. Whoever writes guides does not open an `answers/` folder in it. |
 | `evals/` | The script that runs a phase on an example. |

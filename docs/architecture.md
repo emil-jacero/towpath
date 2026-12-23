@@ -179,6 +179,7 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | A model or an effort that is named for a phase always means a helper | A running session cannot change its own model. Who wants no helper sets the name to `session` |
 | The copies at the end of a thread are always made, and `archive` says only whether the conversation leaves the list. One with something unread stays | Claude Code deletes old sessions. At `full`, the summary in the conversation is all that the person gets |
 | Idea and Ship have no model of their own | Idea's session runs already when it reads the file, and Ship is mostly a talk with the person |
+| A guide sets up the file with the person. It asks four things and shows the whole file. When the defaults fit, there is no file | The setup of Idea to Code asked about 30 questions for each repo |
 | No setting is taken from `i2c.yaml` | It belongs to another tool. In trials the agent weighed the two against each other, and once did not ship because of it |
 | How far the agent goes is one value for the whole thread, and no program checks it. In trials the agent kept to it | A program sees a merge, but not whether a choice was a critical one |
 | Critical decisions go to the person at every step of autonomy, and a repo can leave each of the six kinds to the agent | A wrong one costs more than a question. In some projects the person wants even those decided |
