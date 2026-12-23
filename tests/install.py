@@ -135,6 +135,8 @@ class Home:
         assert self.run("gh", "config", "get", "telemetry")[1].strip() == "disabled"
         seen = json.loads((self.at / ".plannotator/config.json").read_text())
         assert seen["starAsk"]["answer"] == "not-now" and seen["inboxReveals"]["personal_agents"]["shownAt"], seen  # what it is for: `pictures` in container.py
+        helper = (self.at / ".claude/agents/towpath-worker.md").read_text()
+        assert "SKILLS_FOLDER" not in helper and all(os.access(shlex.split(c)[0], os.X_OK) for c in re.findall(r"command: '(.*)'", helper)), helper
         assert (self.at / ".claude/skills/towpath-idea/SKILL.md").exists() and (self.bin / "towpath").exists()
         if not self.inbox():
             message(self, "Wake")  # a stopped Inbox is started by the first call
@@ -433,7 +435,7 @@ def moved_and_removed():
         thread = home.at / ".towpath/threads/x/y/journal.md"
         thread.parent.mkdir(parents=True)
         thread.write_text("mine")
-        before = home.files(without=(".plannotator/", ".local/share/towpath/", ".claude/skills/towpath-", ".local/bin/towpath", ".local/share/plannotator-container/lock", ".claude/settings.json"))
+        before = home.files(without=(".plannotator/", ".local/share/towpath/", ".claude/skills/towpath-", ".claude/agents/towpath-", ".local/bin/towpath", ".local/share/plannotator-container/lock", ".claude/settings.json"))
         held = json.loads(home.settings.read_text())
         clone = home.at / ".local/share/towpath/clone"
         clone.write_text(f"{home.at}/gone\n")

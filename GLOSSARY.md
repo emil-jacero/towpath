@@ -23,7 +23,7 @@ How far a decision reaches: Product design, Architecture design, Program design,
 _Avoid_: Layer
 
 **Kind of work**:
-What sort of result a thread makes, such as a software change, an operation or a text. It says what counts as proof.
+What sort of result a thread makes, such as a software change, an operation or a text. It says what counts as proof. A repo can name kinds of its own in its settings, and say who reviews and ships each.
 _Avoid_: Category, domain
 
 **Session**:
@@ -47,6 +47,14 @@ _Avoid_: Template, format
 **Guard**:
 A small program that stops an act that cannot be taken back.
 _Avoid_: Rule, check, lint
+
+**Helper**:
+An agent that another agent starts for one job, such as the whole of Build. It talks with the agent that started it, never with the person.
+_Avoid_: Subagent, worker
+
+**Settings**:
+What a repo says in its file `towpath.toml` about how Towpath behaves there.
+_Avoid_: Options, preferences
 
 **Keeper**:
 A small program that saves something that would be lost.

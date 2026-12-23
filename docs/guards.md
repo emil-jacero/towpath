@@ -8,6 +8,8 @@ This document says which acts of the agent a program watches, and what it does a
 2. **Give the act to the person's own hand.** Then nobody has to work out whether a yes was given.
 3. **Stop it.** Only for what the first two do not reach.
 
+A repo can leave the acts of the second answer to the agent, in its file [`towpath.toml`](configuration.md). Then [one program](#what-the-agent-may-bring-out) does them, and only with a version that is noted as approved.
+
 The order matters, because each stop has a price. A guard that reads the text of a command cannot know what it is for, so it can stop a harmless one, and the agent loses time on finding another way.
 
 | Act | Answer | How |
@@ -19,17 +21,44 @@ The order matters, because each stop has a price. A guard that reads the text of
 | Anything on a real system that cannot be undone, such as deleting data | 2 | The same button. No program checks it |
 | Losing the state of the thread when a conversation is shortened | 1 | The journal is written as things happen. Whether a keeper is needed too is open |
 
-They protect against mistakes and habits, not against intent. An agent that wants to get round them can. **What must hold in every case belongs where the act arrives, such as a protected main branch on GitHub.** For a private project that needs a paid plan there.
+They protect against mistakes and habits, not against intent. The note that a version was approved is the agent's word, and so is the kind of work. An agent that wants to get round them can. **What must hold in every case belongs where the act arrives, such as a protected main branch on GitHub.** For a private project that needs a paid plan there.
 
-## The three programs
+## The four programs
 
-They stand in [`guides/towpath-guards/`](../guides/towpath-guards/) and are installed with the guides. Each guide names the first two in its head, as [hooks of a skill](https://code.claude.com/docs/en/hooks#hooks-in-skills-and-agents). So they run in a session from the moment a guide is opened there, and in no other session. The two that stop something also stand in the settings of Claude Code, because the hooks of a guide do not run in helper agents, nor after a session was closed and resumed.
+They stand in [`guides/towpath-guards/`](../guides/towpath-guards/) and are installed with the guides. Each guide names the first two in its head, and so does [the helper type of Towpath](../guides/towpath-worker.md), as [hooks of a skill](https://code.claude.com/docs/en/hooks#hooks-in-skills-and-agents). So they run in a session from the moment a guide is opened there, and in no other session. The two that stop something also stand in the settings of Claude Code, because the hooks of a guide do not run in other helpers, nor after a session was closed and resumed.
 
-**`keep-work.sh`** never blocks anything. When a command looks as if it could throw work away, and there is something to lose, it saves the whole state of the project into git, in a place of its own: `refs/towpath/kept/<time>`. The files, the index and the branches stay as they are. To list the copies: `git for-each-ref refs/towpath/kept`. To get a file back: `git show <name of the copy>:<file>`.
+**`keep-work.sh`** never blocks anything. When a command looks as if it could throw work away, and there is something to lose, it saves the whole state of the project into git, in a place of its own: `refs/towpath/kept/<time>`. It looks into the folder in which the session stands, and into those that the command goes to with `cd` or `git -C`. The files, the index and the branches stay as they are. To list the copies: `git for-each-ref refs/towpath/kept`. To get a file back: `git show <name of the copy>:<file>`.
 
 **`leave-to-person.py`** reads the text of each command before it runs. It looks for what git cannot see: a merge or a release on GitHub, and a push that goes round git's check. It stops a call of GitHub whose act it cannot see, such as `gh pr $act`. A text that only names such an act, for example in the message of a commit, goes through. When it stops a command, it tells the agent what to do instead.
 
 **`pre-push.py`** gets the real branches and commits from git, so the spelling of the command does not matter.
+
+**`repo.py`** reads `towpath.toml`, for the guides and for `pre-push.py`, so that the two cannot understand the file differently. It also brings finished work out, as the next part says.
+
+### What the agent may bring out
+
+Without a `towpath.toml` on the main branch: nothing. With one, a version goes out in two steps, and Ship does both:
+
+1. `repo.py note approved` writes into git which version the person approved, and as which kind of work. It lists every commit that goes out with it. The note stays on this computer, under `refs/towpath/notes/`.
+2. `repo.py ship` pushes that version, or merges the pull request.
+
+```mermaid
+flowchart TD
+  A[repo.py ship, or any other push to the main branch] --> F{what does towpath.toml say on the server's main branch, now?}
+  F -->|no file, a mistake under ship, or the person ships this kind| P[the person's button]
+  F -->|the agent ships| N{is exactly this version noted?}
+  N -->|no, or under two kinds| X[stopped]
+  N -->|only as verified, and the repo wants an approval| X
+  N -->|yes| R{does it make a release that is the person's?}
+  R -->|yes| P
+  R -->|no| W{is it the way of this repo: push, or pull request?}
+  W -->|no| X
+  W -->|yes| O[out]
+```
+
+- **A pull request** is merged in the way that the repo has as its default on GitHub, and only when no check failed, was cancelled or is still running. A pull request that holds only a release goes out without a note when `dedicated = "agent"`, all of it comes from the release tool, and GitHub calls it ready.
+- **A tag and `gh release create`** need `dedicated = "agent"`. The tag has to be new, and on work that the main branch has.
+- **A change to `towpath.toml`** always needs an approval, also where the repo wants none.
 
 ### How a session is known
 
@@ -55,7 +84,7 @@ It needs git 2.54. Where git does not ask, `leave-to-person.py` stops every push
 
 ## How it was tried
 
-[`tests/guards.py`](../tests/guards.py) lets commands really run, each on a copy of a throwaway project with a server beside it. It also tries a project with hooks of its own, other sessions, a button, and each part broken on purpose.
+[`tests/guards.py`](../tests/guards.py) lets commands really run, each on a copy of a throwaway project with a server beside it. It also tries a project with hooks of its own, other sessions, a button, and each part broken on purpose. [`tests/ships.py`](../tests/ships.py) holds the ways to ship that it tries, each with its settings, and [`tests/settings.py`](../tests/settings.py) tries how the settings are read. They need git, jq and Python, and take less than a minute.
 
 **Before 2026-12-22 one program read the commands and looked for pushes in them.** Of 14 ordinary spellings, 12 got past it, such as `git push origin 2>&1 | tail -3` on the main branch. Three sessions then tried about 1,300 commands against such a reader and found several hundred ways. The same commands against the programs of today:
 
@@ -69,7 +98,8 @@ It needs git 2.54. Where git does not ask, `leave-to-person.py` stops every push
 ## What they do not reach
 
 - **A session that was forked,** by `--fork-session`, `/fork` or `/branch`. It has the whole conversation and a new name, and nothing tells Towpath where it came from. No guard runs there until a guide is opened.
-- **The keeper in a helper agent or after a resume.** `keep-work.sh` stands only in the guides. What is on the disk is saved before a helper starts.
+- **The keeper in a helper that is not of the type `towpath-worker`, or after a resume.** What is on the disk is saved before a helper starts.
+- **The keeper, when a command names its folder in a variable,** such as `cd "$P" && git reset --hard`.
 - **An act hidden in a script file or in another language,** when it is not a push. Also a robot of the project that merges when it sees a label or a comment, and a release that starts by itself, such as `gh workflow run` or `npm publish`. Nor an alias of git that holds `--no-verify` already, or a merge by another program, such as `hub` or `glab`.
 - **A session that may not read `~/.towpath/sessions`,** because its sandbox hides the home folder. Git finds no note there, and does not ask.
 - **In the copies:** files that git is told to ignore, projects without git, and folders outside the project in which the session stands.
@@ -90,7 +120,11 @@ Settings of git that somebody hands to Claude Code in the variables `GIT_CONFIG_
 | "Is this session noted?" stands in the entry, not in the program | A program that is broken or gone then stops no other session |
 | What fails or cannot tell stops the act | A push that waits costs a minute. One that should not have gone out can cost much more |
 | The server is asked for its main branch at each push | What a clone noted about it can be out of date |
-| Tags and releases are left to the person, like the main branch | A tag can start a release. A repo will be able to allow it, [issue 2](https://github.com/emil-jacero/towpath/issues/2) |
+| Tags and releases are left to the person, like the main branch, unless the repo allows them | A tag can start a release |
+| The settings are those on the server's main branch at that moment | A thread could loosen its own rules on its branch, and a clone can be out of date |
+| A mistake under `ship` makes the person review and ship that kind of work | A wrong letter must not open a door |
+| Any check that failed, was cancelled or still runs stops a merge, not only the required ones | Most repos name no required ones, and a red check would then stop nothing. A cancelled one passes when the same check passed in another run, because a newer run often cancels the older one |
+| Only a new tag, and only on work of the main branch | Moving a tag changes what others already have. A tag on unmerged work would publish what nobody approved |
 | What the person types with `!` in a session of Towpath is stopped like a push of the agent | Git cannot tell the two apart, and their own terminal is always free |
 | The agent may replace its own commits on its own branch, also by force | What counts is whether this computer has seen the work that goes away |
 
@@ -98,5 +132,7 @@ Settings of git that somebody hands to Claude Code in the variables `GIT_CONFIG_
 
 - **A forked session** has no guard at first. Claude Code would have to name the session that it came from.
 - **A project's own hook before a push** still runs after Towpath has refused, so slow tests run for nothing.
+- **`repo.py ship` was never used against the real GitHub.** One merge by an agent was tried there, in a private repo, before this program was written. The tests use a stand-in for `gh`.
+- **Taking a yes back.** `repo.py` has no command for it. `git update-ref -d <name of the note>` does it.
 - **How long the copies are kept.** They take little room, but nobody clears them yet.
 - **What happens when the person asked for the act in words.** For now there is no exception: the button is one press.

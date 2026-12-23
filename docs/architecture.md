@@ -47,8 +47,10 @@ The question to ask is: *if the agent gets this wrong once, can you take it back
 | --- | --- | --- |
 | **Installer** | Puts Towpath and its Plannotator on the computer, in a fixed version. Checks them, updates them, removes them. Asks for a lowest version of what the computer brings itself | A program |
 | **Guides** | One short text for each phase: what to reach, what must hold, and why | Text |
-| **Forms** | One short pattern each for a question, a message, a plan and a report | Text |
-| **Guards** | Stop an act that cannot be taken back | Small programs that Claude Code calls before an act |
+| **Forms** | One short pattern each for the journal, a question, a message, a plan, a report and the text of a pull request | Text |
+| **Guards** | Stop an act that cannot be taken back | Small programs that Claude Code and git call before an act |
+| **Settings** | Say how Towpath behaves in one repo: who reviews and ships, which model builds and verifies, where decisions are kept. Every field is in [the reference](configuration.md) | The file `towpath.toml` in the repo, and one program that reads it |
+| **Helper type** | `towpath-worker`: does one job of a phase, such as the whole of Build, with the model that the repo names. It talks with the agent that started it, never with the person | Text, with the guards and the keeper in its head |
 | **Keepers** | Save what must not be lost, such as the state of the thread before a conversation is shortened | Small programs that Claude Code calls at fixed moments |
 | **Thread folder** | Everything about one piece of work | Files |
 | **Project knowledge** | What later threads must know: decisions, words, standards, how to run and try the project | Files in the project |
@@ -63,9 +65,13 @@ Three things in the picture are not part of Towpath: Claude Code, Plannotator, a
 These limits keep a change in one place from spreading. The first one answers the problem that started this project: Plannotator changes often, and each change cost work in Idea to Code.
 
 - **Only the forms know how Plannotator writes a question.** A guide says "ask", and never how. When Plannotator changes its format, one form changes. When Plannotator is off, the same question goes to the chat.
+- **Only the form for a pull request knows how GitHub is told about it.** A guide says when it is opened and what it shows.
+- **One program reads the settings,** `repo.py`, for the guides and for the guards. So the two cannot understand the file differently.
+- **Only `repo.py` brings work out for the agent.** A guide never writes a push to the main branch or a merge itself.
+- **The settings of a repo know nothing of a thread.** Which kind of work a thread is stands in its plan. That a version was approved stands in a note in git.
 - **Only the installer knows versions.** The journal form knows one command of it, `towpath check --short`, and passes on what it says.
 - **Only the installer knows that Plannotator runs in a container.** For everything else it is the command `plannotator`.
-- **Project knowledge knows nothing of Towpath.** It is plain text that a person or another tool can read, and it stays useful if Towpath is removed.
+- **Project knowledge knows nothing of Towpath.** The one file that does is `towpath.toml`. The rest is plain text that a person or another tool can read, and it stays useful if Towpath is removed.
 - **A guide does not name another guide's inside.** What one phase hands to the next is in the thread folder, and nowhere else.
 - **The eval suite uses Towpath as a person's computer would.** It has no back door, so what it measures is what people get.
 
@@ -75,7 +81,7 @@ These limits keep a change in one place from spreading. The first one answers th
 | --- | --- | --- |
 | The computer, outside every project | The installed guides, forms, guards and tools | Until the next version |
 | The thread folder, outside every repo | The journal, the plan, evidence, reports and saved sessions of one thread | For good, because later analysis reads it |
-| The project | Decisions, glossary, standards, and how to start and try it | As long as the project |
+| The project | Decisions, glossary, standards, how to start and try it, and its settings for Towpath | As long as the project |
 | This repo | The example recordings, all research and all experiments | For good |
 
 ### The thread folder
@@ -155,6 +161,21 @@ This uses a real thread, so its files stay on one computer. The result and the s
 
 **5. The installer.** It is in: [the installer](installer.md).
 
+## Decided
+
+About the settings of a repo. What concerns the guards stands in [guards and keepers](guards.md#decided).
+
+| Decision | Why |
+| --- | --- |
+| Settings stand under `[<kind of work>.<phase>]`, and the kind `default` counts for all work | One repo holds several kinds of work. Another kind names only what differs |
+| The repo names its kinds itself, each with one sentence. The agent picks one, and the plan names it | No list of ours fits every repo. No program can check the choice, so the person approves it with the plan |
+| The final review has three forms: guided, a summary to approve, or none. Without a file it is guided, and the person ships | The owner of a repo decides how much they look at. A repo that says nothing keeps everything with the person |
+| With `review = "automated"` the agent still asks when a fault is left, a point was not proved as the plan wants, or the result differs from the plan in what the person gets | The yes to the plan is the only one in this form. In a trial the agent brought out more than the plan held |
+| Build runs in a helper only when the repo names a model or an effort for it | A running session cannot change its own model. A repo without a file works as before |
+| Idea and Ship have no model of their own | Idea's session runs already when it reads the file, and Ship is mostly a talk with the person |
+| No setting is taken from `i2c.yaml` | It belongs to another tool. In trials the agent weighed the two against each other, and once did not ship because of it |
+| No field for the name of the main branch | The server knows it |
+
 ## Open points
 
 | Point | What I lean to | What it waits for |
@@ -164,5 +185,5 @@ This uses a real thread, so its files stay on one computer. The result and the s
 | **How the commands are named.** A command named just `ship` is not loaded, because Claude Code has [one of its own](https://code.claude.com/docs/en/skills) | `/towpath-idea`, `/towpath-build`, `/towpath-verify`, `/towpath-ship` | The design of the interfaces |
 | **The language of the programs** | `sh`, and Python where a file with structure is read or changed. The installer and the guards are made so | What the eval suite must do |
 | **`/goal` of Claude Code** keeps the agent going until something is true. A person has to type it | Try it for Build, where "done" can be stated | An experiment |
-| **Whether the guards must also reach helper agents** | The guards do, through the settings of Claude Code. [The keeper does not](guards.md#what-they-do-not-reach), and in the guides a helper only checks | A helper that builds |
+| **An override for one thread.** What the person says at its start should win over the file, [issue 2](https://github.com/emil-jacero/towpath/issues/2). Today the guards know only the file | A design of its own | How a guard learns of it, and knows that it came from the person |
 | **How much one thread reads of the project knowledge** | Little: an index first, and the rest when it is needed | The recordings of the eval suite |

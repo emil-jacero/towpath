@@ -7,6 +7,8 @@ Two people read it: the person, who approves it in a few minutes, and a session 
 
 <Two or three sentences: who has which problem today, and what is different afterwards.>
 
+**Kind of work:** <its name in the settings, and what that changes: who reviews and who ships>
+
 **Least sure of:** <the one to three points that are most likely wrong, and what happens then>
 
 ## How it is used
@@ -37,4 +39,5 @@ Two people read it: the person, who approves it in a few minutes, and a session 
 - Every point under "What must hold" has a proof in some piece, and a point that no one can see fail is not a point.
 - Say each thing once. A second wording of the same rule will differ from the first one sooner or later.
 - The reasons for the decisions stand in the journal. The plan names the number of the entry where a reason matters.
+- **Kind of work** stands there only when the settings of the repo list kinds. Take the one whose sentence fits all of the work, else `default`. No program can check it, so the person approves it here.
 - A small piece of work gets a small plan: a heading that has nothing to say goes away.

@@ -1,7 +1,8 @@
 #!/bin/sh
 # Puts the guides, forms and guards of Towpath where Claude Code finds them, or takes them away again.
 #   guides [--remove | --check] [folder]
-# The folder is ~/.claude/skills when none is named. Only the folders of Towpath in it are touched.
+# The folder is ~/.claude/skills when none is named. Only the folders of Towpath in it are touched. The helper type of
+# Towpath goes into the folder `agents` beside it, where Claude Code looks for it.
 # --check says by its exit code whether they are there as this Towpath has them.
 set -eu
 from=$(cd "$(dirname "$0")/../guides" && pwd)
@@ -13,15 +14,19 @@ if [ $does = put ]; then
   mkdir -p "$to"
 fi
 [ -d "$to" ] || { [ $does = remove ] && exit 0; exit 1; }
-to=$(cd "$to" && pwd)
+to=$(cd "$to" && pwd) helper=towpath-worker.md
+agents=$(dirname "$to")/agents
 
-# copy <guide> <place>: a hook of a guide has to name the full path of its guard
+# copy <guide or helper> <place>: a hook has to name the full path of its guard
 copy() {
   cp -r "$1" "$2"
-  [ ! -f "$2/SKILL.md" ] || TO=$to python3 -c 'import os, sys; p = sys.argv[1]; s = open(p).read(); open(p, "w").write(s.replace("SKILLS_FOLDER", os.environ["TO"]))' "$2/SKILL.md"
+  for text in "$2" "$2/SKILL.md"; do
+    [ ! -f "$text" ] || TO=$to python3 -c 'import os, sys; p = sys.argv[1]; s = open(p).read(); open(p, "w").write(s.replace("SKILLS_FOLDER", os.environ["TO"]))' "$text"
+  done
 }
 if [ $does = check ]; then work=$(mktemp -d); trap 'rm -r "${work:?}"' EXIT; fi
-for d in "$from"/towpath-*; do
+for d in "$from"/towpath-*/; do
+  d=${d%/}
   name=$(basename "$d")
   if [ $does = check ]; then
     copy "$d" "$work/$name"; diff -rq -x __pycache__ "$work/$name" "$to/$name" > /dev/null 2>&1 || exit 1
@@ -31,3 +36,9 @@ for d in "$from"/towpath-*; do
   if [ -d "$to/$name" ]; then rm -r "${to:?}/${name:?}"; fi
   [ $does = remove ] || copy "$d" "$to/$name"
 done
+case $does in
+  check) copy "$from/$helper" "$work/$helper"; cmp -s "$work/$helper" "$agents/$helper";;
+  remove) if [ -f "$agents/$helper" ]; then rm "$agents/$helper"; rmdir "$agents" 2> /dev/null || true; fi;;
+  put) if [ -L "$agents/$helper" ]; then echo "$agents/$helper is a link that this script did not make" >&2; exit 1; fi
+       mkdir -p "$agents"; copy "$from/$helper" "$agents/$helper";;
+esac

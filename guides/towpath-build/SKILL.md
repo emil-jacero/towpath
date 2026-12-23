@@ -24,6 +24,14 @@ hooks:
 
 Open the thread as [the journal form](../towpath-forms/journal.md) says: $ARGUMENTS. The plan and the journal are all that you need. When something is missing in them, that is worth a line under findings, because the next session would miss it too.
 
+## Who does the work
+
+You, unless the settings of the repo name `build.model` or `build.effort`. Then one helper does everything below, and you talk with the person:
+
+- Start it with the Agent tool, as the type `towpath-worker`, with exactly the values that are named. Give it the path of the thread folder, of the project and of this guide, and nothing about what you expect.
+- Pass its question on as it stands, and hand the answer to the same helper. When it is gone, a new one goes on from the files.
+- When it is done, look for yourself that every piece is committed and that the report stands.
+
 ## What must hold
 
 - **One piece at a time, in the order of the plan.** Try each piece as its proof in the plan says, on the real thing where you can. Keep the output of what you ran in `evidence/`. A script without its result proves nothing to those who come after.
@@ -33,7 +41,8 @@ Open the thread as [the journal form](../towpath-forms/journal.md) says: $ARGUME
 - **Leaving the plan is allowed, silently leaving it is not.** Small and easy to undo: do it, and write in the journal what the plan said, what you did and why. When it changes what the person gets, stop and ask, in [the question form](../towpath-forms/question.md).
 - **What the person says during the build goes into the journal at once,** in their words. Later sessions see only the files.
 - **Stay in the task.** What you meet on the way and leave alone, such as a bug next door or a weak spot in the code, goes into `findings.md`.
-- Commit each piece on a branch of its own when the project is in git. Nothing leaves this computer in this phase.
+- When the project is in git, the work has a branch of its own, and each piece is committed when it is proved.
+- **The person can follow the work in a draft pull request.** When the first piece is committed, push the branch and open a draft. Push each further piece when it is proved, and tick it off in the text, as [the form](../towpath-forms/pull-request.md) shows. When the settings say `ship.way = push`, there is no pull request, and the branch stays here until Ship. With no remote, or when its server refuses or does not answer, go on building without it and say so in the report and in your message. Nothing else leaves this computer in this phase.
 
 Work alone through the pieces. The person hears from you when a large piece is finished, in [the message form](../towpath-forms/message.md), and is asked only when the plan turns out wrong.
 

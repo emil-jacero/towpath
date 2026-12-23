@@ -29,7 +29,7 @@ Towpath is a new start, with the same goal and far less in the way of the agent.
 - **It starts wide and gets narrower.** In a new project it asks many questions. Each decision is written down at its level, so the next thread asks fewer.
 - **It runs by itself between the gates.** The person takes part in Idea, where the direction is set, and in Ship, where the result goes out.
 - **It survives the end of a session.** Everything that the work needs to go on stands in files. A new session picks it up from there.
-- **It stops what cannot be taken back.** A program does that, not a sentence that the agent may miss.
+- **It stops what cannot be taken back,** unless the repo leaves it to the agent. A program does that, not a sentence that the agent may miss.
 - **It writes down what it finds on the way:** code smells, debt, broken tools, a rule that got in the way.
 - **It can prove that a change to itself is better.** Recorded threads are run again with the change, and the results are compared.
 
@@ -42,9 +42,11 @@ The picture shows one thread, from the idea to the result.
 | Phase | What it must reach | The person |
 | --- | --- | --- |
 | **Idea** | Everybody knows what is wanted, what is not, and how it will be proved | Answers questions, then approves the plan |
-| **Build** | The work is done, piece by piece, and each piece is tried | Is asked only when the plan turns out wrong |
+| **Build** | The work is done, piece by piece, and each piece is tried | Is asked only when the plan turns out wrong. Can follow the pieces in a draft pull request |
 | **Verify** | The result was used the way a person would use it, and it does what the plan says | Is told what was found |
-| **Ship** | The result is out, and what was learned is kept | Approves the result before it leaves |
+| **Ship** | The result is out, and what was learned is kept | Reviews the result, and brings it out with a button |
+
+This is how it goes when a repo says nothing. In its file `towpath.toml` a repo can leave the last act to the agent, or say that finished work goes out without a review. [The reference](configuration.md) has every setting.
 
 ## Not only software
 
