@@ -889,6 +889,69 @@ def stops():
     t.no("two parts of one repo that do not fit", "check", says="does not fit onto what is there")
 
 
+def dropped():
+    """What a dropped part made does not go out within another one. What that one had from a third part is no fault"""
+    t = ready({name: MINE for name in ("greeter", "page", "bot")})
+    t.ok("part 4 needs it no more", "set", "4", "needs=3", "why=2 is dropped")
+    t.ok("dropped", "set", "2", "state=dropped: not wanted")
+    t.no("part 4 stands on the branch of part 2", "check", says="part 4 holds work of part 2, which is dropped")
+    sh(t.tree[4], "git reset -q --hard HEAD^1; git merge -q --ff-only HEAD; git reset -q --hard main; echo 'part 4' > work; git add .; git commit -qm 'only part 4'")
+    sh(t.tree[4], f"GIT_CONFIG_GLOBAL={t.home}/gitconfig git push -q --force origin HEAD:greetings-4; git -C {t.home}/page.git update-ref refs/pull/4/head refs/heads/greetings-4")
+    t.note(4)
+    t.ok("without it", "check", says=["with part 4 at"])
+
+
+def names():
+    """Two repos with the same last name, one of them a link, and a part that comes on the way"""
+    t = Try("x\n\n## Parts\n\n- [ ] 1. web/api: x\n- [ ] 2. shop/api: y\n\n## Not affected\n- docs\n")
+    for name in ("web", "shop"):
+        (t.space / name).mkdir()
+        sh(t.space, f"git init -q --bare -b main ../{name}-api.git; git clone -q ../{name}-api.git {name}/api; cd {name}/api; git switch -q -c main; echo a > a; printf '%s' '{MINE}way = \"push\"\n' > towpath.toml; git add .; git commit -qm a; git push -q origin main; git remote set-head origin -a")
+    (t.space / "shop/api").rename(t.home / "elsewhere")
+    (t.space / "shop/api").symlink_to(t.home / "elsewhere")
+    t.session = "s-main"
+    t.ok("make", "make", str(t.home / "text.md"))
+    t.no("a new part without a reason", "add", "web/api: z", says="takes a reason")
+    t.no("a new part in no repo", "add", "nowhere: z", "why=x", says="is no checkout of a repo")
+    t.no("a new part that needs what is not there", "add", "web/api: z", "needs=7", "why=x", says="there is no such part")
+    t.ok("a new part", "add", "web/api: z", "needs=1", "why=the person wants it", says=["Part 3 stands in the list"])
+    text = t.list.read_text()
+    if text.index("3. web/api: z") > text.index("## Not affected") or t.says(3) != ("designing", [1], "") or "part 3 is new: the person wants it" not in text:
+        wrong.append(f"the new part: {text}")
+    t.ok("dropped again", "set", "3", "state=dropped: x")
+    for n in (1, 2):
+        t.ok("start", "start", str(n))
+        tree = next((t.space / f".towpath/greetings/{n}").iterdir())
+        sh(tree, "echo b > b; git add .; git commit -qm b")
+        sh(tree, f"HOME={t.home} GIT_CONFIG_GLOBAL={t.home}/gitconfig {PROGRAM.parent}/repo.py note approved --thread {t.home}/.towpath/threads/{'api' if n == 1 else 'elsewhere'}/greetings-{n} HEAD")
+        t.ok("approved", "set", str(n), "state=can start")
+        t.ok("ready", "set", str(n), "state=ready")
+    t.ok("check", "check")
+    t.ok("and once more", "check")
+    if not all((t.space / ".towpath/greetings/whole" / r / "api/b").exists() for r in ("web", "shop")):
+        wrong.append("two repos of one name do not lie beside each other")
+    t.ok("out", "out", "approved=msg_yes", says=["Part 1 is out", "Part 2 is out"])
+    t.close()
+    t.ok("end", "end")
+    if (t.space / ".towpath").exists():
+        wrong.append("two repos of one name leave something behind")
+
+
+def terminal():
+    """What the person reads in a terminal of their own, the main agent has not read"""
+    t = Try()
+    t.ok("make", "make", str(t.home / "text.md"))
+    t.list.write_text(t.list.read_text() + "- shop: closed\n")
+    ours, theirs = os.openpty()
+    env = {"PATH": f"{t.home / 'bin'}:{os.environ['PATH']}", "HOME": str(t.home)}
+    done = subprocess.run([PROGRAM, "--thread", "greetings", "show"], cwd=t.home, env=env, stdin=theirs, stdout=theirs, stderr=theirs, timeout=60)
+    os.close(theirs)
+    os.close(ours)
+    if done.returncode:
+        wrong.append("show does not work in a terminal")
+    t.no("the main agent has not seen it", "set", "1", "state=can start", says="changed the list by hand")
+
+
 def button():
     """The person ships one repo, and the agent the others. The button is pressed as it stands"""
     def press(t, said):
@@ -1096,7 +1159,7 @@ def watcher():
 
 
 with tempfile.TemporaryDirectory() as TEMP, ThreadPoolExecutor(8) as pool:
-    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (stops,), (button,))]
+    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (stops,), (dropped,), (names,), (terminal,), (button,))]
     try:
         for job in jobs:
             if e := job.exception():
