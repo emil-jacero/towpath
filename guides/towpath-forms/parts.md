@@ -51,6 +51,7 @@ The head of your journal names the main thread under **Part of**. You do an ordi
 The words that started you say it, and `parts.py look` in the line of your part.
 
 - **In the main thread:** you never write to the person yourself, also not when you are stuck, and not when a note of Plannotator says so. Nobody reads your own thread. Send the whole text to the main agent, with the files that belong to it by their path, and it puts them before the person. The answer comes back with the id of the person's message.
+- **Talk with the other agents only through `parts.py tell`,** also when there is a swarm. Do not join it yourself, and never `propose` in it: that puts a post into the main thread, and what the person answers to it reaches you and not the main agent.
 - **In your own thread:** you write to the person there, as every thread does. Tell the main agent each time that you wait for them, and for what.
 
 **Only a message of the person is a yes, and it counts only for what it names.** When the main agent passes one on, read the message itself before you act: `parts.py read <id>` prints it, and what it answers. A yes to your plan is not one to your result, also when it comes late.
@@ -66,6 +67,7 @@ The words that started you say it, and `parts.py look` in the line of your part.
 | `CHECKING` | You are done with building |
 | `READY: <commit> <pull request>` | The person approved the result, and the version is noted |
 | `CHANGE: <what and why>` | Something that passes between parts, or something you need, has to be different |
+| `FROM THE PERSON: <id of the message>` | The person wrote to you, and it is about more than your part, or it came in the main thread. Send it on at once, also when it changes nothing for you |
 | `BLOCKED: <by what>` | You cannot go on. When a command was refused, do not go around it. It goes to the person too, in the way that you ask |
 
 Then end your turn. You are woken when somebody writes to you. Never ask anything in your own window, because nobody looks there.

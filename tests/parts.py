@@ -50,7 +50,7 @@ if a[:2] == ["call", "steps"]:
     assert all(len(s["step"]) <= 80 and len(s.get("note", "")) <= 80 and s["status"] in ("todo", "doing", "done", "waiting", "dropped") for s in steps["steps"]), steps
     (home / "steps.json").write_text(json.dumps(steps["steps"]))
 elif a[:2] == ["call", "read_thread"]:
-    answer({"thread": {"messages": [{"id": "msg_plan", "author": {"kind": "agent"}, "body": "The plan of the whole, for your yes"}, {"id": "msg_yes", "author": {"kind": "person"}, "body": "Approved.", "reply_to": "msg_plan"}]}})
+    answer({"thread": {"messages": [{"id": "msg_plan", "author": {"kind": "agent"}, "body": "The plan of the whole, for your yes"}, {"id": "msg_yes", "author": {"kind": "person"}, "body": "Approved.", "reply_to": "msg_plan"}, *(json.loads((home / "more").read_text()) if (home / "more").exists() else [])]}})
 elif a[:2] == ["call", "send_message"]:
     now["said"].append({"by": me, "how": "person", **json.loads(a[2])})
     answer({"ok": True})
@@ -621,6 +621,7 @@ def the_agents(swarm):
     t.no("a part writes the list", "set", "2", "state=ready", says="only the main agent does that, and you are the agent of part 2")
     t.no("a part starts another one", "start", "3", says="only the main agent")
     t.list.write_text(t.list.read_text() + "\nby hand\n")
+    t.no("ready, and nobody noted its version", "tell", "main", "READY: x", says="nobody has noted")
     t.ok("a part reads the list", "show", says=["by hand"])
     t.session = "s-main"
     t.no("and what it read counts as unread for the main agent", "set", "2", "state=can start", says="changed the list by hand")
@@ -866,6 +867,14 @@ def watcher():
     time.sleep(1.2)
     if len(said()) != count:
         wrong.append(f"a part that waits for the person is called quiet: {said()[count:]}")
+    # the person answers a post of part 2 in the main thread, so it goes to that agent
+    message = {"id": "msg_change", "author": {"kind": "person"}, "body": "It is wrong", "created_at": "2099-01-01T00:00:00Z", "delivery": {"session": "s-2"}}
+    (t.home / "more").write_text(json.dumps([message | {"id": "msg_own", "delivery": {"session": "s-main"}}, message | {"id": "msg_old", "created_at": "2020-01-01T00:00:00Z"}, message]))
+    t.until("a message that went to a part reaches the main agent", lambda: said("msg_change", "agent of part 2"))
+    time.sleep(0.5)
+    if len(said("msg_change")) != 1 or said("msg_own") or said("msg_old"):
+        wrong.append(f"what the person wrote is passed on wrongly: {said('Plannotator gave it')}")
+    (t.home / "more").unlink()
     # the main agent does not wake
     (t.home / "deaf").touch()
     t.agent("lch_0", state="idle")

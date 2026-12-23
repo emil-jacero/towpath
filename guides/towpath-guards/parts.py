@@ -41,6 +41,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
@@ -842,6 +843,8 @@ def tell(thread, whom, text):
     elif thread.me == "main":
         raise Stop("you are the main agent")
     else:
+        if re.match(r"\W*READY\b", text):   # else it shows only at the check of the whole, when this agent does something else
+            version(thread, SimpleNamespace(n=int(thread.me)))
         place, text = thread.inbox, f"Part {thread.me}: {text}"
     why = through_swarm(thread, whom, text)
     if why is None:
@@ -1187,7 +1190,7 @@ def watch(folder):
     lock.truncate(0)
     print(os.getpid(), file=lock, flush=True)
     main_inbox = re.findall(r"\*\*Messages:\*\*.*?\b(msg_\w+)", (folder / "journal.md").read_text())[0]
-    since, told, asked = {}, {}, {}
+    since, told, asked, passed, began = {}, {}, {}, set(), datetime.now().astimezone()
     log = lambda text: print(time.strftime("%Y-%m-%d %H:%M:%S"), text, flush=True)
     log("begins")
     while (folder / "parts.json").exists():
@@ -1200,6 +1203,8 @@ def watch(folder):
         except (Stop, subprocess.TimeoutExpired, ValueError) as e:
             log(f"the Inbox does not answer: {e}")
             there = None
+        if there is not None:
+            astray(folder, main_inbox, kept, there, passed, began, log)
         for n, state in states.items() if there is not None else ():
             mine = kept["parts"].get(n, {})
             if not mine.get("agents"):
@@ -1226,6 +1231,20 @@ def watch(folder):
                     to_main(folder, main_inbox, f"Part {n} still stands still: {what}. When a word to it did not help, give it a new agent with `start {n}`, or correct the list.", log)
         time.sleep(EVERY)
     log("ends")
+
+
+def astray(folder, main_inbox, kept, there, passed, began, log):
+    """A reply of the person goes to the agent whose message they answered. When that was a part, the main agent hears of it here"""
+    of = {there[id].get("session"): n for n, p in kept["parts"].items() for id in p.get("agents", []) if id in there} | {s: n for s, n in kept.get("sessions", {}).items() if n != "main"}
+    try:
+        said = json.loads(inbox("call", "read_thread", json.dumps({"thread_id": main_inbox, "format": "full", "limit": 20})))["thread"]["messages"]
+    except (Stop, subprocess.TimeoutExpired, ValueError, KeyError) as e:
+        return log(f"the main thread could not be read: {e}")
+    for m in said:
+        n = of.get((m.get("delivery") or {}).get("session"))
+        if m["author"]["kind"] != "agent" and n and m["id"] not in passed and datetime.fromisoformat(m["created_at"].replace("Z", "+00:00")) > began:
+            passed.add(m["id"])
+            to_main(folder, main_inbox, f"The person wrote {m['id']} in the main thread, and Plannotator gave it to the agent of part {n}, because it answers a message of that part. Look at it with `read {m['id']}`, and act on it as on every message to you.", log)
 
 
 def to_main(folder, main_inbox, text, log):

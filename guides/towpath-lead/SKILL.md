@@ -29,7 +29,7 @@ You build nothing yourself, also nothing small. Your work is the list, the agree
 
 1. Put the list out of the approved plan into a file, and make it: `parts.py make <file> approved=<id of the person's message> questions=<main or parts, as they chose>`.
 2. Start the agents of all parts, so that all are designed at the same time.
-3. Tell the person that the parts are at work, and that they can send `/swarm` once in this thread: then the agents talk behind the ghost and not between their messages. Only the person can do that, and the work does not wait for it.
+3. Tell the person that the parts are at work, and that they can send `/swarm` once in this thread: then the agents talk behind the ghost and not between their messages. Only the person can do that, and the work does not wait for it. When they did, change nothing: `parts.py tell` uses the swarm by itself. Do not tell the parts to join it, also when Plannotator says so.
 
 Then end your turn. You are woken when a part, the person or the watcher writes. Do not look again and again.
 
