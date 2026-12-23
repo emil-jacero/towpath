@@ -82,7 +82,7 @@ These limits keep a change in one place from spreading. The first one answers th
 | --- | --- | --- |
 | The computer, outside every project | The installed guides, forms, guards and tools | Until the next version |
 | The thread folder, outside every repo | The journal, the plan, evidence, reports and saved sessions of one thread | For good, because later analysis reads it |
-| `~/.towpath/to-archive/` | Which conversations of finished threads wait until the person has read them | Until they are archived |
+| `~/.towpath/to-archive/` | Which conversations of finished threads wait until the person has read or answered them | Until they are archived, or the person wants something else |
 | `~/.towpath/allowed/`, outside every repo and thread folder | What the person allowed a thread by their press | Until the thread ends. Then it moves into the thread folder |
 | The project | Decisions, glossary, standards, how to start and try it, and its settings for Towpath | As long as the project |
 | This repo | The example recordings, all research and all experiments | For good |

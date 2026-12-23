@@ -37,7 +37,7 @@ They stand in [`guides/towpath-guards/`](../guides/towpath-guards/) and are inst
 
 **`repo.py`** reads `towpath.toml`, for the guides and for `pre-push.py`, so that the two cannot understand the file differently. It lays over it what a thread wants to be different, and keeps what the person pressed for. It also brings finished work out, as the next part says.
 
-**`archive.py`** is run by Ship at the end of a thread, and by the guides when a new one starts. It copies the sessions of the thread and its conversation into `saved/`, compares each copy with its original, and archives the conversation when that is wanted. A copy is never replaced by one that lacks something, and nothing is deleted. The sessions are those that `repo.py settings --thread` noted, and those that wrote in the conversation. It is the only program of these that knows commands of the Plannotator Inbox. [What it does with each value](configuration.md#the-end-of-a-thread-kind) stands in the reference.
+**`archive.py`** is run by Ship at the end of a thread, and by the guides when a new one starts. It copies the sessions of the thread and its conversation into `saved/`, compares each copy with its original, and archives the conversation when that is wanted. What the person wrote last it shows to the agent and never weighs itself. A copy is never replaced by one that lacks something, and nothing is deleted. The sessions are those that `repo.py settings --thread` noted, and those that wrote in the conversation. It is the only program of these that knows commands of the Plannotator Inbox. [What it does with each value](configuration.md#the-end-of-a-thread-kind) stands in the reference.
 
 ### What the agent may bring out
 

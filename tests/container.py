@@ -291,30 +291,41 @@ def attached():
 
 
 def archived():
-    """The keeper of finished threads copies a conversation with its files, leaves it while it is unread or has a question, and then archives it"""
-    home, name = TRY / "home", "swap-a-booking"
+    """The keeper of finished threads copies a conversation with each file as it was sent, and archives it only when nothing is left in it for anybody"""
+    home, name, mine = TRY / "home", "swap-a-booking", SESSION[12:]
     thread_folder, sessions = home / f".towpath/threads/{PROJECT.name}/{name}", home / ".claude/projects/-somewhere"
     for folder in (thread_folder, sessions):
         folder.mkdir(parents=True)
-    (sessions / f"{SESSION[12:]}.jsonl").write_text('{"type": "mode"}\n')
-    id, url, _ = send(name, "The plan.\n\n:::question\nWhich day?\n\n- [ ] Monday\n- [ ] Friday\n:::", attachments=[str(PROJECT / "note.md")])
-    keeper = lambda *more: run(REPO / "guides/towpath-guards/archive.py", *more, env={"HOME": str(home), "PATH": f"{START.parent}:{os.environ['PATH']}"})
-    state = lambda: json.loads(plannotator("inbox", "threads", "show", id, "--json")[1])["thread"]
-    whole = ("--thread", name, "--messages", id, "--archive")
-    code, out, err = keeper(*whole)
-    assert code == 0 and "unread" in out and "open question" in out and state()["state"] != "archived", out + err
-    saved = thread_folder / "saved"
-    assert (saved / "files/note.md").read_text() == (PROJECT / "note.md").read_text() and (saved / f"{SESSION[12:]}.jsonl").exists(), out + err
-    press(f"{url}#thread={id}", "archived", "wait=2500", "press=Reply", "write=Friday is fine.", "send=", "wait=1500")
+    (sessions / f"{mine}.jsonl").write_text('{"type": "mode"}\n')
+    keeper = lambda *more: run(REPO / "guides/towpath-guards/archive.py", *more, env={"HOME": str(home), "PATH": f"{START.parent}:{os.environ['PATH']}", "PLANNOTATOR_SESSION_TAG": SESSION})
+    end = lambda *more: keeper("--thread", name, "--messages", id, "--archive", *more)
+    state = lambda: json.loads(plannotator("inbox", "threads", "show", id, "--json")[1])["thread"]["state"]
+    reply = lambda text, picture: press(f"{url}#thread={id}", picture, "wait=2500", "press=Reply", f"write={text}", "send=", "wait=1500")
+    last = lambda: json.loads(plannotator("inbox", "threads", "show", id, "--json")[1])["messages"][-1]["id"]
+    say = lambda body, **more: call("send_message", SESSION, reply_to=id, body=body, project_path=str(PROJECT), **more)
+    plan, saved = PROJECT / "sent.md", thread_folder / "saved"
+    plan.write_text("first")
+    id, url, _ = send(name, "The plan.", attachments=[str(plan)])
+    plan.write_text("second")
+    say("The plan, once more.", attachments=[str(plan)])
+    plan.unlink()
+    ask_them = "The thread is closed.\n\n:::question\nShall this conversation leave your list?\n\n- [ ] Yes\n- [ ] No\n:::"
+    say(ask_them)
+    code, out, err = end("ask")
+    assert code == 0 and state() != "archived" and sorted(p.read_text() for p in (saved / "files").iterdir()) == ["first", "second"] and (saved / f"{mine}.jsonl").exists(), out + err
+    reply("Yes, archive it.", "archived")   # in words, so the card with the question stays open
     code, out, err = keeper("--waiting")
-    assert code == 0 and "a message came" in out and state()["state"] != "archived", out + err
-    call("send_message", SESSION, reply_to=id, body="Friday it is. The thread is closed.", supersedes=[id], project_path=str(PROJECT))
-    code, out, err = keeper(*whole)
-    assert code == 0 and "unread" in out and "question" not in out and state()["state"] != "archived", out + err
+    assert code == 0 and "Yes, archive it." in out and state() != "archived", out + err
+    unread = json.loads(call("read_thread", SESSION, project_path=str(PROJECT)))["threads"]
+    assert next(t for t in unread if t["thread_id"] == id)["unread"], "the copy counts as read by the agent"
+    code, out, err = end("yes", "--answer", last())
+    assert code == 0 and state() == "archived" and "Yes, archive it." in (saved / "messages.json").read_text(), out + err
+    id, url, _ = send(name, "Once more from the start, and nothing is asked.")
+    code, out, err = end("yes")
+    assert code == 0 and "unread" in out and state() != "archived", out + err
     plannotator("inbox", "threads", "read", id)   # as "Mark read" in the window. Only opening it does not count
     code, out, err = keeper("--waiting")
-    assert code == 0 and "is archived" in out and state()["state"] == "archived", f"{out}{err}{state()}"
-    assert "Friday is fine." in (saved / "messages.json").read_text() and "The thread is closed." in (saved / "messages.json").read_text()
+    assert code == 0 and "is archived" in out and state() == "archived", f"{out}{err}{state()}"
 
 
 def gone():

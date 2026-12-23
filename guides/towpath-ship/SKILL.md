@@ -85,9 +85,11 @@ Then look at the real place to see that the result arrived and works there, and 
 
 1. In `findings.md`, mark what is about Towpath itself, such as a guide that got in the way, with `Towpath:`, so that it can be found among many threads.
 2. Write into the last line of the journal that the thread is closed.
-3. Send your last message. Where the settings of this thread say `archive = ask`, it ends with the question whether the conversation leaves their list. Say that everything stays in the thread folder, and that they can open it again.
-4. Run `../towpath-guards/archive.py --thread <name> --messages <id of the conversation>`, and with `--archive` at its end where the settings say `archive = yes`. It copies the messages and the sessions into `saved/`, because Claude Code deletes its own after some time, and it ends what the person allowed this thread. With no Plannotator, leave `--messages` out.
+3. Send your last message. Where the settings of this thread say `archive = ask`, and Plannotator runs, it ends with the question whether the conversation leaves their list. Say that everything stays in the thread folder, and that they can open it again.
+4. Run `../towpath-guards/archive.py --thread <name> --messages <id of the conversation> --archive <ask, yes or no, as the settings say>`. It copies the messages and the sessions into `saved/`, because Claude Code deletes its own after some time, and it ends what the person allowed this thread. With no Plannotator, `--thread <name>` is enough.
 
-When they answer the question with yes, run it again with `--archive`, and send no further message there: it would be unread, and the conversation would stay. A conversation in which they still have something to read stays until they have marked it as read, and a later thread archives it. Tell the person each line that begins with `NOT COPIED`, and run it again when that is put right.
+- **It prints what the person wrote last,** when nobody has answered that yet. Read it before you go on: it can be an objection. When it agrees, or needs nothing from anybody, run the command that stands there. Else answer it, and the thread is not at its end.
+- **When they agree to the archiving,** in words or on the card, run it again with `--archive yes --answer <id of their message>`. Send no further message there: it would be unread, and the conversation would stay.
+- **Each line that begins with `NOT COPIED`:** tell the person, and run it again when that is put right.
 
 **Done** when the result was seen to work in its real place and the last line of the journal says that the thread is closed.
