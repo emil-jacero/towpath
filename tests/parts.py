@@ -271,7 +271,16 @@ class Try:
             journal.write_text(journal.read_text() + "\n**The thread is closed.**\n")
 
     def note(self, n):
-        sh(self.tree[n], f"GIT_CONFIG_GLOBAL={self.home}/gitconfig {PROGRAM.parent}/repo.py note approved --thread greetings-{n} HEAD")
+        sh(self.tree[n], f"HOME={self.home} GIT_CONFIG_GLOBAL={self.home}/gitconfig {PROGRAM.parent}/repo.py note approved --thread greetings-{n} HEAD")
+
+    def allowed(self, name, **more):
+        """A thread wants the agent to ship, and the person has pressed for it"""
+        want, record = self.home / ".towpath/threads" / name / "thread.toml", self.home / f".towpath/allowed/{name}.json"
+        record.parent.mkdir(parents=True, exist_ok=True)
+        values = {"ship.shipped_by": "agent"} | {f"ship.{field}": value for field, value in more.items()}
+        want.write_text("".join(f'{field} = "{value}"\n' for field, value in values.items()))
+        record.write_text(json.dumps({"thread": name, "values": {"default": values}, "pressed": [{"by": "button"}]}))
+        return want, record
 
     def server(self, name):
         return sh(self.home, f"git -C {name}.git show main:work 2> /dev/null || true")
@@ -529,7 +538,8 @@ def in_a_store(settings):
         if there("main").count("dropped") < 4:
             wrong.append(f"the entry is not on the main branch: {there('main')}")
     else:
-        said = t.ok("the person brings it out", "end", says=["waits for the person", "gh pr merge 9 -R github.invalid/house/store --squash --match-head-commit"], steps=False)
+        t.allowed("house/greetings")   # a press for the main thread does not reach into the repo of the store
+        said = t.ok("the person brings it out", "end", "approved=msg_yes", says=["waits for the person", "gh pr merge 9 -R github.invalid/house/store --squash --match-head-commit"], steps=False)
         if there("main") or json.loads((t.home / "pulls.json").read_text())["store"]["pulls"]["9"]["draft"]:
             wrong.append(f"it went out without the person, or is a draft still: {said}")
     if (t.space / ".towpath").exists() or "greetings" in sh(t.home / "store", "git worktree list"):
@@ -630,7 +640,7 @@ def the_agents(swarm):
     t.no("a part starts another one", "start", "3", says="only the main agent")
     t.list.write_text(t.list.read_text() + "\nby hand\n")
     t.no("ready, and nobody noted its version", "tell", "main", "READY: x", says="nobody has noted")
-    sh(t.space / ".towpath/greetings/2/page", f"GIT_CONFIG_GLOBAL={t.home}/gitconfig {PROGRAM.parent}/repo.py note approved --thread greetings-2 HEAD")
+    sh(t.space / ".towpath/greetings/2/page", f"HOME={t.home} GIT_CONFIG_GLOBAL={t.home}/gitconfig {PROGRAM.parent}/repo.py note approved --thread greetings-2 HEAD")
     t.no("ready, and it left out Verify", "tell", "main", "READY: x", says="reports/verify.md. No phase is left out")
     report = t.home / ".towpath/threads/page/greetings-2/reports/verify.md"
     report.parent.mkdir(parents=True, exist_ok=True)
@@ -741,6 +751,26 @@ def way_out():
         t.ok("end", "end")
         if (t.space / ".towpath").exists() or "whole" in sh(t.space / "page", "git worktree list"):
             wrong.append("the check of the whole left something behind")
+
+
+def pressed():
+    """The repos leave it to the person, and the person allowed it to the threads of the parts. It ends with them"""
+    t = ready({})
+    t.ok("check", "check")
+    files = [f for n, r in ((1, "greeter"), (4, "page")) for f in t.allowed(f"{r}/greetings-{n}", **({"way": "push"} if n == 1 else {}))]
+    t.allowed("house/greetings")
+    t.ok("one is left to the person", "out", "approved=msg_yes", says=["gh pr merge 3 -R github.invalid/house/bot"], steps=False)
+    if "bot#3" in ((t.home / "merges").read_text() if (t.home / "merges").exists() else ""):
+        wrong.append("a part went out without the press of its own thread")
+    if "greeter#1" in ((t.home / "merges").read_text() if (t.home / "merges").exists() else ""):
+        wrong.append("the thread of part 1 pushes to the main branch, and its pull request was merged")
+    files += t.allowed("bot/greetings-3")
+    t.ok("out", "out", "approved=msg_yes", says=["Part 3 is out", "Part 4 is out"])
+    t.close()
+    t.ok("end", "end")
+    left, kept = [str(f) for f in files if f.exists()], len(list(t.home.glob(".towpath/threads/*/greetings-?/saved/*")))
+    if left or kept != 6:
+        wrong.append(f"after the end the press still holds: {left}, and {kept} files are kept")
 
 
 def stops():
@@ -940,7 +970,7 @@ def watcher():
 
 
 with tempfile.TemporaryDirectory() as TEMP, ThreadPoolExecutor(8) as pool:
-    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (stops,), (button,))]
+    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (stops,), (button,))]
     try:
         for job in jobs:
             if e := job.exception():

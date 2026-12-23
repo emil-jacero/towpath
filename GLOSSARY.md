@@ -35,7 +35,7 @@ How far the agent goes by itself, from the idea to the checked result. It has fo
 _Avoid_: Mode, level
 
 **Critical decision**:
-A decision that costs much when it is wrong, such as one that spends money or cannot be undone. It goes to the person at every step of autonomy.
+A decision that costs much when it is wrong, such as one that spends money or cannot be undone. There are six kinds. The setting `ask` says which of them go to the person at every step of autonomy.
 
 **Level**:
 How far a decision reaches: Product design, Architecture design, Program design, or the order of the work.
@@ -72,7 +72,7 @@ An agent that another agent starts for one job, such as the whole of Build. It t
 _Avoid_: Subagent, worker
 
 **Settings**:
-What a repo says in its file `towpath.toml` about how Towpath behaves there.
+What a repo says in its file `towpath.toml` about how Towpath behaves there. A thread can differ from it. What gives the agent more freedom counts only once the person has pressed a button for it.
 _Avoid_: Options, preferences
 
 **Keeper**:

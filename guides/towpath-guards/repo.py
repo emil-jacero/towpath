@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """What a repo says about Towpath in its file towpath.toml, and the way of finished work to its main branch.
 
-  repo.py settings [--kind <name>] [<folder>]     the values that count, then each line that was not understood
+  repo.py settings [--thread <name>] [--kind <name>] [<folder>]
+                                                  the values that count, then each line that was not understood
+  repo.py override --thread <name> [--kind <name>] <field>=<value> ... | --drop <field>
+                                                  what this thread wants to be different, or no longer wants
+  repo.py allow --thread <name> [--kind <name>] <fingerprint> [<folder>]
+                                                  the person's press on the card that the two above print
+  repo.py close --thread <name>                   the thread is at its end, and so is what was pressed for it
   repo.py note approved|verified --thread <name> [--kind <name>] <commit>
                                                   notes that this version may go out, and lists what goes out with it
   repo.py ship <commit>                           pushes a noted version to the main branch
@@ -9,10 +15,18 @@
 
 Only the file on the main branch counts. No file, a mistake in it and an answer that is missing all end in the careful
 way: the person ships. pre-push.py asks here too, so a push that the agent writes by itself is held to the same rules.
+
+A thread can differ from the file. What it wants stands in its folder, in thread.toml. A value that is stricter than the
+file counts at once. A looser one counts only once the person has pressed, and only their press writes that down, outside of
+the thread folder. So a wish is never a permission.
 """
+import contextlib
+import fcntl
+import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -21,22 +35,26 @@ from pathlib import Path
 from urllib.parse import quote, unquote
 
 FILE, NOTES = "towpath.toml", "refs/towpath/notes"
-WHO, LIST = ("person", "agent"), "a list of texts"
+# Where the values of a field stand in a row, they go from the careful one to the loose one: `looser` relies on that.
+WHO, LIST, PLACE, NUMBER, WHERE = ("person", "agent"), "a list of texts", "a path in the repo", "a number from 1 on", "a place"
+ASK = ["irreversible", "spending", "decided", "security", "breaking", "dependency"]   # a list: any of them, or none
 MODEL = {"model": ("opus", "sonnet", "haiku", "fable"), "effort": ("low", "medium", "high", "xhigh", "max")}
 FIELDS = {
-    "<kind>": {"autonomy": ("phases", "gates", "design", "full")},   # these stand in [default] or a kind of work itself
+    "<kind>": {"autonomy": ("phases", "gates", "design", "full"), "ask": ASK},   # these stand in [default] or a kind of work itself
     "build": MODEL,
     "verify": MODEL,
     "ship": {"review": ("guided", "approval", "automated"), "shipped_by": WHO, "way": ("pull-request", "push")},
     "ship.release": {"dedicated": WHO, "unified": WHO, "branches": LIST, "titles": LIST},
-    "design": {"decisions": "a path in the repo", "words": "a path in the repo"},
-    "workspace": {"questions": ("main", "parts"), "at_once": "a number from 1 on", "list": ("file", "issue", "store"), "place": "a place"},
+    "design": {"decisions": PLACE, "words": PLACE},
+    "workspace": {"questions": ("main", "parts"), "at_once": NUMBER, "list": ("file", "issue", "store"), "place": WHERE},
 }
+# What a thread can have different from the file. [workspace] is not among it: it belongs to the folder that holds the repos.
+ALL = {("" if table == "<kind>" else table + ".") + field: good for table, fields in FIELDS.items() if table != "workspace" for field, good in fields.items()}
 WORKSPACE = {"questions": "main", "at_once": 2, "list": "file"}
 PLACES = {"issue": (r"[\w.-]+/[\w.-]+", "owner/repo"), "store": (r"\w[\w.-]*", "the name of a store")}
 CAREFUL = {"ship.review": "guided", "ship.shipped_by": "person", "ship.release.dedicated": "person", "ship.release.unified": "person"}
-DEFAULTS = {"autonomy": "gates"} | CAREFUL | {"ship.way": "pull-request", "ship.release.branches": [], "ship.release.titles": []}
-SLOW = {"autonomy": "phases"}   # counts when autonomy, or what may have been meant as it, was not understood
+DEFAULTS = {"autonomy": "gates", "ask": ASK} | CAREFUL | {"ship.way": "pull-request", "ship.release.branches": [], "ship.release.titles": []}
+SLOW = {"autonomy": "phases", "ask": ASK}   # counts when one of the two, or what may have been meant as it, was not understood
 EMPTY = "the server does not say which branch is its main one, as when it is still empty"
 NOT_A_KIND = ("idea", "build", "verify", "ship", "release")   # somebody forgot what stands before it
 
@@ -51,9 +69,30 @@ class Stop(Exception):
 
 # ---- the file
 
-def holds_autonomy(value):
-    """Whether somebody wrote `autonomy` in this table or in one below it"""
-    return isinstance(value, dict) and ("autonomy" in value or any(map(holds_autonomy, value.values())))
+def holds_slow(value):
+    """Whether somebody wrote `autonomy` or `ask` in this table or in one below it"""
+    return isinstance(value, dict) and (any(field in value for field in SLOW) or any(map(holds_slow, value.values())))
+
+
+def fits(good, value):
+    """Whether a value is one that the field can have"""
+    if isinstance(good, tuple):
+        return isinstance(value, str) and value in good
+    if isinstance(good, list):
+        return isinstance(value, list) and all(isinstance(v, str) and v in good for v in value)
+    if good is LIST:
+        return isinstance(value, list) and all(isinstance(v, str) and v.strip() for v in value)
+    if good is NUMBER:
+        return type(value) is int and value > 0
+    if good is WHERE:
+        return isinstance(value, str) and bool(value.strip())
+    return isinstance(value, str) and bool(value.strip()) and not value.startswith(("/", "~")) and ".." not in value.split("/")
+
+
+def wanted(good):
+    """The values that a field can have, in words"""
+    names = [f'"{g}"' for g in good]
+    return " or ".join(names) if isinstance(good, tuple) else "a list of " + ", ".join(names) if isinstance(good, list) else good
 
 
 class Settings:
@@ -76,8 +115,8 @@ class Settings:
                 self.mistake(name, "it does not belong at the top. Settings for all work stand under [default] or [default.…]", "default")
             else:
                 self.kinds[name] = self.kind(name, table)
-        # A field at the top, or autonomy in a table that is no kind of work: it may have been meant for all work.
-        if any(not isinstance(table, dict) or (name not in self.kinds or name != "default" and "when" not in self.kinds[name]) and holds_autonomy(table) for name, table in data.items()):
+        # A field at the top, or one of SLOW in a table that is no kind of work: it may have been meant for all work.
+        if any(not isinstance(table, dict) or (name not in self.kinds or name != "default" and "when" not in self.kinds[name]) and holds_slow(table) for name, table in data.items()):
             self.kinds["default"] = SLOW | self.kinds["default"]
 
     def mistake(self, where, why, careful=None):
@@ -89,10 +128,10 @@ class Settings:
         out, slow = {}, {}
         for field, value in table.items():
             if field in ("build", "verify", "ship"):
-                slow = SLOW if holds_autonomy(value) else slow   # it counts for a whole thread, and was not understood here
+                slow = SLOW if holds_slow(value) else slow   # they count for a whole thread, and was not understood here
                 out |= {f"{field}.{k}": v for k, v in self.fields(f"{name}.{field}", field, value, name if field == "ship" else None).items()}
             elif field in FIELDS["<kind>"]:
-                out |= self.fields(name, "<kind>", {field: value}) or SLOW
+                out |= self.fields(name, "<kind>", {field: value}) or {field: SLOW[field]}
             elif field != "when" or name == "default":
                 self.mistake(f"{name}.{field}", "there is no such field here", name)
                 slow = SLOW
@@ -124,16 +163,10 @@ class Settings:
                 out |= {f"release.{k}": v for k, v in self.fields(f"{where}.release", "ship.release", value, careful).items()}
             elif good is None:
                 self.mistake(f"{where}.{field}", "there is no such field here", careful)
-            elif good is LIST and isinstance(value, list) and all(isinstance(v, str) and v.strip() for v in value):
-                out[field] = value
-            elif table == "design" and isinstance(value, str) and value.strip() and not value.startswith(("/", "~")) and ".." not in value.split("/"):
-                out[field] = value
-            elif isinstance(good, tuple) and isinstance(value, str) and value in good:
-                out[field] = value
-            elif field == "at_once" and type(value) is int and value > 0 or field == "place" and isinstance(value, str) and value.strip():
+            elif fits(good, value):
                 out[field] = value
             else:
-                self.mistake(f"{where}.{field}", f"{json.dumps(value, ensure_ascii=False, default=str)} is not " + (" or ".join(f'"{g}"' for g in good) if isinstance(good, tuple) else good), careful)
+                self.mistake(f"{where}.{field}", f"{json.dumps(value, ensure_ascii=False, default=str)} is not " + wanted(good), careful)
         return out
 
     def of(self, kind="default"):
@@ -261,15 +294,304 @@ def workspace(folder):
     return file.workspace, tell + [f"Not understood: {line}" for line in file.wrong if line.startswith(("workspace", "the whole file"))]
 
 
+# ---- what one thread wants to be different
+
+ROOT = Path(os.path.realpath(Path.home() / ".towpath"))
+SAYS = {   # for the card: what a field is about, and what a value means to the person
+    "autonomy": "How far the agent goes by itself", "ask": "What it always asks you", "ship.review": "Your look at the result", "ship.shipped_by": "Who brings it out", "ship.way": "How it goes out",
+    "ship.release.dedicated": "Who makes a release", "ship.release.unified": "Who ships work that makes a release", "ship.release.branches": "Branch names that mark a release", "ship.release.titles": "Titles that mark a release",
+    ("autonomy", "phases"): "you decide what a user notices, approve the plan and start each phase", ("autonomy", "gates"): "you decide what a user notices, and approve the plan",
+    ("autonomy", "design"): "you decide the outline and approve a short plan, the agent decides the rest", ("autonomy", "full"): "the agent decides, and does not wait for your yes to the plan",
+    ("ship.review", "guided"): "you go through the changes", ("ship.review", "approval"): "you read a summary and say yes", ("ship.review", "automated"): "nobody looks before it is out",
+    ("ship.way", "push"): "straight to the main branch, where no checks are waited for", ("ship.way", "pull-request"): "by a pull request",
+}
+
+
+def in_words(value, nothing="not set"):
+    return nothing if value is None else ", ".join(value) or "none" if isinstance(value, list) else value
+
+
+def looser(name, before, now):
+    """Whether the agent gets more freedom by a value than it had before"""
+    good = ALL[name]
+    if name == "ask":
+        return bool(set(before) - set(now))
+    if name == "ship.release.titles":
+        return bool(set(before) - set(now))   # work with such a title went to the person
+    if name == "ship.release.branches":
+        return set(before) != set(now)   # one less is no release any more, and one more needs no review where the agent makes releases
+    return name in SAYS and good.index(now) > good.index(before)
+
+
+def main_folder(folder):
+    """The main folder of the project, also from a worktree. Its name is that of the project among the threads"""
+    with contextlib.suppress(Stop):
+        inside = Path(git(folder, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+        return inside.parent if inside.name == ".git" else Path(git(folder, "rev-parse", "--path-format=absolute", "--show-toplevel"))
+    return Path(folder).resolve()
+
+
+def replace(path, text):
+    """Writes a file whole or not at all"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = path.with_name(f".{path.name}.{os.getpid()}")
+    new.write_text(text)
+    new.replace(path)
+
+
+class Thread:
+    """What a thread wants to be different from the file, and what the person allowed it. Broken files count as empty"""
+
+    def __init__(self, folder, name):
+        usual = ROOT / "threads" / main_folder(folder).name
+        self.at = Path(os.path.realpath(Path(name).expanduser())) if "/" in (name or "").strip("./") else usual / (name or "")
+        if not name or not re.fullmatch(r"\w[\w-]*", self.at.name) or ".." in Path(name).parts:
+            raise Stop("--thread takes the name of the thread, in letters, digits and hyphens")
+        self.wrong, self.short = [], self.at.name if self.at.parent == usual else str(self.at)
+        self.file, self.record, self.id = self.at / "thread.toml", ROOT / "allowed" / self.at.parent.name / f"{self.at.name}.json", f"{self.at.parent.name}/{self.at.name}"
+        if self.at.parent.parent != ROOT / "threads":   # in another place, two threads can have the same last names
+            self.id = str(self.at)
+            self.record = self.record.with_name(f"{self.at.name}.{hashlib.sha256(self.id.encode()).hexdigest()[:12]}.json")
+        self.wants, self.allowed, self.pressed = self.wishes(), {}, []
+        with contextlib.suppress(FileNotFoundError):
+            try:
+                record = json.loads(self.record.read_text())
+                self.allowed = {kind: {name: value for name, value in values.items() if name in ALL and fits(ALL[name], value)} for kind, values in record["values"].items()}
+                self.pressed = list(record["pressed"])
+            except (ValueError, KeyError, TypeError, AttributeError, OSError) as e:
+                if isinstance(e, FileNotFoundError):
+                    raise
+                self.wrong.append(f"what the person allowed this thread, because {self.record} cannot be read. It counts as not allowed")
+
+    def wishes(self):
+        try:
+            data = tomllib.loads(self.file.read_text())
+        except FileNotFoundError:
+            return {}
+        except (ValueError, OSError) as e:
+            self.wrong.append(f"thread.toml of this thread, because it cannot be read: {e}. The values of the repo count")
+            return {}
+        flat, out = {}, {}
+
+        def flatten(table, before):
+            for name, value in table.items():
+                if isinstance(value, dict):
+                    flatten(value, f"{before}{name}.")
+                else:
+                    flat[before + name] = value
+        flatten(data, "")
+        for name, value in flat.items():
+            if name in ALL and fits(ALL[name], value):
+                out[name] = value
+            else:
+                self.wrong.append(f"{name} in thread.toml of this thread: " + (f"it is not {wanted(ALL[name])}" if name in ALL else "there is no such field") + ". The value of the repo counts")
+        return out
+
+    def over(self, base, kind):
+        """The values of the repo for a kind of work with those of the thread laid over them, then what differs and counts, then what waits for the press"""
+        values, counts, waits, allowed = dict(base), {}, {}, self.allowed.get(kind, {})
+        for name, value in self.wants.items():
+            if value == base.get(name):
+                continue
+            free = not looser(name, base.get(name), value) or name in allowed and not looser(name, allowed[name], value)
+            (counts if free else waits)[name] = (base.get(name), value)
+            if free:
+                values[name] = value
+            elif name in ("ask", "ship.release.titles"):   # what the thread adds to the list is more careful, and waits for nothing
+                every = [*base[name], *value]
+                values[name] = [v for v in ASK if v in every] if name == "ask" else list(dict.fromkeys(every))
+        return values, counts, waits
+
+    def save(self):
+        lines = "".join(f"{name} = {json.dumps(value, ensure_ascii=False)}\n" for name, value in self.wants.items())
+        replace(self.file, f"# What this thread wants to be different from {FILE} of its repo. `repo.py override` writes it.\n" + lines)
+
+    def less(self, name, value=None):
+        """Takes back what was allowed for a field, as far as the thread wants less now or something else. More needs a new press"""
+        for allowed in self.allowed.values():
+            if name in allowed and value is not None and not looser(name, allowed[name], value):
+                allowed[name] = value
+            elif name in allowed and (value is None or looser(name, value, allowed[name])):   # another list: neither less nor more
+                del allowed[name]
+
+    def save_record(self):
+        if self.pressed:   # also when nothing of it counts any more: the thread keeps what was pressed
+            replace(self.record, json.dumps({"thread": self.id, "values": self.allowed, "pressed": self.pressed}, indent=1, ensure_ascii=False) + "\n")
+        elif self.record.exists():
+            self.record.unlink()
+
+
+def values_of(file, kind, thread=None):
+    """The values that count for a kind of work, in a thread or without one"""
+    base = file.of(kind) | {f"design.{field}": value for field, value in file.design.items()}
+    return thread.over(base, kind)[0] if thread else base
+
+
+def session_thread(folder, session=None):
+    """The thread that a session worked on last in this project"""
+    sessions = Path(os.environ.get("TOWPATH_SESSIONS") or ROOT / "sessions")
+    name = os.path.basename(session or os.environ.get("CLAUDE_CODE_SESSION_ID") or "")
+    with contextlib.suppress(OSError, Stop):
+        for line in reversed((sessions / name).read_text().splitlines() if name else []):
+            at, _, project = line.partition("\t")
+            if project == str(main_folder(folder)):
+                return Thread(folder, at)
+    return None
+
+
+def note_session(folder, thread):
+    """Notes for this session which thread it works on, and in which project. The newest stands last"""
+    name = os.path.basename(os.environ.get("CLAUDE_CODE_SESSION_ID") or "")
+    if name:
+        path = Path(os.environ.get("TOWPATH_SESSIONS") or ROOT / "sessions") / name
+        old = path.read_text().splitlines() if path.exists() else []
+        new = f"{thread.at}\t{main_folder(folder)}"
+        if old[-1:] != [new]:
+            replace(path, "\n".join([line for line in old if line != new] + [new]) + "\n")
+
+
+def fingerprint(cards):
+    """Stands for what a press allows: for each thread its name, the kind of work, and each value with the one of the repo"""
+    whole = [[name, kind, sorted([field, before, now] for field, (before, now) in waits.items())] for name, kind, waits in cards]
+    return hashlib.sha256(json.dumps(whole, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def table(waits):
+    def cell(name, value, before=None):
+        gone = [v for v in before or [] if v not in value] if isinstance(value, list) else []
+        means = SAYS.get((name, value)) if isinstance(value, str) else gone and f"no longer {in_words(gone)}"
+        return f"`{in_words(value)}`" + (f": {means}" if means else "")
+    rows = [f"| {SAYS[name]} | {cell(name, before)} | {cell(name, now, before)} |" for name, (before, now) in waits.items()]
+    return "\n".join(["| | The repo | This thread, after your press |", "| --- | --- | --- |", *rows])
+
+
+def card(folder, thread, kind, waits, kinds):
+    words = [str(Path(__file__).resolve()), "allow", "--thread", thread.short]
+    words += (["--kind", kind] if kind != "default" else []) + [fingerprint([(thread.id, kind, waits)]), str(main_folder(folder))]
+    short = "; ".join(f"{name} = {in_words(now)}" for name, (_, now) in waits.items())
+    return "\n".join([   # the Inbox draws no table inside of a button
+        table(waits), "", ":::run", f"Let the thread {thread.at.name} go further than the repo says",
+        f"Allows {short}." + (f" It holds for {'work of the kind ' + kind if kind != 'default' else 'work that fits none of the kinds in ' + FILE}." if kinds else "") + " It ends with this thread. The repo and other threads stay as they are. To take it back, say so: that needs no press.", "",
+        "```sh", shlex.join(words), "```", ":::"])
+
+
+def hand():
+    """How the person runs this by their own hand: by a button of the Inbox, or in a terminal. Else it raises Stop"""
+    no = "this is the person's own hand. Send them the card that `repo.py settings --thread` prints, and go on with what counts without it"
+    try:
+        pid = "self"
+        while pid not in ("0", "1"):
+            process = Path("/proc") / pid
+            status = dict(line.split(":\t", 1) for line in (process / "status").read_text().splitlines() if ":\t" in line)
+            program = ""
+            with contextlib.suppress(OSError):   # that of another user cannot be read
+                program = os.readlink(process / "exe")
+            if status["Name"].strip() == "claude" or re.search(r"/claude(-code)?(/|$)", program):
+                raise Stop(f"Not allowed: {no}")
+            pid = status["PPid"].strip()
+        unit = Path("/proc/self/cgroup").read_text().strip().rsplit("/", 1)[-1]
+    except (OSError, KeyError) as e:
+        raise Stop(f"Not allowed: it cannot be seen here who runs this ({e})") from e
+    if re.fullmatch(r"plannotator-\d+-ends-[0-9a-f-]+\.service", unit):
+        return "button"
+    if os.isatty(0) and not re.fullmatch(r"run-.*\.service", unit):   # systemd-run can make a terminal too, for anybody
+        return "terminal"
+    raise Stop(f"Not allowed: {no}")
+
+
+@contextlib.contextmanager
+def alone(folder, name):
+    """The thread, while no other session changes what it wants or was allowed"""
+    at = Thread(folder, name).at
+    if not at.is_dir():
+        raise Stop(f"there is no folder {at}. The thread needs one first")
+    held = os.open(at, os.O_RDONLY)
+    try:
+        with contextlib.suppress(OSError):   # some file systems know no locks
+            fcntl.flock(held, fcntl.LOCK_EX)
+        yield Thread(folder, name)
+    finally:
+        os.close(held)
+
+
+def override(folder, name, kind, pairs, drops):
+    with alone(folder, name) as thread:
+        change(thread, pairs, drops)
+    note_session(folder, thread)
+    show(folder, kind, thread)
+
+
+def change(thread, pairs, drops):
+    new = {}
+    if thread.file.exists() and any("cannot be read" in line for line in thread.wrong if line.startswith("thread.toml")):
+        raise Stop(f"{thread.file} cannot be read. Put it right, or take it away")
+    if not pairs and not drops or not all("=" in pair for pair in pairs):
+        raise Stop("override takes <field>=<value>, such as autonomy=design ask=spending,security, or --drop <field>")
+    for field, value in [pair.split("=", 1) for pair in pairs] + [(field, None) for field in drops]:
+        if field not in ALL:
+            raise Stop(f"{field}: there is no such field. There is: {', '.join(ALL)}")
+        good = ALL[field]
+        if value is not None:
+            new[field] = value if isinstance(good, tuple) or good is PLACE else [] if value in ("", "none") else [v.strip() for v in value.split(",")]
+            if not fits(good, new[field]):
+                raise Stop(f"{field}: {value} is not {wanted(good)}")
+    if not thread.file.exists():   # what was pressed belongs to an earlier thread of this name
+        thread.allowed, thread.pressed = {}, []
+    for field in drops:
+        thread.wants.pop(field, None)
+        thread.less(field)
+    for field, value in new.items():
+        thread.wants[field] = value
+        thread.less(field, value)
+    thread.save_record()
+    thread.save()
+
+
+def allow(folder, name, kind, seen):
+    by = hand()
+    with alone(folder, name) as thread:
+        pressed(folder, thread, kind, seen, by)
+
+
+def pressed(folder, thread, kind, seen, by):
+    waits = thread.over(read(folder, kind)[1], kind)[2]
+    if not waits:
+        raise Stop("Not allowed: nothing of this thread waits for a press. Its values have changed since the card was sent, or were allowed already, or the thread has ended")
+    if fingerprint([(thread.id, kind, waits)]) != seen:
+        raise Stop("Not allowed: the values have changed since the card was sent. Ask the agent for a new one")
+    thread.allowed.setdefault(kind, {}).update({field: now for field, (_, now) in waits.items()})
+    thread.pressed.append({"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "by": by, "kind": kind, "card": seen, "values": waits})
+    thread.save_record()
+    print(f"Allowed for the thread {thread.at.name}, until it ends:\n" + "\n".join(f"  {name} = {in_words(now)}   (the repo says {in_words(before)})" for name, (before, now) in waits.items()))
+
+
+def close(folder, name):
+    with alone(folder, name) as thread:
+        had = [path for path in (thread.record, thread.file) if path.exists()]
+        for path in had:
+            saved = thread.at / "saved" / ("allowed.json" if path == thread.record else path.name)
+            while saved.exists():   # the thread was opened again after its end
+                saved = saved.with_name(f"{saved.stem}-again{saved.suffix}")
+            replace(saved, path.read_text())
+            path.unlink()
+        print(f"The values of this thread have ended, and what the person allowed it too. They are kept in {thread.at / 'saved'}" if had else "This thread had no values of its own")
+
+
 # ---- may this version go out
 
 def notes(folder, commit):
     """The notes on a version, each as (kind, approved or verified, name of the note)"""
     out = []
     for ref in git(folder, "for-each-ref", "--format=%(refname)", f"--points-at={commit}", NOTES).split():
-        _, state, kind, _ = ref.removeprefix(NOTES + "/").split("/")
+        *_, state, kind, _ = ref.removeprefix(NOTES + "/").split("/")
         out.append((unquote(kind), state, ref))
     return out
+
+
+def threads_of(folder, noted):
+    """The threads whose own values count for a version: those that noted it, else the one that this session works on"""
+    names = sorted({ref.removeprefix(NOTES + "/").rsplit("/", 3)[0] for _, _, ref in noted})
+    return [Thread(folder, "/" + unquote(name) if "/" in name else name) for name in names] or [session_thread(folder)]   # one of more parts is a path
 
 
 def changes_settings(folder, commit, now):
@@ -283,15 +605,18 @@ def may_go_out(folder, commit, now, way, titles=()):
     if not is_here(folder, now):
         raise Stop("the main branch has moved on the server, so fetch first")
     file, noted = settings_in(folder, now), notes(folder, commit)
-    kinds = {kind for kind, _, _ in noted}
+    kinds, threads = {kind for kind, _, _ in noted}, threads_of(folder, noted)
     # What no kind allows is the person's act. It is said before anything else, so that nobody notes a version for nothing.
-    if all(file.of(k)["ship.shipped_by"] == "person" for k in file.kinds):
+    if all(values_of(file, k, t)["ship.shipped_by"] == "person" for k in file.kinds for t in threads):
         raise Stop("it goes to the main branch", person=True)
     if not noted:
         raise Stop("it goes to the main branch, and nobody has noted this version as approved")
     if len(kinds) > 1:
         raise Stop(f"this version is noted under two kinds of work. Take the wrong one away with git update-ref -d: {', '.join(ref for _, _, ref in noted)}")
-    s, states = file.of(kinds.pop()), {state for _, state, _ in noted}
+    kind, states = kinds.pop(), {state for _, state, _ in noted}
+    s, *others = [{name: value for name, value in values_of(file, kind, t).items() if name.startswith("ship.")} for t in threads]
+    if any(other != s for other in others):
+        raise Stop(f"this version is noted under two threads that ship in different ways. Take the wrong one away with git update-ref -d: {', '.join(ref for _, _, ref in noted)}")
     if s["ship.shipped_by"] != "agent":
         raise Stop("it goes to the main branch, and the person ships this kind of work", person=True)
     if s["ship.way"] != way:
@@ -309,7 +634,7 @@ def may_tag(folder, commit, was, now):
     """Raises Stop when a tag may not go to the server. `was`: what the server has under its name"""
     if not is_here(folder, now):
         raise Stop("the main branch has moved on the server, so fetch first")
-    if settings_in(folder, now).of()["ship.release.dedicated"] != "agent":
+    if values_of(settings_in(folder, now), "default", session_thread(folder))["ship.release.dedicated"] != "agent":
         raise Stop("it changes a tag on the server, and a tag can be a release", person=True)
     if was.strip("0"):
         raise Stop("it changes a tag that the server has already", person=True)
@@ -364,14 +689,14 @@ def may_merge(folder, number):
     git(folder, "fetch", "--quiet", remote, f"refs/pull/{pull['number']}/head")
     if not is_here(folder, head):
         raise Stop("its version could not be fetched")
-    file = settings_in(folder, now)
-    kinds = ["default", *{kind for kind, _, _ in notes(folder, head)} & set(file.kinds)]
-    release = [s for s in map(file.of, kinds) if matches(pull["headRefName"], s["ship.release.branches"])]
+    file, noted = settings_in(folder, now), notes(folder, head)
+    kinds, threads = {"default", *{kind for kind, _, _ in noted} & set(file.kinds)}, threads_of(folder, noted)
+    release = [s for s in (values_of(file, k, t) for k in kinds for t in threads) if matches(pull["headRefName"], s["ship.release.branches"])]
     if not release:
         may_go_out(folder, head, now, "pull-request", [pull["title"]])
     elif any(s["ship.release.dedicated"] != "agent" for s in release):
         raise Stop("it is a release, and the person ships that", person=True)
-    elif file.of()["ship.way"] != "pull-request":
+    elif any(values_of(file, "default", t)["ship.way"] != "pull-request" for t in threads):
         raise Stop("this repo pushes to its main branch, and nothing is merged")
     else:
         # GitHub names the same tool `app/<name>` as the author of a pull request, and `<name>[bot]` as the author of a commit.
@@ -396,7 +721,8 @@ def may_merge(folder, number):
 
 # ---- what is typed
 
-def show(folder, kind):
+def read(folder, kind):
+    """The file, the values of the repo for a kind of work, and the lines that say where they come from"""
     where, place, old, failed = None, None, None, None
     try:
         where, place, old = newest(folder)
@@ -404,7 +730,7 @@ def show(folder, kind):
     except Stop as e:
         file, failed = Settings(None), " ".join(str(e).split())
     try:
-        values, unknown = file.of(kind), None
+        values, unknown = values_of(file, kind), None
     except Stop as e:
         values, unknown = DEFAULTS | CAREFUL | SLOW, f"{e}. Until the kind is right, the person reviews and ships"
     # There may be a file that says `phases`, and it was not seen. A folder without git, and a repo with nothing in it, have none.
@@ -412,17 +738,30 @@ def show(folder, kind):
     if unseen:
         values = values | SLOW
         file.wrong.append(f"whether this repo has a {FILE}, because its main branch could not be read. Until it can, the person starts each phase")
+    if unknown:
+        file.wrong.append(unknown)
     place = place or ("this computer" if old else "this repo, which has no main branch yet")
-    print(f"{FILE} on {place}" + (f", for work of the kind {kind}" if kind != "default" else "") if file.there else f"No {FILE} could be read here, so the defaults count: {failed}" if failed else f"No {FILE} on {place}, so the defaults count")
+    head = [f"{FILE} on {place}" + (f", for work of the kind {kind}" if kind != "default" else "") if file.there else f"No {FILE} could be read here, so the defaults count: {failed}" if failed else f"No {FILE} on {place}, so the defaults count"]
     if old:
-        print(f"Not up to date, because the server did not answer. It counts as it was last fetched. The error: {old}")
-    print("\n".join(f"{name} = {', '.join(v) or 'none' if isinstance(v, list) else v}" for name, v in values.items() if name != "when"))
+        head.append(f"Not up to date, because the server did not answer. It counts as it was last fetched. The error: {old}")
+    return file, values, head
+
+
+def show(folder, kind, thread=None):
+    file, base, head = read(folder, kind)
+    values, counts, waits = thread.over(base, kind) if thread else (base, {}, {})
+    print("\n".join(head))
+    print("\n".join(f"{name} = {in_words(v)}" for name, v in values.items() if name != "when" and not name.startswith("design.")))
     print("\n".join([f"{phase}.{field} = that of the session" for phase in ("build", "verify") for field in MODEL if f"{phase}.{field}" not in values]))
-    print("\n".join(f"design.{field} = {file.design.get(field, 'the place in use, else docs/' + field + '.md')}" for field in FIELDS["design"]))
-    for name, table in file.kinds.items():
+    print("\n".join(f"design.{field} = {values.get(f'design.{field}', 'the place in use, else docs/' + field + '.md')}" for field in FIELDS["design"]))
+    for name, own in file.kinds.items():
         if name != "default":
-            print(f"kind {name}: {table.get('when', 'no `when`')}")
-    for line in [*file.wrong, *([unknown] if unknown else [])]:
+            print(f"kind {name}: {own.get('when', 'no `when`')}")
+    for name, (before, now) in counts.items():
+        print(f"Only in this thread: {name} = {in_words(now)}. The repo says: {in_words(before)}" + (". The person allowed it" if looser(name, before, now) else ""))
+    for name, (before, now) in waits.items():
+        print(f"Waits for the person's press: {name} = {in_words(now)}. Until then {in_words(values.get(name))} counts")
+    for line in [*file.wrong, *(thread.wrong if thread else [])]:
         print(f"Not understood: {line}")
     try:
         across, tell = (file.workspace, []) if file.there else workspace(folder)   # a folder that is no git repo has it on the disk
@@ -431,13 +770,16 @@ def show(folder, kind):
     if across is not None:
         print("\n".join(f"workspace.{name} = {value}" for name, value in (WORKSPACE | across).items()))
     print("".join(line + "\n" for line in tell), end="")
-    if {"default", kind} & file.careful:
+    if {"default", kind} & file.careful and all(values[name] == value for name, value in CAREFUL.items()):   # the person can allow a thread more all the same
         print("Because of that the person reviews and ships this work")
+    if waits:
+        print(f"The card for the press. Send all of it as it stands, the table too:\n\n{card(folder, thread, kind, waits, len(file.kinds) > 1)}")
 
 
 def note(folder, state, thread, kind, version):
-    if not re.fullmatch(r"\w[\w-]*", thread or ""):
-        raise Stop("--thread takes the name of the thread, in letters, digits and hyphens")
+    thread = Thread(folder, thread)
+    if not thread.at.is_dir():
+        raise Stop(f"there is no folder {thread.at}, so nobody knows what counts for this thread. A thread in another place is named by its path")
     code, commit = run(["git", "rev-parse", "--quiet", "--verify", "--end-of-options", version + "^{commit}"], folder, good=(0, 1, 128))
     if code:
         raise Stop(f"there is no commit {version}")
@@ -447,7 +789,8 @@ def note(folder, state, thread, kind, version):
         raise Stop(f"{FILE} names kinds of work, so say with --kind which one the plan names: {', '.join(file.kinds)}")
     kind = kind or "default"
     file.of(kind)
-    git(folder, "update-ref", f"{NOTES}/{thread}/{state}/{quote(kind, safe='').replace('.', '%2E')}/{commit}", commit)
+    in_ref = lambda text: quote(text, safe="/").replace(".", "%2E")
+    git(folder, "update-ref", f"{NOTES}/{in_ref(thread.short.strip('/'))}/{state}/{in_ref(kind).replace('/', '%2F')}/{commit}", commit)
     print(f"{commit} is noted as {state}, as work of the kind {kind}. The note covers all of this:")
     print(git(folder, "log", "--format=  %h %s", *([f"{where}..{commit}"] if where else [commit])) or "  nothing that the main branch does not have")
 
@@ -491,32 +834,50 @@ def gh_repo(folder, field):
 
 
 def main(words):
-    named = {}
-    for name in ("--kind", "--thread"):
-        for i, word in enumerate(words):
-            if word == name and i + 1 < len(words):
-                named[name] = words[i + 1]
-                words = words[:i] + words[i + 2:]
-                break
-            if word.startswith(name + "="):
-                named[name] = word.partition("=")[2]
-                words = words[:i] + words[i + 1:]
-                break
-    does, rest = (words + [""])[0], words[1:]
-    if does == "settings" and len(rest) < 2 and "--thread" not in named:
-        show(rest[0] if rest else ".", named.get("--kind", "default"))
-    elif does == "note" and len(rest) == 2 and rest[0] in ("approved", "verified"):
-        note(".", rest[0], named.get("--thread"), named.get("--kind"), rest[1])
-    elif does == "ship" and len(rest) == 1 and not named:
+    named, drops, rest = {}, [], []
+    words = list(words)
+    while words:
+        word = words.pop(0)
+        name, is_there, value = word.partition("=")
+        if name not in ("--kind", "--thread", "--drop") or not is_there and not words:
+            rest.append(word)
+            continue
+        value = value if is_there else words.pop(0)
+        if name == "--drop":
+            drops.append(value)
+        else:
+            named[name] = value
+    (does, *rest), kind, name = rest or [""], named.get("--kind", "default"), named.get("--thread")
+    if does == "settings" and len(rest) < 2 and not drops:
+        folder = rest[0] if rest else "."
+        thread = Thread(folder, name) if name is not None else None
+        if thread and not thread.at.is_dir():
+            raise Stop(f"there is no folder {thread.at}. The thread needs one first")
+        if thread:
+            note_session(folder, thread)
+        show(folder, kind, thread)
+    elif does == "override" and name is not None:
+        override(".", name, kind, rest, drops)
+    elif does == "allow" and name is not None and len(rest) in (1, 2) and not drops:
+        allow(rest[1] if len(rest) == 2 else ".", name, kind, rest[0])
+    elif does == "close" and name is not None and not rest and not drops and "--kind" not in named:
+        close(".", name)
+    elif does == "note" and len(rest) == 2 and rest[0] in ("approved", "verified") and not drops:
+        note(".", rest[0], name, named.get("--kind"), rest[1])
+    elif does == "ship" and len(rest) == 1 and not named and not drops:
         ship(".", rest[0])
     else:
         sys.exit(__doc__)
 
 
-if __name__ == "__main__":
+def start(words):
     try:
-        main(sys.argv[1:])
+        main(words)
     except Stop as e:
         sys.exit(f"{e}" + (". This is the person's own act: give them the command on a button" if e.person else ""))
     except subprocess.TimeoutExpired as e:
         sys.exit(f"{e.cmd[0]} {e.cmd[1]} gave no answer in time. Look whether something went out")
+
+
+if __name__ == "__main__":
+    start(sys.argv[1:])

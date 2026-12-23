@@ -6,6 +6,7 @@ A thread is one piece of work from the idea to the finished result, and it is it
 | --- | --- |
 | `journal.md` | what was asked, answered, decided and done, and what comes next |
 | `plan.md` | what is wanted, how it is proved, and the pieces of the work |
+| `thread.toml` | what this thread wants to be different from the repo. Only `repo.py override` writes it |
 | `evidence/` | the output of what was tried, pictures, research |
 | `findings.md` | what was seen on the way and left alone |
 | `reports/` | `build.md` and `verify.md` |
@@ -16,7 +17,7 @@ A thread is one piece of work from the idea to the finished result, and it is it
 **With no thread at all,** Build, Verify and Ship have nothing to do. Say so in one line, name `/towpath-idea` as the way to start one, and make no folder and no change. Only Idea starts a thread.
 **To start one:** make the folder and write the head of the journal, before you look anything up.
 **Either way,** run `towpath check --short` once, when this computer has that command. When it prints a line, a tool has moved away from the version that Towpath was tried with: tell the person that line in your next words to them, and go on with the work.
-**What this repo wants to be different** can stand in its file `towpath.toml`. Run [`repo.py settings`](../towpath-guards/repo.py) in the project once, and again with `--kind <name>` as soon as you see which kind of work it is, in Idea before the first question. A kind can have its own `autonomy`. The guides say what follows from the values. What `autonomy` means stands in [its form](autonomy.md): read it before you ask, wait or go on for the first time. The settings of another tool, such as `merge` in an `i2c.yaml`, are not meant for you: do not weigh them against these, also when they say something else. Write each line that begins with `Not understood` into the head of the journal, until the file is right. When a line begins with `Not up to date`, tell the person, and ask the program again before Ship. Change the file only when the person asks for it.
+**What this repo wants to be different** can stand in its file `towpath.toml`. Run [`repo.py settings --thread <name>`](../towpath-guards/repo.py) in the project each time you start or open the thread, and again with `--kind <name>` as soon as you see which kind of work it is, in Idea before the first question. It also knows what the person allowed this thread. A thread folder in another place is named by its path. A kind can have its own `autonomy`. The guides say what follows from the values. What `autonomy` and `ask` mean stands in [its form](autonomy.md): read it before you ask, wait or go on for the first time. The settings of another tool, such as `merge` in an `i2c.yaml`, are not meant for you: do not weigh them against these, also when they say something else. Write each line that begins with `Not understood` into the head of the journal, until the file is right. When a line begins with `Not up to date`, tell the person, and ask the program again before Ship. Change the file only when the person asks for it.
 
 ## The journal
 

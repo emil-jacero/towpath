@@ -411,8 +411,8 @@ class Store(Away):
         if pull:
             repo.gh(root, "pr", "ready", pull)
         if self.thread.kept.get("yes") and not repo.notes(root, head):   # the yes to the whole, whose summary named the list
-            repo.note(root, "approved", self.name, "default", head)
-        who, what = way_of(root, head, pull)
+            repo.note(root, "approved", str(self.thread.folder), "default", head)
+        who, what = way_of(root, head, pull, by_file=True)
         if who == "agent":
             repo.ship(root, what)
             return "is on the main branch of the store"
@@ -923,6 +923,10 @@ def end(thread, approved=None):
     open = [n for n in parts.parts if thread.of(n).get("folder") and not re.search(r"\bclosed\b", (Path(thread.of(n)["folder"]) / "journal.md").read_text().strip().splitlines()[-1], re.I)]
     if open:
         raise Stop(f"part {said(open)} has not closed its thread: the last line of its journal does not say so. Tell it that it is out, and when its agent is gone, close the thread yourself: {', '.join(thread.of(n)['folder'] for n in open)}")
+    for n in parts.parts:   # what the person allowed a part ends with it, also when its agent did not come to that
+        own = thread.of(n).get("folder") and repo.Thread(thread.of(n)["repo"], thread.of(n)["folder"])
+        if own and (own.file.exists() or own.record.exists()):
+            repo.close(thread.of(n)["repo"], thread.of(n)["folder"])
     thread.kept["ended"] = True
     thread.keep()
     ours = [id for mine in thread.kept["parts"].values() for id in mine.get("agents", [])]
@@ -1045,13 +1049,18 @@ def is_out(thread, p, head):
     return repo.contains(project, repo.newest(project)[0], head)
 
 
-def way_of(project, head, number):
-    """How a version goes out, `number` is that of its pull request: ("agent", what to give to repo.ship) or ("person", the command of the button). Raises Stop when it may not"""
+def way_of(project, head, number, by_file=False):
+    """How a version goes out, `number` is that of its pull request: ("agent", what to give to repo.ship) or ("person", the command of the button). Raises Stop when it may not.
+
+    `by_file`: what the person allowed the thread does not count, because the press named another repo than this one"""
     remote = repo.the_remote(project)
     main_branch, now = repo.server(project, remote)
     file = repo.settings_in(project, repo.newest(project)[0])
-    kinds = {kind for kind, _, _ in repo.notes(project, head)}
-    push = file.of(next(iter(kinds)) if len(kinds) == 1 and kinds <= set(file.kinds) else "default")["ship.way"] == "push"
+    noted = repo.notes(project, head)
+    kinds = {kind for kind, _, _ in noted}
+    kind = next(iter(kinds)) if len(kinds) == 1 and kinds <= set(file.kinds) else "default"
+    values = file.of(kind) if by_file else repo.values_of(file, kind, repo.threads_of(project, noted)[0])
+    push = values["ship.way"] == "push"
     if not push and not number:
         raise Stop("the list names no pull request for it. Give it with pull=<owner/repo#number>")
     try:
@@ -1059,6 +1068,8 @@ def way_of(project, head, number):
             repo.may_go_out(project, head, now, "push")
         elif (pull := repo.may_merge(project, number))["headRefOid"] != head:
             raise Stop(f"its pull request stands at {pull['headRefOid'][:12]}, and {head[:12]} was checked")
+        if by_file and values["ship.shipped_by"] == "person":
+            raise Stop("the person ships in this repo", person=True)
         return "agent", head if push else number
     except Stop as e:
         if not e.person:

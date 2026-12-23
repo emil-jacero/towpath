@@ -11,7 +11,7 @@ Small work is one thread with one agent. Work that is too large for one plan, or
 2. You settle the high level only: what it does, what it leaves out, which parts there are, and what passes between them.
 3. With your approval of that plan you say where the parts ask their questions: all in the main thread, or each part in its own.
 4. All parts are designed at once. A part builds when you approved its plan, when what it needs is ready, and when not too many build already.
-5. When all are ready, they are checked together. One yes, or one press, brings all of them out in the right order. When one merge fails, the rest stops, and you see what is out and what is not.
+5. When all are ready, they are checked together. One yes, or one press, brings all of them out in the right order. When one merge fails, the rest stops, and you see what is out and what is not. Each repo's own rules say whether the agent may do it. [What you allow one thread](configuration.md#for-one-thread) counts for that part only: a press for the main thread opens no other repo.
 
 The checklist at the bottom of the main thread shows each part. You never have to open the thread of a part to know how it stands. The list itself has a box for each part, ticked when it is out. A part that you give up loses its box, so GitHub and OpenSpec count the work as complete at the end.
 

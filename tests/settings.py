@@ -16,19 +16,21 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
 PROGRAM = REPO / "guides/towpath-guards/repo.py"
+SIX = "irreversible, spending, decided, security, breaking, dependency"
 DEFAULTS = {
-    "autonomy": "gates",
+    "autonomy": "gates", "ask": SIX,
     "ship.review": "guided", "ship.shipped_by": "person", "ship.way": "pull-request", "ship.release.dedicated": "person", "ship.release.unified": "person",
     "ship.release.branches": "none", "ship.release.titles": "none", "design.decisions": "the place in use, else docs/decisions.md", "design.words": "the place in use, else docs/words.md",
 } | {f"{phase}.{field}": "that of the session" for phase in ("build", "verify") for field in ("model", "effort")}
 LOOSE = '[default.ship]\nreview = "automated"\nshipped_by = "agent"\nway = "push"\n[default.ship.release]\ndedicated = "agent"\nunified = "agent"\n'
 IS_LOOSE = {"ship.review": "automated", "ship.shipped_by": "agent", "ship.way": "push", "ship.release.dedicated": "agent", "ship.release.unified": "agent"}
 DOCS = '[docs]\nwhen = "only documents change"\n'
-SLOW = {"autonomy": "phases"}   # what counts when autonomy, or what may have been meant as it, is not understood
+SLOW = {"autonomy": "phases", "ask": SIX}   # what counts when one of the two, or what may have been meant as it, is not understood
 CAREFUL = {"ship.review": "guided", "ship.shipped_by": "person", "ship.release.dedicated": "person", "ship.release.unified": "person"}
 EVERY = """
 [default]
 autonomy = "design"
+ask = ["dependency", "spending"]
 [default.build]
 model = "sonnet"
 effort = "high"
@@ -56,7 +58,7 @@ decisions = "docs/adr/"
 words = "GLOSSARY.md"
 """
 IS_WORKSPACE = {"workspace.questions": "main", "workspace.at_once": "2", "workspace.list": "file"}
-IS_EVERY = {"autonomy": "design", "build.model": "sonnet", "build.effort": "high", "verify.model": "opus", "verify.effort": "max", "ship.review": "approval", "ship.shipped_by": "agent", "ship.way": "push",
+IS_EVERY = {"autonomy": "design", "ask": "dependency, spending", "build.model": "sonnet", "build.effort": "high", "verify.model": "opus", "verify.effort": "max", "ship.review": "approval", "ship.shipped_by": "agent", "ship.way": "push",
             "ship.release.dedicated": "agent", "ship.release.unified": "person", "ship.release.branches": "release-please--*", "ship.release.titles": "feat*, fix*", "design.decisions": "docs/adr/", "design.words": "GLOSSARY.md"}
 
 # what it is, the text, the kind that is asked for, what differs from a repo without a file, what is named as not understood
@@ -106,6 +108,17 @@ CASES = [
     ("a wrong letter in the default, and a kind that says it right", '[default]\nautonomy = "Full"\n' + DOCS + 'autonomy = "full"\n', "docs", {"autonomy": "full"}, ["default.autonomy"]),
     ("autonomy written wrong", '[default]\nautonmy = "phases"\n', "default", SLOW, ["default.autonmy"]),
     ("autonomy at the top", 'autonomy = "phases"\n', "default", SLOW, ["autonomy: it does not belong at the top"]),
+    ("ask, two of them", '[default]\nask = ["spending", "security"]\n', "default", {"ask": "spending, security"}, []),
+    ("ask, none", '[default]\nask = []\n' + LOOSE, "default", IS_LOOSE | {"ask": "none"}, []),
+    ("a kind takes ask from the default", '[default]\nask = []\n' + DOCS, "docs", {"ask": "none"}, []),
+    ("a kind has an ask of its own", '[default]\nask = []\n' + DOCS + 'ask = ["decided"]\n', "docs", {"ask": "decided"}, []),
+    *((f"ask = {value}", f'[default]\nautonomy = "full"\nask = {value}\n' + LOOSE, "default", IS_LOOSE | {"autonomy": "full"}, ["default.ask"])
+      for value in ('["spending", "securty"]', '"spending"', '"none"', "true", '[["spending"]]', '["Spending"]')),
+    ("a mistake in ask in one kind", '[default]\nask = []\n' + DOCS + 'ask = ["x"]\n', "docs", {}, ["docs.ask"]),
+    ("the same leaves the other work alone", '[default]\nask = []\n' + DOCS + 'ask = ["x"]\n', "default", {"ask": "none"}, ["docs.ask"]),
+    ("a wrong letter in autonomy leaves ask alone", '[default]\nautonomy = "ful"\nask = []\n', "default", {"autonomy": "phases", "ask": "none"}, ["default.autonomy"]),
+    ("ask written wrong in a kind", '[default]\nautonomy = "full"\nask = []\n' + DOCS + 'asks = ["spending"]\n', "docs", SLOW, ["docs.asks"]),
+    ("ask in [default.ship]", '[default.ship]\nask = ["spending"]\n', "default", SLOW, ["default.ship.ask"]),
     *((f"autonomy in [{table}]", f'[{table}]\nautonomy = "phases"\n', "default", SLOW, [name]) for table, name in
       (("default.build", "default.build.autonomy"), ("default.ship", "default.ship.autonomy"), ("default.ship.release", "default.ship.release.autonomy"), ("build", "build: "), ("design", "design.autonomy"), ("Default", "Default: "))),
     ("autonomy for one phase, and for all work", '[default]\nautonomy = "full"\n[default.build]\nautonomy = "gates"\n', "default", {"autonomy": "full"}, ["default.build.autonomy"]),
@@ -250,15 +263,30 @@ def reference(top):
                 elif default == "yes":
                     defaults[f"{table}.{field}"] = values.strip('`"')
     kinds = {"a list of texts": "list of patterns", "a path in the repo": "path in the repo", "a number from 1 on": "number from 1 on", "a place": "text"}
-    program = {table: {f: list(v) if isinstance(v, tuple) else [kinds[v]] for f, v in fields.items()} for table, fields in repo.FIELDS.items()}
+    program = {table: {f: list(v) if isinstance(v, (tuple, list)) else [kinds[v]] for f, v in fields.items()} for table, fields in repo.FIELDS.items()}
     program["<kind>"]["when"] = ["text"]
     if named != program:
         wrong.append(f"the reference names {named}, and the program {program}")
+    if defaults.get("<kind>.ask") == "all six":
+        defaults["<kind>.ask"] = SIX
     of_workspace = {f"workspace.{name}": str(value) for name, value in (repo.WORKSPACE | {"place": "none"}).items()}
     if defaults.pop("<kind>.when", None) != "required" or {name.removeprefix("<kind>."): v for name, v in defaults.items()} != DEFAULTS | of_workspace:
         wrong.append(f"the defaults of the reference: {dict(set(defaults.items()) ^ set((DEFAULTS | of_workspace).items()))}")
     if set(re.findall(r"`(\w+)`", re.search(r"\*\*Names:\*\* not possible: (.*?)\. ", text)[1])) != {"default", "design", "workspace", *repo.NOT_A_KIND}:
         wrong.append("the reference names other words that cannot be a kind")
+    # what is looser for a thread, held against the program: the rows name each field that has a loose side, and no other
+    part = text.split("## For one thread", 1)[1].split("\n## ", 1)[0]
+    rows = [(re.findall(r"`([a-z._]+)`", names), says) for names, says in re.findall(r"^\| (`[a-z._]+`(?:, `[a-z._]+`)*) \| (.*) \|$", part, re.M)]
+    loose = {name for name, good in repo.ALL.items() if name in repo.SAYS}
+    if {name for names, _ in rows for name in names} != loose or set(re.findall(r"`([a-z._]+)`", re.search(r"^(.*) are never looser\.$", part, re.M)[1])) != set(repo.ALL) - loose:
+        wrong.append("the reference names other fields that can be looser")
+    for names, says in rows:
+        for name in names:
+            good, ends = repo.ALL[name], re.findall(r'`"([^"]+)"`', says)
+            if isinstance(good, tuple) and (len(ends) != 2 or not repo.looser(name, *(ends if says.startswith("a step") else ends[::-1])) or repo.looser(name, *(ends[::-1] if says.startswith("a step") else ends))):
+                wrong.append(f"the reference is wrong about what is looser: {name}: {says}")
+            if not isinstance(good, tuple) and (not repo.looser(name, ["a", "b"], ["a"]) or repo.looser(name, ["a"], ["a", "b"]) != ("any other" in says)):
+                wrong.append(f"the reference is wrong about what is looser: {name}: {says}")
     whole, example = re.findall(r"```toml\n(.*?)```", text, re.S)
     shown = repo.Settings(whole.encode())
     fields = {f"{table}.{field}".removeprefix("<kind>.") for table in repo.FIELDS for field in repo.FIELDS[table]}
