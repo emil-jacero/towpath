@@ -39,10 +39,10 @@ When Plannotator refuses a guide, nothing was sent. Mend what it names and send 
 **Before a guided review goes to the person, a helper that did not write it holds it against the change.** Every time: also a small one, one after remarks, one of a part, and one that asks for no verdict. Only where the settings say `helpers = none` it does not happen.
 
 - Start it with the Agent tool, as the type `towpath-worker`, with `verify.model` and `verify.effort` when they are named. It gets the guides with their patches as files, the version, the path of the thread folder and of the project, and [its job](../towpath-ship/hold-against-the-change.md), and nothing about what you expect. Several reviews that go out together go to one helper, because one of them names the proof that stands in another.
-- Look at each finding yourself, and correct the review.
+- Keep its report in `evidence/`, as it came. Look at each finding yourself, and correct the review.
 - **When it found a fault of the change,** repair it as Verify does, and write the review anew for the new version. A fault that you leave goes into the summary and to the risks at the top.
-- Let the same helper look once more at what you changed, and only there. Then send it.
-- **The message always says in one line whether a second agent checked the review,** what it found in the change, and what is still in doubt. Without that line the person cannot see that the check was left out.
+- Let the same helper look once more at what you changed, and only there. When it still says that the review cannot go out, put that right too. What you think is wrong in its report you may leave, but not in silence.
+- **The message always says in one line whether a second agent checked the review,** and what it found in the change. Each serious finding that you did not take in stands there too, with your reason. Without that line the person cannot see that the check was left out.
 
 ## What it says
 

@@ -43,6 +43,7 @@ Write the summary first. It lets the person decide without reading anything else
 - the risks,
 - **every known fault and every point that was not checked,** also the small ones. They approve the result as it is, so they must know it as it is,
 - when the report of Verify begins with it, that nobody looked with fresh eyes,
+- with a guided review, whether [a second agent checked it](../towpath-forms/guided-review.md#a-second-agent-checks-it), and what of its report you did not take in,
 - where it departs from the plan they approved,
 - the choices that somebody who uses it would notice and that were not the person's own, with where to change each, when `autonomy` is `design` or `full`. First among them each critical decision that `ask` left to you,
 - exactly what happens when they say yes, and the way back.
