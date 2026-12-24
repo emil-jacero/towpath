@@ -161,16 +161,16 @@ elif a[1] == "merge":
     assert a[a.index("--match-head-commit") + 1] == head, "Head branch was modified. Review and try the merge again."
     if pull.get("breaks"):
         sys.exit("GraphQL: something went wrong on our side")
-    tree = subprocess.run(["git", "-C", str(far), "merge-tree", "--write-tree", "main", head], capture_output=True, text=True)
+    tree = subprocess.run(["git", "-C", str(far), "merge-tree", "--write-tree", "HEAD", head], capture_output=True, text=True)
     if tree.returncode:
         sys.exit("Pull request is not mergeable: the merge commit cannot be cleanly created")
-    new = git("commit-tree", tree.stdout.split()[0], "-p", "main", *(["-p", head] if "--merge" in a else []), "-m", "merged")
-    git("update-ref", "refs/heads/main", new)
+    new = git("commit-tree", tree.stdout.split()[0], "-p", git("rev-parse", "HEAD"), *(["-p", head] if "--merge" in a else []), "-m", "merged")
+    git("update-ref", git("symbolic-ref", "HEAD"), new)
     pull |= {"merged": head, "commit": new}
     file.write_text(json.dumps(all))
 elif a[1] == "view":
     person = {"login": "marta"}
-    said = {"number": int(a[2]), "state": "MERGED" if pull.get("merged") else "OPEN", "headRefOid": head, "headRefName": pull["branch"], "title": "x", "baseRefName": "main", "author": {"is_bot": False, "login": "marta"},
+    said = {"number": int(a[2]), "state": "MERGED" if pull.get("merged") else "OPEN", "headRefOid": head, "headRefName": pull["branch"], "title": "x", "baseRefName": git("symbolic-ref", "--short", "HEAD"), "author": {"is_bot": False, "login": "marta"},
             "isDraft": pull.get("draft", False), "mergeStateStatus": "CLEAN", "mergeCommit": {"oid": pull.get("commit")} if pull.get("commit") else None,
             "commits": [], "statusCheckRollup": [{"name": "check", "status": "COMPLETED", "conclusion": pull.get("check", "SUCCESS"), "workflowName": "CI"}]}
     print(json.dumps({k: v for k, v in said.items() if k in a[a.index("--json") + 1].split(",")}))
@@ -295,7 +295,7 @@ class Try:
         return want, record
 
     def server(self, name):
-        return sh(self.home, f"git -C {name}.git show main:work 2> /dev/null || true")
+        return sh(self.home, f"git -C {name}.git show HEAD:work 2> /dev/null || true")
 
     def until(self, name, true, seconds=10):
         for _ in range(int(seconds * 10)):
@@ -788,14 +788,17 @@ def the_agents(swarm):
 MINE = '[default.ship]\nshipped_by = "agent"\nreview = "approval"\n'
 
 
-def ready(settings, needs=("nothing", "1", "1", "2, 3"), method="SQUASH", verified=()):
+def ready(settings, needs=("nothing", "1", "1", "2, 3"), method="SQUASH", verified=(), main="main"):
     """Four parts in three repos, all of them built, approved and ready. Part 4 stands on the branch of part 2, in the same repo.
-    `settings`: the towpath.toml of each repo that has one. `verified`: the parts for which nobody said yes"""
+    `settings`: the towpath.toml of each repo that has one. `verified`: the parts for which nobody said yes. `main`: the branch that the server
+    calls its main one since a while, which this computer does not know yet"""
     text = "x\n\n## Parts\n\n" + "".join(f"- [ ] {n}. {r}: x\n  - State: designing · Needs: {need}\n" for n, r, need in zip((1, 2, 3, 4), ("greeter", "page", "bot", "page"), needs))
     t = Try(text)
     t.repos("greeter", "page", "bot")
     for name in ("greeter", "page", "bot"):
         sh(t.space / name, f"git pull -q origin main; printf '%s' '{settings.get(name, '')}' > towpath.toml; git add .; git commit -qm settings; git push -q origin main; git remote set-url origin git@github.invalid:house/{name}.git")
+        if main != "main":
+            sh(t.home, f"git -C {name}.git branch {main} main; git -C {name}.git symbolic-ref HEAD refs/heads/{main}; git clone -q {name}.git {name}-3; cd {name}-3; echo c > c; git add .; git commit -qm c; git push -q origin {main}")
     t.session = "s-main"
     t.ok("make", "make", str(t.home / "text.md"))
     for n in "1234":
@@ -816,8 +819,8 @@ def ready(settings, needs=("nothing", "1", "1", "2, 3"), method="SQUASH", verifi
 
 def way_out():
     """Everything by the agent, in both ways to merge"""
-    for method in ("SQUASH", "MERGE"):
-        t = ready({name: MINE for name in ("greeter", "page", "bot")}, method=method)
+    for method, main in (("SQUASH", "main"), ("MERGE", "main"), ("SQUASH", "next")):
+        t = ready({name: MINE for name in ("greeter", "page", "bot")}, method=method, main=main)
         t.no("nobody has checked it", "out", "approved=msg_yes", says="nobody has checked the whole")
         t.ok("check", "check", says=["with part 2 at", "with part 3 at"])
         whole = t.space / ".towpath/greetings/whole"
@@ -830,6 +833,8 @@ def way_out():
         t.ok("out", "out", "approved=msg_yes", says=["Part 1 is out", "Part 2 is out: within part 4", "Part 3 is out", "Part 4 is out"])
         if (t.home / "merges").read_text().split() != ["greeter#1", "bot#3", "page#4"] or t.server("page") != "part 2\npart 4\n":
             wrong.append(f"{method}: merged {(t.home / 'merges').read_text().split()}, and the page has {t.server('page')}")
+        if main != "main" and ("work" in sh(t.home, "git -C page.git ls-tree --name-only main").split() or not (whole / "page/c").exists()):
+            wrong.append("the work did not begin from the branch that the server calls its main one, or went to another")
         t.ok("nothing is left", "out", "approved=msg_yes", says=["Every part is out already"])
         t.close()
         t.ok("end", "end")

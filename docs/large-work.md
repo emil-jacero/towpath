@@ -91,4 +91,4 @@ After the end the agents, the watcher and the worktrees are gone. The branches a
 - **A change by hand in an issue** can be lost when it falls into the same second as a write of the main agent. The history of the issue keeps it.
 - **An agent of a part has the rights that the person gave the agents of Plannotator.** Towpath cannot narrow them.
 - **What a part takes for a critical decision** is its own judgement. The program only holds back a question that names none.
-- **Work that goes to another branch than the main one,** such as `next`, cannot be brought out by the main thread.
+- **The main branch is the one that the server calls its default,** also when that is `next` and this computer does not know it yet. Work that goes to any other branch cannot be brought out by the main thread.
