@@ -249,6 +249,7 @@ A thread can differ from the file. Tell the agent in your own words, such as "as
 
 `helpers`, `archive`, `build.model`, `build.effort`, `verify.model`, `verify.effort`, `design.decisions` and `design.words` are never looser.
 
+- **In large work,** one press can cover [several parts](large-work.md#when-the-parts-decide-by-themselves). The card names each of them.
 - **A press holds** for the values that the button showed, for that kind of work, in that thread, until it ends. When a value changes before you press, the button does nothing and says so.
 - **Back again:** tell the agent. It needs no press. To go further once more, it does.
 - **Another list** than the one you pressed for, as when `ask` gets one name in place of another, needs a new press. What it adds to `ask` or `titles` counts at once.

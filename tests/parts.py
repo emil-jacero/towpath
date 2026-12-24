@@ -788,9 +788,9 @@ def the_agents(swarm):
 MINE = '[default.ship]\nshipped_by = "agent"\nreview = "approval"\n'
 
 
-def ready(settings, needs=("nothing", "1", "1", "2, 3"), method="SQUASH"):
+def ready(settings, needs=("nothing", "1", "1", "2, 3"), method="SQUASH", verified=()):
     """Four parts in three repos, all of them built, approved and ready. Part 4 stands on the branch of part 2, in the same repo.
-    `settings`: the towpath.toml of each repo that has one"""
+    `settings`: the towpath.toml of each repo that has one. `verified`: the parts for which nobody said yes"""
     text = "x\n\n## Parts\n\n" + "".join(f"- [ ] {n}. {r}: x\n  - State: designing · Needs: {need}\n" for n, r, need in zip((1, 2, 3, 4), ("greeter", "page", "bot", "page"), needs))
     t = Try(text)
     t.repos("greeter", "page", "bot")
@@ -806,7 +806,9 @@ def ready(settings, needs=("nothing", "1", "1", "2, 3"), method="SQUASH"):
     for n in (1, 2, 3, 4):
         if n == 4:
             sh(t.tree[4], "git merge -q greetings-2")
-        t.build(n, f"part {n}")
+        t.build(n, f"part {n}", noted=n not in verified)
+        if n in verified:
+            sh(t.tree[n], f"HOME={t.home} GIT_CONFIG_GLOBAL={t.home}/gitconfig {PROGRAM.parent}/repo.py note verified --thread greetings-{n} HEAD")
         t.ok("its plan is approved", "set", str(n), "state=can start")
         t.ok("ready", "set", str(n), "state=ready", f"pull=house/{t.tree[n].name}#{n}")
     return t
@@ -857,6 +859,123 @@ def pressed():
     left, kept = [str(f) for f in files if f.exists()], len([f for f in t.home.glob(".towpath/threads/*/greetings-?/saved/*") if f.name != "messages.json"])
     if left or kept != 8:
         wrong.append(f"after the end the press still holds: {left}, and {kept} files are kept")
+
+
+HAND = f"import sys; sys.dont_write_bytecode = True; sys.path.insert(0, {str(PROGRAM.parent)!r}); import parts; parts.repo.hand = lambda: 'button'; parts.main(sys.argv[1:])"
+
+
+def by_themselves():
+    """The person lets some parts decide by themselves, with one press. Those ask no more, and the others ask as before"""
+    t = Try(TEXT)
+    t.repos("greeter", "page", "bot")
+    t.no("before there is a list", "alone", "all", says="no list yet")
+    t.ok("make", "make", str(t.home / "text.md"))
+    t.no("a part that is not there", "alone", "7", says="there is no part 7")
+    t.no("a step at which a part asks", "alone", "1", "autonomy=gates", says="At the other steps a part asks")
+    t.no("a kind of work that the repo does not have", "alone", "1", "kind=docs", says="has no kind of work docs")
+
+    def press(name, said, good=True, hand=True):
+        """The command of the card, as the button runs it"""
+        global count
+        count += 1
+        found = re.findall(r"^(\S+/parts\.py --thread .+)$", said, re.M)
+        if len(found) != 1:
+            return wrong.append(f"{name}: no card in {said}")
+        words = sh(t.home, f"printf '%s\\n' {found[0]}").splitlines()[1:]
+        done = subprocess.run([sys.executable, "-c", HAND, *words] if hand else [PROGRAM, *words], cwd=t.home, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+                              env={"PATH": f"{t.home / 'bin'}:{os.environ['PATH']}", "HOME": str(t.home), "GIT_CONFIG_GLOBAL": str(t.home / "gitconfig")})
+        if bool(done.returncode) == good:
+            wrong.append(f"{name}: {done.returncode} {done.stdout[-300:]}{done.stderr[-600:]}")
+        return done.stdout + done.stderr
+    pressed = lambda: sorted(f"{f.parent.name}/{f.stem}" for f in t.home.glob(".towpath/allowed/*/*.json"))
+
+    said = t.ok("one card for two parts", "alone", "1,2", says=["Part 1 and 2 waits for the person's press", "1. greeter: gives the greeting", "2. page: shows the greeting", "Let part 1 and 2 decide by themselves", "`gates`", "`full`", "No other part gets this"], steps=False)
+    if "3. bot" in said or said.count(":::run") != 1 or "|" in said[said.index(":::run"):]:
+        wrong.append(f"the card: {said}")
+    t.no("nobody has pressed yet", "start", "1", says="the person has not pressed the card")
+    t.ok("a part that the card does not name begins", "start", "3")
+    if "own hand" not in (press("the agent presses by itself", said, good=False, hand=False) or "") or pressed():
+        wrong.append(f"an agent pressed: {pressed()}")
+    newer = t.ok("other values", "alone", "2", "ask=security,decided", says=["Let part 2 decide by itself", "no longer irreversible, spending, breaking, dependency"], steps=False)
+    if "changed since" not in (press("the card from before, of which one part has changed", said, good=False) or "") or pressed():
+        wrong.append(f"a press on an old card gave something: {pressed()}")
+    said = t.ok("the card once more", "alone", "1,2", says=["Let part 1 and 2"], steps=False)
+    press("the press", said)
+    if pressed() != ["greeter/greetings-1", "page/greetings-2"]:
+        wrong.append(f"one press for two parts gave it to {pressed()}")
+    press("the same card again", said, good=False)
+    press("a card that the press has overtaken", newer, good=False)
+    t.ok("look", "look", says=["decides by itself (full)"])
+    if "4. page: a switch for the language\n   list: designing · agent: not started · asks in the main thread\n" not in t.call("look").stdout:
+        wrong.append("a part that nobody named decides by itself")
+    t.ok("start", "start", "1")
+    t.ok("start", "start", "2")
+    by = {a["name"][0]: a for a in t.inbox()["agents"].values()}
+    for n, sign in (("1", "You decide by yourself, at autonomy = full"), ("2", "You decide by yourself"), ("3", "The yes to your plan does not start the build")):
+        if sign not in by[n]["words"] or n == "3" and "You decide by yourself" in by[n]["words"]:
+            wrong.append(f"the first words to part {n}: {by[n]['words']}")
+    # what a part says to the main agent
+    t.session = by["3"]["session"]
+    t.no("a part takes the freedom that others got", "tell", "main", "PLANNED: plan.md", says="you do not decide by yourself")
+    t.no("a part gives it to itself", "alone", "3", says="only the main agent does that")
+    t.ok("it asks as before", "tell", "main", "ASK: a comma or an exclamation mark?")
+    t.session = by["1"]["session"]
+    t.ok("its plan stands", "tell", "main", "PLANNED: plan.md")
+    t.no("a question that is its own", "tell", "main", "ASK: at the top or at the bottom?", says="you decide by yourself")
+    t.ok("a critical decision", "tell", "main", "ASK: security: may the page keep the name of the visitor?")
+    t.session = by["2"]["session"]
+    t.no("a decision that this part may take", "tell", "main", "ASK: spending: a paid service?", says="It can be: security, decided")
+    t.session = "s-main"
+    t.ok("a smaller step needs no new press", "alone", "2", "autonomy=design", "ask=security", says=["may decide by itself already"], steps=False)
+    t.session = by["2"]["session"]
+    t.ok("at design the plan of the whole stays the person's", "tell", "main", "ASK: decided: the page has no place for the greeting")
+    t.session = "s-main"
+    # what counts as a version that is ready
+    t.tree = {n: t.space / f".towpath/greetings/{n}/{r}" for n, r in ((1, "greeter"), (2, "page"), (3, "bot"))}
+    for n in (1, 3):
+        t.build(n, f"part {n}", noted=False)
+        sh(t.tree[n], f"HOME={t.home} GIT_CONFIG_GLOBAL={t.home}/gitconfig {PROGRAM.parent}/repo.py note verified --thread greetings-{n} HEAD")
+        at = t.home / f".towpath/threads/{t.tree[n].name}/greetings-{n}/reports"
+        at.mkdir()
+        (at / "verify.md").write_text("Good.\n")
+        t.session = by[str(n)]["session"]
+        if n == 3:
+            t.no("verified is not enough for a part that asks", "tell", "main", "READY: x", says="the person has not said that it is right")
+        else:
+            t.no("nobody has seen what it decided", "tell", "main", "READY: x", says="summary.md")
+            (at / "summary.md").write_text("The greeting is Hej.\n")
+            t.ok("ready without a yes", "tell", "main", "READY: x")
+        t.session = "s-main"
+    # taken back
+    t.ok("taken back", "alone", "1", "not", says=["Part 1 asks the person again"], steps=False)
+    t.session = by["1"]["session"]
+    t.no("from then on it asks", "tell", "main", "READY: x", says="the person has not said that it is right")
+    t.session = "s-main"
+    if "`full`" not in t.ok("and more needs a new press", "alone", "1", steps=False):
+        wrong.append("a part got back without a press what was taken from it")
+
+    # The yes to the whole is the one for the parts that decided by themselves
+    files = {"greeter": '[default]\nautonomy = "full"\n' + MINE.replace("approval", "guided"), "page": '[default]\nautonomy = "design"\n' + MINE, "bot": MINE}
+    t = ready(files, needs=("nothing", "1", "1", "1"), verified=(1, 2))
+    t.no("verified, and nobody lets them decide", "check", says="the person has not said that it is right")
+    t.ok("the files of their repos allow it", "alone", "1", says=["Part 1 may decide by itself already"], steps=False)
+    t.ok("the files of their repos allow it", "alone", "2", "autonomy=design", says=["Part 2 may decide by itself already"], steps=False)
+    t.no("before the rest, without a yes", "out", "1", "why=the plan says so", says="the person has seen nothing of it")
+    t.no("before the rest, with a yes from before it was ready", "out", "1", "why=the plan says so", "approved=msg_early", says="msg_early is older")
+    t.ok("before the rest", "out", "1", "why=the plan says so", "approved=msg_yes", says=["Part 1 is out"])
+    t.ok("check", "check", says=["The person has seen nothing of part 2", "greetings-2/reports/summary.md"])
+    t.ok("the button looks only", "button", says=["is brought out by you"])
+    t.no("without a yes", "out", says="with the yes of the person")
+    t.no("with a yes from before the check", "out", "approved=msg_early", says="older than the check")
+    t.ok("out", "out", "approved=msg_yes", says=["Part 2 is out", "Part 3 is out", "Part 4 is out"])
+
+    t = ready({"greeter": '[default]\nautonomy = "full"\n', "page": '[default]\nautonomy = "full"\n'}, verified=(1, 2, 4))
+    t.ok("the files allow it", "alone", "1,2,4", steps=False)
+    said = t.ok("check", "check", says=["part 1, 2 and 4", "wants a guided review", "evidence/whole.patch"])
+    patch = (t.folder / "evidence/whole.patch").read_text()
+    if "+++ b/greeter/work\n@@ -0,0 +1 @@\n+part 1\n" not in patch or "+++ b/page/work\n@@ -0,0 +1,2 @@\n+part 2\n+part 4\n" not in patch or "bot" in patch:
+        wrong.append(f"the patch of what the person has not seen: {patch}")
+    t.ok("the press of the person is their yes", "button", says=["The person brings out part 1, 2, 3 and 4"])
 
 
 def stops():
@@ -1208,7 +1327,7 @@ def watcher():
 
 
 with tempfile.TemporaryDirectory() as TEMP, ThreadPoolExecutor(8) as pool:
-    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (stops,), (dropped,), (names,), (terminal,), (button,))]
+    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (stops,), (dropped,), (names,), (terminal,), (button,))]
     try:
         for job in jobs:
             if e := job.exception():

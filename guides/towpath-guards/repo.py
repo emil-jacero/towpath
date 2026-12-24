@@ -457,11 +457,13 @@ def fingerprint(cards):
     return hashlib.sha256(json.dumps(whole, sort_keys=True).encode()).hexdigest()[:16]
 
 
+def cell(name, value, before=None):
+    gone = [v for v in before or [] if v not in value] if isinstance(value, list) else []
+    means = SAYS.get((name, value)) if isinstance(value, str) else gone and f"no longer {in_words(gone)}"
+    return f"`{in_words(value)}`" + (f": {means}" if means else "")
+
+
 def table(waits):
-    def cell(name, value, before=None):
-        gone = [v for v in before or [] if v not in value] if isinstance(value, list) else []
-        means = SAYS.get((name, value)) if isinstance(value, str) else gone and f"no longer {in_words(gone)}"
-        return f"`{in_words(value)}`" + (f": {means}" if means else "")
     rows = [f"| {SAYS[name]} | {cell(name, before)} | {cell(name, now, before)} |" for name, (before, now) in waits.items()]
     return "\n".join(["| | The repo | This thread, after your press |", "| --- | --- | --- |", *rows])
 
@@ -548,22 +550,30 @@ def change(thread, pairs, drops):
     thread.save()
 
 
-def allow(folder, name, kind, seen):
+def allow(asked, seen):
+    """The press of the person. `asked`: each thread of the card, as (folder of the project, thread, kind of work). All of them get it, or none"""
     by = hand()
-    with alone(folder, name) as thread:
-        pressed(folder, thread, kind, seen, by)
+    with contextlib.ExitStack() as held:   # always in the same order, so that two presses never wait for each other
+        threads = [(held.enter_context(alone(folder, name)), folder, kind) for folder, name, kind in sorted(asked, key=lambda one: Thread(one[0], one[1]).id)]
+        pressed(threads, seen, by)
 
 
-def pressed(folder, thread, kind, seen, by):
-    waits = thread.over(read(folder, kind)[1], kind)[2]
-    if not waits:
-        raise Stop("Not allowed: nothing of this thread waits for a press. Its values have changed since the card was sent, or were allowed already, or the thread has ended")
-    if fingerprint([(thread.id, kind, waits)]) != seen:
+def waiting(folder, thread, kind):
+    """What a thread wants and only a press of the person gives it"""
+    return thread.over(read(folder, kind)[1], kind)[2]
+
+
+def pressed(threads, seen, by):
+    cards = [(thread, kind, waiting(folder, thread, kind)) for thread, folder, kind in threads]
+    if not all(waits for _, _, waits in cards):
+        raise Stop(f"Not allowed: nothing of {'this thread' if len(cards) == 1 else 'one of these threads'} waits for a press. Its values have changed since the card was sent, or were allowed already, or the thread has ended")
+    if fingerprint([(thread.id, kind, waits) for thread, kind, waits in cards]) != seen:
         raise Stop("Not allowed: the values have changed since the card was sent. Ask the agent for a new one")
-    thread.allowed.setdefault(kind, {}).update({field: now for field, (_, now) in waits.items()})
-    thread.pressed.append({"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "by": by, "kind": kind, "card": seen, "values": waits})
-    thread.save_record()
-    print(f"Allowed for the thread {thread.at.name}, until it ends:\n" + "\n".join(f"  {name} = {in_words(now)}   (the repo says {in_words(before)})" for name, (before, now) in waits.items()))
+    for thread, kind, waits in cards:
+        thread.allowed.setdefault(kind, {}).update({field: now for field, (_, now) in waits.items()})
+        thread.pressed.append({"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "by": by, "kind": kind, "card": seen, "values": waits})
+        thread.save_record()
+        print(f"Allowed for the thread {thread.at.name}, until it ends:\n" + "\n".join(f"  {name} = {in_words(now)}   (the repo says {in_words(before)})" for name, (before, now) in waits.items()))
 
 
 def close(folder, name):
@@ -601,8 +611,8 @@ def changes_settings(folder, commit, now):
     return any(entry(folder, b) != entry(folder, commit) for b in began)
 
 
-def may_go_out(folder, commit, now, way, titles=()):
-    """Raises Stop when this version may not go to the main branch. `now` is what the server has there at this moment"""
+def may_go_out(folder, commit, now, way, titles=(), later=False):
+    """Raises Stop when this version may not go to the main branch. `now` is what the server has there at this moment. `later`: the yes of the person is still to come, and only the rest is looked at"""
     if not is_here(folder, now):
         raise Stop("the main branch has moved on the server, so fetch first")
     file, noted = settings_in(folder, now), notes(folder, commit)
@@ -622,9 +632,9 @@ def may_go_out(folder, commit, now, way, titles=()):
         raise Stop("it goes to the main branch, and the person ships this kind of work", person=True)
     if s["ship.way"] != way:
         raise Stop("this repo merges pull requests, and nobody pushes to its main branch" if way == "push" else "this repo pushes to its main branch, and nothing is merged")
-    if "approved" not in states and s["ship.review"] != "automated":
+    if "approved" not in states and s["ship.review"] != "automated" and not later:
         raise Stop("this version is noted as verified, and the person has to approve it")
-    if "approved" not in states and changes_settings(folder, commit, now):
+    if "approved" not in states and not later and changes_settings(folder, commit, now):
         raise Stop(f"it changes {FILE}, and that always needs the approval of the person")
     titles = [*titles, *git(folder, "log", "--format=%s", f"{now}..{commit}").splitlines()]
     if s["ship.release.unified"] != "agent" and any(matches(t, s["ship.release.titles"]) for t in titles):
@@ -671,8 +681,8 @@ def checks_of(pull):
     return out
 
 
-def may_merge(folder, number):
-    """Raises Stop when a pull request may not be merged. Gives back what GitHub says about it"""
+def may_merge(folder, number, later=False):
+    """Raises Stop when a pull request may not be merged. Gives back what GitHub says about it. `later` as in may_go_out"""
     for _ in range(6):
         pull = json.loads(gh(folder, "pr", "view", number, "--json", "number,state,headRefOid,headRefName,title,baseRefName,author,isDraft,commits,mergeStateStatus,statusCheckRollup"))
         if pull["state"] != "OPEN" or pull["mergeStateStatus"] != "UNKNOWN":   # GitHub works it out when it is first asked
@@ -694,7 +704,7 @@ def may_merge(folder, number):
     kinds, threads = {"default", *{kind for kind, _, _ in noted} & set(file.kinds)}, threads_of(folder, noted)
     release = [s for s in (values_of(file, k, t) for k in kinds for t in threads) if matches(pull["headRefName"], s["ship.release.branches"])]
     if not release:
-        may_go_out(folder, head, now, "pull-request", [pull["title"]])
+        may_go_out(folder, head, now, "pull-request", [pull["title"]], later)
     elif any(s["ship.release.dedicated"] != "agent" for s in release):
         raise Stop("it is a release, and the person ships that", person=True)
     elif any(values_of(file, "default", t)["ship.way"] != "pull-request" for t in threads):
@@ -886,7 +896,7 @@ def main(words):
     elif does == "override" and name is not None:
         override(".", name, kind, rest, drops)
     elif does == "allow" and name is not None and len(rest) in (1, 2) and not drops:
-        allow(rest[1] if len(rest) == 2 else ".", name, kind, rest[0])
+        allow([(rest[1] if len(rest) == 2 else ".", name, kind)], rest[0])
     elif does == "close" and name is not None and not rest and not drops and "--kind" not in named:
         close(".", name)
     elif does == "note" and len(rest) == 2 and rest[0] in ("approved", "verified") and not drops:

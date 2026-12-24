@@ -334,9 +334,10 @@ PRESS = "the press that lets a thread go further than its repo"
 
 def wrong_with_press(words):
     """The person's press on the card of a thread, or a change of what was pressed"""
-    rest, _ = after(words, "repo.py")
-    if rest is not None and acts(rest, {"--thread", "--kind", "--drop"})[:1] == ["allow"]:
-        return PRESS
+    for program in ("repo.py", "parts.py"):
+        rest, _ = after(words, program)
+        if rest is not None and acts(rest, {"--thread", "--kind", "--drop"})[:1] == ["allow"]:
+            return PRESS
     place, line = ".towpath/allowed", " ".join(words)
     if place not in line:
         return None

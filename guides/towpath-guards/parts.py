@@ -15,6 +15,12 @@
                                                        writes what passes between parts, and says who has to be told
   parts.py --thread <main thread> start <n> [agent=...] [model=...] [effort=...]
                                                        starts the agent of a part, in a worktree and a thread of its own
+  parts.py --thread <main thread> alone <n,n or all> [autonomy=design|full] [ask=...] [kind=...]
+                                                       these parts decide by themselves, as `autonomy` says (nothing said: full).
+                                                       Prints the card for the person's one press, when it needs one. With
+                                                       `alone <n,n or all> not` they ask again
+  parts.py --thread <main thread> allow <n,n> <fingerprint>
+                                                       the person's press on that card
   parts.py --thread <main thread> tell <n or main> "<text>"
                                                        writes to the agent of a part, or from a part to the main agent
   parts.py --thread <main thread> read <message>       prints a message of the person in the main thread, and what it answers
@@ -26,7 +32,8 @@
                                                        brings out the parts that are ready and that the agent ships, each by the
                                                        rules of its repo
   parts.py --thread <main thread> out <n> why="..."    the same for one part before the rest, where the plan says so. `button <n>
-                                                       why="..."` where the person ships
+                                                       why="..."` where the person ships. A part that decided by itself takes
+                                                       approved=<message> here too
   parts.py --thread <main thread> end [approved=...]   stops the agents and the watcher, removes the worktrees, and closes the
                                                        issue or brings the entry onto the main branch of its store. That takes
                                                        the yes to the whole, when `out` did not get one
@@ -59,6 +66,7 @@ STATES = {   # each state, and how the checklist of the Inbox shows it
     r"building|checking": "doing", r"ready": "doing", r"out": "done", r"stopped: .+": "waiting", r"dropped: .+": "dropped"}
 WORKS, THERE, APPROVED = ("building", "checking"), ("ready", "out"), r"can start|waits for \d.*"
 BETWEEN, CHANGED = "## What passes between the parts", "## Changed on the way"
+ALONE = ("design", "full")   # the steps of `autonomy` at which a part can decide by itself
 LINES, LETTERS = 12, 80   # what a checklist of the Inbox holds
 FORM = Path(__file__).resolve().parent.parent / "towpath-forms/parts.md"
 EVERY, QUIET, WAKES = [float(x) for x in os.environ.get("TOWPATH_WATCH", "10 60 40").split()]   # seconds: the watcher looks, calls an agent quiet, and how long a stopped agent has to come back
@@ -698,6 +706,8 @@ def change(thread, n, **new):
         if state.startswith("dropped") and not old.startswith("dropped"):
             parts.add(CHANGED, f"- {time.strftime('%Y-%m-%d')}: part {n} is dropped: {state.partition(': ')[2]}")
             p = parts.part(n)
+        if state == "ready" and p.state != "ready":
+            thread.of(n)["ready"] = datetime.now().astimezone().isoformat()   # a yes to its result is newer than this
         p.state = state
         parts.put(p)
     free = parts.settle()
@@ -859,6 +869,101 @@ def part_folder(thread, p):
     mine["folder"] = str(folder)
 
 
+# ---- parts that decide by themselves
+
+def own_way(thread, n):
+    """What counts for the thread of a part, and what waits for the person's press"""
+    mine = thread.of(n)
+    project, kind = Path(mine["repo"]), mine.get("kind") or "default"
+    values, _, waits = repo.Thread(project, mine["folder"]).over(repo.read(project, kind)[1], kind)
+    return values, waits
+
+
+def decides(thread, n):
+    """How far a part goes by itself, "design" or "full", or None when it asks. It takes both: the person chose it for this part, and what
+    counts for its thread allows it"""
+    if not thread.of(n).get("alone") or not thread.of(n).get("folder"):
+        return None
+    how = own_way(thread, n)[0]["autonomy"]
+    return how if how in ALONE else None
+
+
+def how_far(thread, n):
+    """What the plan of a part waits for, in the words for its agent"""
+    how = decides(thread, n)
+    if not how:
+        return "The yes to your plan does not start the build: tell the main agent APPROVED: PLAN, end your turn, and build when it says so, because it counts who is at work."
+    return (f'You decide by yourself, at autonomy = {how}. {FORM} says under "When you decide by yourself" what that means. Neither your plan nor your result waits for a yes. '
+            "When the plan stands, tell the main agent PLANNED, end your turn, and build when it says so, because it counts who is at work.")
+
+
+def alone(thread, which, back=False, autonomy="full", ask=None, kind=None):
+    parts = thread.read()
+    live = [n for n in parts.order() or parts.parts if status(parts.parts[n].state) not in ("done", "dropped")]
+    ns = live if which == "all" else numbers(which)
+    if not ns:
+        raise Stop("write the numbers of the parts, such as 2,3, or all")
+    if gone := [n for n in ns if parts.part(n).n not in live]:
+        raise Stop(f"part {said(gone)} is out or dropped already")
+    if back:
+        for n in [n for n in ns if thread.of(n).pop("alone", None)]:
+            mine = thread.of(n)
+            with repo.alone(Path(mine["repo"]), mine["folder"]) as own:
+                if drops := [field for field in ("autonomy", "ask") if field in own.wants]:
+                    repo.change(own, [], drops)
+        thread.keep()
+        print(f"Part {said(ns)} asks the person again, about its plan and its result too. Tell it, when it is at work already")
+        return
+    if autonomy not in ALONE:
+        raise Stop(f"autonomy={' or autonomy='.join(ALONE)}. At the other steps a part asks")
+    for n in ns:
+        mine = thread.of(n)
+        worktree(thread, parts, parts.parts[n])
+        part_folder(thread, parts.parts[n])
+        project = Path(mine["repo"])
+        kinds = repo.read(project, "default")[0].kinds
+        if (kind or "default") not in kinds:
+            raise Stop(f"{project.name} has no kind of work {kind}. It has: {', '.join(kinds)}")
+        with repo.alone(project, mine["folder"]) as own:
+            repo.change(own, [f"autonomy={autonomy}", *([f"ask={ask}"] if ask is not None else [])], [])
+        mine |= {"alone": True, "kind": kind or "default"}
+    thread.keep()
+    waits = {n: w for n in ns if (w := own_way(thread, n)[1])}
+    if free := [n for n in ns if n not in waits]:
+        print(f"Part {said(free)} may decide by itself already, by the file of its repo or by an earlier press. Tell it, when it is at work already")
+    if waits:
+        print(f"Part {said(waits)} waits for the person's press. Send the card as it stands, the table too, and start {'it' if len(waits) == 1 else 'them'} after the press:\n\n{card(thread, parts, waits)}")
+
+
+def card(thread, parts, waits):
+    """One press for several parts. It names each of them, and what each may do then"""
+    rows = [f"| {f'{n}. {parts.parts[n].name}' if i == 0 else ''} | {repo.SAYS[field]} | {repo.cell(field, before)} | {repo.cell(field, now, before)} |".replace("\n", " ")
+            for n, fields in waits.items() for i, (field, (before, now)) in enumerate(fields.items())]
+    kinds = {n: thread.of(n)["kind"] for n in waits if thread.of(n)["kind"] != "default"}
+    words = [str(Path(__file__).resolve()), "--thread", str(thread.folder), "allow", ",".join(map(str, waits)), print_for(thread, waits)]
+    return "\n".join([
+        "| Part | | Its repo | This part, after your press |", "| --- | --- | --- | --- |", *rows, "", ":::run",
+        f"Let part {said(waits)} decide by {'itself' if len(waits) == 1 else 'themselves'}",
+        f"{'It asks' if len(waits) == 1 else 'They ask'} you only what the table leaves to you. You see the result{'' if len(waits) == 1 else 's'} at the end, when all parts are checked together, and nothing goes out before your yes to that."
+        + "".join(f" For part {n} it holds for work of the kind {kind}." for n, kind in kinds.items())
+        + " No other part gets this. It ends with the part. To take it back, say so: that needs no press.", "", "```sh", shlex.join(words), "```", ":::"])
+
+
+def print_for(thread, waits):
+    """Stands for the card: `repo.allow` makes the same out of what waits then"""
+    cards = [(repo.Thread(Path(thread.of(n)["repo"]), thread.of(n)["folder"]), n) for n in waits]
+    whole = [(own, n, repo.waiting(Path(thread.of(n)["repo"]), own, thread.of(n)["kind"])) for own, n in cards]
+    return repo.fingerprint([(own.id, thread.of(n)["kind"], w) for own, n, w in sorted(whole, key=lambda one: one[0].id)])
+
+
+def allow(thread, which, seen):
+    """The person's press. repo.py looks who runs this"""
+    ns = numbers(which)
+    if not ns or any(not thread.of(n).get("alone") for n in ns):
+        raise Stop("Not allowed: these parts do not wait for a press any more. Ask the agent for a new card")
+    repo.allow([(thread.of(n)["repo"], thread.of(n)["folder"], thread.of(n)["kind"]) for n in ns], seen)
+
+
 def where_to_ask(thread, n):
     """Plannotator tells each agent that it starts to ask the person in that thread. So a part hears it plainly when that does not hold"""
     call = f"{Path(__file__).resolve()} --thread {thread.folder} tell main"
@@ -880,6 +985,8 @@ def start(thread, n, **how):
         raise Stop(f'part {n} has an agent: it is {now}. Write to it with tell {n} "..."')
     worktree(thread, parts, p)
     part_folder(thread, p)
+    if mine.get("alone") and not mine.get("agents") and {"autonomy", "ask"} & set(own_way(thread, n)[1]):
+        raise Stop(f"part {n} is to decide by itself, and the person has not pressed the card for it. Start it after the press. When they would rather be asked: alone {n} not")
     mine["how"] = mine.get("how", {}) | how
     thread.keep()
     space = str(Path(thread.project).expanduser().resolve())
@@ -888,7 +995,7 @@ def start(thread, n, **how):
         raise Stop(f"the Inbox does not know {space} as a project. Send the messages of the main thread with project_path set to it")
     again = " Another agent worked on it before you. Go on from what the journal says, and do nothing twice." if mine.get("agents") else ""
     words = (f"You do part {n} of a large piece of work: {p.name}. Your thread folder is {mine['folder']}. Read its journal.md first, then {FORM}, and go on at Next.{again} "
-             f"Do all work in {mine['tree']}, and read the rules of that repo there first, such as AGENTS.md and CLAUDE.md. It is a worktree of your own already: go there with cd, and use no tool that makes or enters one, because that asks the person for a permission. Call parts.py from there too: it can know you by that place. The yes to your plan does not start the build: tell the main agent APPROVED: PLAN, end your turn, and build when it says so, because it counts who is at work.\n\n{where_to_ask(thread, n)}")
+             f"Do all work in {mine['tree']}, and read the rules of that repo there first, such as AGENTS.md and CLAUDE.md. It is a worktree of your own already: go there with cd, and use no tool that makes or enters one, because that asks the person for a permission. Call parts.py from there too: it can know you by that place. {how_far(thread, n)}\n\n{where_to_ask(thread, n)}")
     # An open thread holds its name in the Inbox, so the one of the agent before is archived, and the new one gets a number.
     count = len(mine.get("agents", []))
     name = cut(f"{n}. {p.name}") if not count else cut(f"{n}. ({count + 1}) {p.name}")
@@ -921,15 +1028,25 @@ def tell(thread, whom, text):
     elif thread.me == "main":
         raise Stop("you are the main agent")
     else:
+        n = int(thread.me)
+        if re.match(r"\W*PLANNED\b", text) and not decides(thread, n):
+            raise Stop("NOT SENT: you do not decide by yourself, so your plan waits for the yes of the person. Ask for it: ASK: PLAN ...")
+        if re.match(r"\W*ASK\b", text) and (how := decides(thread, n)):
+            may = list(dict.fromkeys([*own_way(thread, n)[0]["ask"], *(["decided"] if how == "design" else [])]))   # there the plan of the whole is the person's in any case
+            if not re.match(rf"\W*ASK\W+({'|'.join(may) or '$^'})\b", text):
+                raise Stop("NOT SENT: you decide by yourself, and the person hears only the critical decisions that `ask` names. " + (f"When it is one, begin with its name, such as ASK: {may[0]}: ... It can be: {', '.join(may)}. " if may else "It names none. ")
+                           + "Else decide it, go on, and name it in reports/summary.md. When you cannot go on at all, it is BLOCKED: ...")
         if re.match(r"\W*READY\b", text):   # else it shows only at the check of the whole, when this agent does something else
             try:
-                version(thread, SimpleNamespace(n=int(thread.me)))
+                version(thread, SimpleNamespace(n=n))
             except Stop as e:
                 raise Stop(f"NOT SENT, and the main agent does not know that you are ready: {e}. When the person said yes to exactly this version, you note it, and nobody else: "
-                           f"{Path(__file__).resolve().parent}/repo.py note approved --thread {thread.of(int(thread.me))['folder']} <commit>, in your worktree. Where ship.review is automated and nothing had to be asked, it is note verified. Then say READY again") from e
-            report = Path(thread.of(int(thread.me))["folder"]) / "reports/verify.md"
+                           f"{Path(__file__).resolve().parent}/repo.py note approved --thread {thread.of(int(thread.me))['folder']} <commit>, in your worktree. Where nobody is asked, because you decide by yourself or ship.review is automated, it is note verified. Then say READY again") from e
+            report = Path(thread.of(n)["folder"]) / "reports/verify.md"
             if not report.is_file():
                 raise Stop(f"NOT SENT, and the main agent does not know that you are ready: there is no {report}. No phase is left out, also when the part is small. Do {FORM.parent.parent}/towpath-verify/SKILL.md, and say READY again")
+            if decides(thread, n) and not (report := report.with_name("summary.md")).is_file():
+                raise Stop(f"NOT SENT, and the main agent does not know that you are ready: there is no {report}. The person has seen nothing of your part yet, so it says what you decided for them. {FORM} names what stands in it. Then say READY again")
         place, text = thread.inbox, f"Part {thread.me}: {text}"
     why = through_swarm(thread, whom, text)
     if why is None:
@@ -974,13 +1091,20 @@ def through_swarm(thread, whom, text):
         return "the main thread is no swarm" if "not_a_swarm" in str(e) else "swarms are off in Plannotator (Settings, Capabilities)" if "swarm_off" in str(e) else "that agent is not in the swarm yet" if "member_not_found" in str(e) else f"the swarm refused it ({e})"
 
 
+def by_itself(thread, n):
+    if not thread.of(n).get("alone"):
+        return ""
+    how = decides(thread, n)
+    return f" · decides by itself ({how})" if how else " · is to decide by itself, and waits for the person's press"
+
+
 def look(thread):
     parts, there = thread.read(unseen=True), agents()
     for n, p in parts.parts.items():
         mine = thread.of(n)
         agent = there.get((mine.get("agents") or [None])[-1])
         now = does(agent) if mine.get("agents") else "not started"
-        print(f"{n}. {cut(p.name)}\n   list: {p.state} · agent: {now}{quiet_for(agent) if now not in ('working', 'not started') else ''} · asks in the {'main thread' if thread.questions(n) == 'main' else 'thread of the part'}"
+        print(f"{n}. {cut(p.name)}\n   list: {p.state} · agent: {now}{quiet_for(agent) if now not in ('working', 'not started') else ''} · asks in the {'main thread' if thread.questions(n) == 'main' else 'thread of the part'}{by_itself(thread, n)}"
               + (f" · Inbox: {mine['inbox']} · folder: {mine['folder']} · worktree: {mine['tree']}" if mine.get("agents") else ""))
 
 
@@ -1072,7 +1196,19 @@ def version(thread, p):
     head = repo.git(project, "rev-parse", f"refs/heads/{mine['branch']}")
     if not repo.notes(project, head):
         raise Stop(f"nobody has noted {head[:12]}, the version of part {p.n}, as approved. The part asks the person for it, and then notes it")
+    if not yes_to(project, head) and rules(project, head)[1]["ship.review"] != "automated" and not decides(thread, p.n):
+        raise Stop(f"{head[:12]}, the version of part {p.n}, is noted as verified only, and the person has not said that it is right. The part asks them, and then notes it as approved")
     return head
+
+
+def yes_to(project, head):
+    """Whether somebody noted the person's own yes to this version"""
+    return any(state == "approved" for _, state, _ in repo.notes(project, head))
+
+
+def unseen(thread, versions):
+    """The parts that decided by themselves, and whose versions the person has not said yes to. The yes to the whole is the one for them"""
+    return [n for n, head in versions.items() if thread.of(n).get("alone") and not yes_to(Path(thread.of(n)["repo"]), head)]
 
 
 def carries(project, head, others):
@@ -1127,6 +1263,16 @@ def check(thread):
     thread.kept["checked"] = {"versions": new, "mains": mains, "at": since or datetime.now().astimezone().isoformat()}
     thread.keep()
     print(f"They lie beside each other in {top}. Try the whole there. `out` brings out only these versions")
+    if fresh := unseen(thread, versions):
+        whole = b""
+        for project in sorted({thread.of(n)["repo"] for n in fresh}):
+            name = folder_of(next(p for p in there if thread.of(p.n)["repo"] == project))
+            whole += subprocess.run(["git", "diff", "--no-color", "--no-ext-diff", f"--src-prefix=a/{name}/", f"--dst-prefix=b/{name}/", mains[project], "HEAD"], cwd=top / name, check=True, capture_output=True, timeout=60).stdout
+        (thread.folder / "evidence").mkdir(exist_ok=True)
+        (thread.folder / "evidence/whole.patch").write_bytes(whole)
+        guided = [n for n in fresh if rules(Path(thread.of(n)["repo"]), versions[n])[1]["ship.review"] == "guided"]
+        print(f"The person has seen nothing of part {said(fresh)}, which decided by {'itself' if len(fresh) == 1 else 'themselves'}. Your summary takes in what these say: {', '.join(thread.of(n)['folder'] + '/reports/summary.md' for n in fresh)}"
+              + (f"\nThe repo of part {said(guided)} wants a guided review, so your summary goes out with one. Its patch, over all repos of these parts: {thread.folder / 'evidence/whole.patch'}" if guided else ""))
 
 
 def one_out(thread, n, how):
@@ -1168,11 +1314,11 @@ def rules(project, head):
     return file.of(kind), repo.values_of(file, kind, repo.threads_of(project, noted)[0])
 
 
-def way_of(project, head, number, by_file=False, person=False):
+def way_of(project, head, number, by_file=False, person=False, later=False):
     """How a version goes out, `number` is that of its pull request: ("agent", what to give to repo.ship) or ("person", the command of the button). Raises Stop when it may not.
 
     `by_file`: what the person allowed the thread does not count, because the press named another repo than this one.
-    `person`: this version holds another part, which the person ships"""
+    `person`: this version holds another part, which the person ships. `later`: the yes to the whole is still to come"""
     remote = repo.the_remote(project)
     main_branch, now = repo.server(project, remote)
     values = rules(project, head)[0 if by_file else 1]
@@ -1181,8 +1327,8 @@ def way_of(project, head, number, by_file=False, person=False):
         raise Stop("the list names no pull request for it. Give it with pull=<owner/repo#number>")
     try:
         if push:
-            repo.may_go_out(project, head, now, "push")
-        elif (pull := repo.may_merge(project, number))["headRefOid"] != head:
+            repo.may_go_out(project, head, now, "push", later=later)
+        elif (pull := repo.may_merge(project, number, later))["headRefOid"] != head:
             raise Stop(f"its pull request stands at {pull['headRefOid'][:12]}, and {head[:12]} was checked")
         if person or by_file and values["ship.shipped_by"] == "person":
             raise Stop("the person ships in this repo", person=True)
@@ -1249,27 +1395,34 @@ def bring_out(thread, only=None, approved=None, why=None, ship=True):
         same = {q.n: versions[q.n] for q in going if q is not p and thread.of(q.n)["repo"] == thread.of(p.n)["repo"]}
         for n in carries(thread.of(p.n)["repo"], versions[p.n], same):
             within[n] = p.n
+    alone = unseen(thread, {p.n: versions[p.n] for p in going})
     ways, refused = {}, []
     for p in going:
         if p.n not in within:
             try:
                 project = Path(thread.of(p.n)["repo"])
-                ways[p.n] = way_of(project, versions[p.n], pull_of(p), person=any(last_of(within, n) == p.n and rules(project, versions[n])[1]["ship.shipped_by"] == "person" for n in within))
+                ways[p.n] = way_of(project, versions[p.n], pull_of(p), person=any(last_of(within, n) == p.n and rules(project, versions[n])[1]["ship.shipped_by"] == "person" for n in within), later=p.n in alone)
             except Stop as e:
                 refused.append(f"part {p.n}: {e}")
     if refused:
         raise Stop("Nothing went out. " + "; ".join(refused))
+    if ship and (only is None or alone) and any(who == "agent" for who, _ in ways.values()):
+        if not approved:
+            raise Stop("the whole goes out with the yes of the person to it: approved=<the id of their message>" if only is None else
+                       f"part {only} decided by itself, so the person has seen nothing of it. Show them its result as Ship says, and name their yes: approved=<the id of their message>")
+        approval(thread, approved, checked.get("at") if only is None else thread.of(only).get("ready"))
+        if only is None:
+            thread.kept["yes"] = approved
+            thread.keep()
+        for n in alone:   # it is the yes to them too: nobody asked for one before, and the summary said so
+            project = Path(thread.of(n)["repo"])
+            for kind in {kind for kind, _, _ in repo.notes(project, versions[n])}:
+                repo.note(project, "approved", thread.of(n)["folder"], kind, versions[n])
     if only is not None:
         line = f"part {only} goes out before the rest: {why}"
         if line not in parts.text():   # it is called again after the press
             parts.add(CHANGED, f"- {time.strftime('%Y-%m-%d')}: {line}")
             thread.write(parts)
-    if ship and only is None and any(who == "agent" for who, _ in ways.values()):
-        if not approved:
-            raise Stop("the whole goes out with the yes of the person to it: approved=<the id of their message>")
-        approval(thread, approved, checked.get("at"))
-        thread.kept["yes"] = approved
-        thread.keep()
     button, waiting, gone = [], [], [n for n, p in parts.parts.items() if p.state == "out"]
     for p in going:
         if p.n in within:
@@ -1280,7 +1433,7 @@ def bring_out(thread, only=None, approved=None, why=None, ship=True):
         if who == "person" and needs <= {n for n, _ in button}:
             button += [(n, None) for n in brings[1:]] + [(p.n, what)]
         elif who == "agent" and not ship:
-            print(f"Part {said(sorted(brings))} is brought out by you: out {f'{only} why=...' if only is not None else 'approved=<the id of their yes>'}")
+            print(f"Part {said(sorted(brings))} is brought out by you: out {f'{only} why=...' + (' approved=<the id of their yes>' if alone else '') if only is not None else 'approved=<the id of their yes>'}")
         elif who == "agent" and not needs:
             try:
                 repo.ship(Path(thread.of(p.n)["repo"]), what)
@@ -1550,7 +1703,7 @@ def main(words):
     what, rest = words[2], words[3:]
     if what == "watch":
         return watch(Path(words[1]))
-    form = r"(state|needs|pull|why|questions|approved|agent|model|effort)="
+    form = r"(state|needs|pull|why|questions|approved|agent|model|effort|autonomy|ask|kind)="
     named, plain = dict(w.split("=", 1) for w in rest if re.match(form, w)), [w for w in rest if not re.match(form, w)]
     if what == "tell" and len(rest) == 2:   # its text can begin with such a word
         named, plain = {}, rest
@@ -1565,7 +1718,7 @@ def main(words):
         except (Stop, subprocess.TimeoutExpired):
             pass   # `tell` says why, when it matters
     number = len(plain) == 1 and plain[0].isdigit()
-    if what in ("make", "set", "add", "agree", "start", "check", "button", "out", "end"):
+    if what in ("make", "set", "add", "agree", "start", "alone", "check", "button", "out", "end"):
         thread.only_main()
     if what == "show" and not rest:
         show(thread)
@@ -1579,6 +1732,10 @@ def main(words):
         agree(thread, *plain, **named)
     elif what == "start" and number and set(named) <= {"agent", "model", "effort"}:
         start(thread, int(plain[0]), **named)
+    elif what == "alone" and (len(plain) == 1 and set(named) <= {"autonomy", "ask", "kind"} or plain[1:] == ["not"] and not named):
+        alone(thread, plain[0], back=len(plain) == 2, **named)
+    elif what == "allow" and len(plain) == 2 and not named:
+        allow(thread, *plain)
     elif what == "tell" and len(plain) == 2:
         tell(thread, *plain)
     elif what == "read" and len(plain) == 1:
@@ -1587,7 +1744,7 @@ def main(words):
         look(thread)
     elif what == "check" and not rest:
         check(thread)
-    elif what in ("button", "out") and (not plain and set(named) <= {"approved"} or number and set(named) <= {"why"}) and (what == "out" or "approved" not in named):
+    elif what in ("button", "out") and (not plain and set(named) <= {"approved"} or number and set(named) <= {"why", "approved"}) and (what == "out" or "approved" not in named):
         bring_out(thread, int(plain[0]) if plain else None, ship=what == "out", **named)
     elif what == "end" and not plain and set(named) <= {"approved"}:
         end(thread, **named)
