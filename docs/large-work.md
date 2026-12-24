@@ -9,15 +9,25 @@ Small work is one thread with one agent. Work that is too large for one plan, or
 
 1. Start Claude Code in the folder that holds the checkouts of your repos, and type `/towpath-idea` with your idea. The agent says whether it would take one thread or a main thread with parts, and you pick.
 2. You settle the high level only: what it does, what it leaves out, which parts there are, and what passes between them.
-3. With your approval of that plan you say where the parts ask their questions, all in the main thread or each part in its own. You also say whether you design the parts along, or let some or all of them [decide by themselves](#when-the-parts-decide-by-themselves).
-4. All parts are designed at once. A part builds when you approved its plan, when what it needs is ready, and when not too many build already.
+3. With your approval of that plan you say who puts the questions of the parts: the main agent for all of them, or each part by itself. You also say whether you design the parts along, or let some or all of them [decide by themselves](#when-the-parts-decide-by-themselves).
+4. **You send `/swarm` as a reply in the main thread, in the Inbox, and the parts start.** Before that nothing begins. All parts are designed at once. A part builds when you approved its plan, when what it needs is ready, and when not too many build already.
 5. When all are ready, they are checked together. One yes, or one press, brings all of them out in the right order. When one merge fails, the rest stops, and you see what is out and what is not. Each repo's own rules say whether the agent may do it. [What you allow one thread](configuration.md#for-one-thread) counts for that part only: a press for the main thread opens no other repo.
 
-The checklist at the bottom of the main thread shows each part. You never have to open the thread of a part to know how it stands. The list itself has a box for each part, ticked when it is out. A part that you give up loses its box, so GitHub and OpenSpec count the work as complete at the end.
+**Your list in the Inbox shows one row for the whole work.** The parts have no threads there. Everything stands in the main thread, and what the agents say to each other stands behind its ghost.
+
+The checklist at the bottom of the main thread shows each part. The list itself has a box for each part, ticked when it is out. A part that you give up loses its box, so GitHub and OpenSpec count the work as complete at the end.
 
 **To change something on the way,** write it into the main thread. When it changes what several parts agreed on, each part that uses it is told, and a part that you had approved asks you again.
 
-**When you send `/swarm` once in the main thread,** the agents talk behind the ghost of Plannotator. Without it their messages stand in the threads, between yours. Swarms are switched on in Plannotator under Settings, Capabilities.
+**To say something to one part,** answer one of its messages, or tell the main agent. A part that had stopped is started again for your answer, and the main agent hears what you said.
+
+**When a part needs your permission for a command,** a card comes into the main thread: which part, in which folder, and the whole command.
+
+- It runs only when you pick "Allow once" on that card, and one time only. There is no "always".
+- "Deny" stops it. What you write beside it goes to the part.
+- A command that does not fit into the card stands in a file beside it. What cannot be seen, such as a hidden character or a long gap, is named.
+- Words to the main agent do not count, also when they say yes. Neither does the answer of another agent.
+- While the Inbox is off, the part waits. When a part is stopped, its card is taken back.
 
 ## When the parts decide by themselves
 
@@ -49,8 +59,9 @@ A small program, the watcher, compares the list with what the agents do. When an
 
 ## What it needs
 
-- The Inbox of Plannotator must run. The agents are started and reached through it, so the parts do not work without it.
-- The agents have to be Claude Code. `parts.py start` takes another one with `agent=`, and Codex 0.179 was tried on 2026-12-23: it reads the guides, but it cannot do a part yet. Plannotator turns down its changes of files without asking you, and its sandbox closes the thread folders, `.git` and the Inbox.
+- The Inbox of Plannotator must run, with swarms switched on under Settings, Capabilities. The agents are reached through it, so the parts do not work without it.
+- The agents have to be Claude Code, because Towpath starts them itself. What is special to Claude Code stands in one file, `agent.py`, so that another one can be added. Codex 0.179 was tried on 2026-12-23 while Plannotator still started the agents: it read the guides, but it could not do a part.
+- The parts run in the auto mode of Claude Code, with your own rules and Towpath's guards. They never get the mode that skips permissions, also when Plannotator is set to give that to its agents.
 - Your approval counts for a version. The rules of each repo about review and shipping hold for its parts too, and no setting of the workspace loosens them.
 
 ## Where things are
@@ -61,12 +72,19 @@ A small program, the watcher, compares the list with what the agents do. When an
 | The work of a part | A worktree in `.towpath/` in the folder of the workspace, on the branch `<main thread>-<number>` |
 | The journal, plan and reports of a part | `~/.towpath/threads/<repo>/<main thread>-<number>/` |
 | Settings | The table [`[workspace]`](configuration.md#workspace) in `towpath.toml`, in the folder of the workspace |
+| How each agent was started | `agents/` in the thread folder of the main thread |
 
-After the end the agents, the watcher and the worktrees are gone. The branches and the thread folders stay. The main thread asks you once whether its conversation and those of the parts leave your list, unless [`archive`](configuration.md#the-end-of-a-thread-kind) says it already.
+After the end the agents, the watcher and the worktrees are gone. The branches and the thread folders stay. The main thread asks you once whether its conversation leaves your list, unless [`archive`](configuration.md#the-end-of-a-thread-kind) says it already.
 
 `guides/towpath-guards/parts.py` does all of this for the agents. Called with nothing, it prints what it can do. To see how a work stands in a terminal: `parts.py --thread <main thread> look`.
 
 [`tests/parts.py`](../tests/parts.py) tries it with stand-ins for Plannotator, GitHub and a store, in less than a minute. [The experiment](../research/experiments/ways-to-work/README.md) shows the four ways to hold parts together that were compared with real agents.
+
+## Works that began before
+
+Until December 2026 Plannotator started the agents, and each part had a row in your list. A work that began like that goes on like that to its end, and does not need `/swarm`.
+
+The row of a part leaves the list when three things are true: the part is out or dropped, it has closed its thread, and its agent rests. It stays while something in it waits for you, such as a message that you have not read, and it is copied before it goes. You find it under the archived ones. A row that you take back stays. With `archive = "no"` in the settings of its repo, none leaves.
 
 ## Decided
 
@@ -74,6 +92,11 @@ After the end the agents, the watcher and the worktrees are gone. The branches a
 | --- | --- |
 | Small work is one thread, and large work a main thread with parts. Any project may use it, also without `[workspace]` | The person picks each time, so a switch would only add a step |
 | The agents talk through the Inbox of Plannotator, and not through Claude Code | Another agent can take a part later without a new design |
+| Towpath starts the agents itself, and leads them through the swarm of the main thread | An agent that Plannotator starts gets a row of its own. On 2026-12-24 ten of twelve rows were parts |
+| Not with the coordinators of Plannotator, which hide such rows too | They are experimental and off by default, and their rules let them answer parts in your name |
+| The parts do not start before `/swarm` | Only you can begin a swarm, and without it nobody reaches them |
+| A permission question names no agent as its writer | Else your next plain reply in the thread would go to that part, and not to the main agent |
+| No "always allow" on that card | It would last beyond the command that you read. In auto mode few cards come |
 | All parts are designed at once, and a part builds when what it needs is ready | The person can settle everything while they think about it. What parts give each other shows early |
 | The list stands in one place: a file, an issue or an entry of a store. Only the main agent writes it | In earlier work the same agreement stood in nine journals, and they drifted apart |
 | The overview in the Inbox is set by the program, never by an agent | An agent forgot it, or wrote one that said something else |
@@ -95,6 +118,7 @@ After the end the agents, the watcher and the worktrees are gone. The branches a
 - **Parts of hours or days** were never tried. Every trial had four parts of a few minutes.
 - **That a part waits for its turn, and that nobody saves a rule that approves,** is only said in the guides. No program checks it.
 - **A change by hand in an issue** can be lost when it falls into the same second as a write of the main agent. The history of the issue keeps it.
-- **An agent of a part has the rights that the person gave the agents of Plannotator.** Towpath cannot narrow them.
+- **An agent of a part has the rights that your own rules give,** in auto mode. Towpath does not narrow them for one part.
+- **Some checks of Claude Code cannot be answered by a program.** After "Allow once" Claude Code can still ask in the window of the part, where nobody looks, and then turn it down by itself.
 - **What a part takes for a critical decision** is its own judgement. The program only holds back a question that names none, and only when it goes through the main agent.
 - **The main branch is the one that the server calls its default,** also when that is `next` and this computer does not know it yet. Work that goes to any other branch cannot be brought out by the main thread.
