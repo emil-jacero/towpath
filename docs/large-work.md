@@ -83,6 +83,9 @@ After the end the agents, the watcher and the worktrees are gone. The branches a
 | A rule kept in the Inbox is no approval | In a trial an agent saved one that approved results in the person's name, and another agent used it |
 | A part that decides by itself is reviewed with the whole, and its version waits for that yes | You see everything before it goes out, also when you don't want to hear of each part |
 | The press for several parts writes one record for each of them | It ends with the part, and can be taken back for one part alone |
+| The press holds for one kind of work, and the card names what is still asked | You allow what you read, and nothing beside it |
+| That an existing thread is a part stands in a file beside its journal | Nothing that was written there changes, and the thread can go on alone again |
+| A thread counts as closed by one sentence of its journal, and the program names the line | The bare word also stands where something else is closed |
 | The main thread asks once whether all conversations leave the list | Else each part asks for itself |
 
 ## Open points
