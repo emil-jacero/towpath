@@ -3,6 +3,7 @@
 
   repo.py settings [--thread <name>] [--kind <name>] [<folder>]
                                                   the values that count, then each line that was not understood
+  repo.py settings --file <path> [--kind <name>]  what a file would say, once it stands on the main branch
   repo.py override --thread <name> [--kind <name>] <field>=<value> ... | --drop <field>
                                                   what this thread wants to be different, or no longer wants
   repo.py allow --thread <name> [--kind <name>] <fingerprint> [<folder>]
@@ -747,8 +748,17 @@ def read(folder, kind):
     return file, values, head
 
 
-def show(folder, kind, thread=None):
-    file, base, head = read(folder, kind)
+def draft(path, kind):
+    """The same for a file that is not on the main branch yet"""
+    try:
+        file = Settings(Path(path).read_bytes())
+    except OSError as e:
+        raise Stop(f"{path} cannot be read: {e.strerror}") from e
+    return file, values_of(file, kind), [f"What {path} would say on the main branch" + (f", for work of the kind {kind}" if kind != "default" else "") + ". Now it does not count"]
+
+
+def show(folder, kind, thread=None, path=None):
+    file, base, head = draft(path, kind) if path else read(folder, kind)
     values, counts, waits = thread.over(base, kind) if thread else (base, {}, {})
     print("\n".join(head))
     print("\n".join(f"{name} = {in_words(v)}" for name, v in values.items() if name != "when" and v != "session" and not name.startswith("design.")))
@@ -768,7 +778,7 @@ def show(folder, kind, thread=None):
     for line in [*file.wrong, *(thread.wrong if thread else [])]:
         print(f"Not understood: {line}")
     try:
-        across, tell = (file.workspace, []) if file.there and the_remote(folder) else workspace(folder)   # without a server it is read from the disk
+        across, tell = (file.workspace, []) if path or file.there and the_remote(folder) else workspace(folder)   # without a server it is read from the disk
     except Stop:   # git is damaged, and that stands in the first line already
         across, tell = None, []
     if across is not None:
@@ -843,7 +853,9 @@ def main(words):
     while words:
         word = words.pop(0)
         name, is_there, value = word.partition("=")
-        if name not in ("--kind", "--thread", "--drop") or not is_there and not words:
+        if name not in ("--kind", "--thread", "--drop", "--file") or not is_there and not words:
+            if word in ("--kind", "--thread", "--drop", "--file"):
+                sys.exit(f"{word} needs a value")
             rest.append(word)
             continue
         value = value if is_there else words.pop(0)
@@ -852,7 +864,13 @@ def main(words):
         else:
             named[name] = value
     (does, *rest), kind, name = rest or [""], named.get("--kind", "default"), named.get("--thread")
-    if does == "settings" and len(rest) < 2 and not drops:
+    if "--file" in named:
+        if does != "settings" or rest or drops or "--thread" in named:
+            sys.exit(__doc__)
+        if not named["--file"]:
+            raise Stop("--file needs the path of a file")
+        show(".", kind, path=named["--file"])
+    elif does == "settings" and len(rest) < 2 and not drops:
         folder = rest[0] if rest else "."
         thread = Thread(folder, name) if name is not None else None
         if thread and not thread.at.is_dir():

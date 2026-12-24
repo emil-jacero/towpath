@@ -493,6 +493,8 @@ def updated():
         code, said = home.install("--yes", repo=clone)
         assert code == 0, said
         assert versions() == (was, [("user", was)]), versions()
+        newer = lambda: home.run("towpath", "check", "--newer")
+        assert newer() == (0, ""), newer()
         message(home, "First")
 
         # The button in the window. The way out is shut first, so that a mistake here cannot run an install script.
@@ -506,6 +508,14 @@ def updated():
         assert "can't update itself" in said and not list((home.at / ".plannotator").rglob("update.log")), said
         shutil.copy(REPO / "installer/versions", origin / "installer/versions")
         git("commit", "-qam", "newer", at=origin)
+        as_it_was = {p: p.read_bytes() for p in (clone / ".git").rglob("*") if p.is_file()}
+        code, said = newer()
+        assert code == 0 and len(said.splitlines()) == 1 and said.endswith("To get it: towpath update\n") and git("rev-parse", "--short=7", "HEAD", at=origin).strip() in said, said
+        assert {p: p.read_bytes() for p in (clone / ".git").rglob("*") if p.is_file()} == as_it_was, "to ask changed the clone"
+        origin.rename(TRY / "away")
+        code, said = newer()
+        assert code == 1 and "nobody knows" in said and "There is a newer" not in said, said
+        (TRY / "away").rename(origin)
 
         (clone / "README.md").write_text("mine")
         code, said = home.run("towpath", "update", "--yes")
@@ -519,7 +529,7 @@ def updated():
         code, said = home.run("towpath", "update", "--yes")
         assert code == 0 and versions() == (WANT, [("user", WANT)]), said
         code, said = home.run("towpath", "update")
-        assert code == 0 and "is the newest" in said and "Everything is as Towpath" in said, said
+        assert code == 0 and "is the newest" in said and "Everything is as Towpath" in said and newer() == (0, ""), said
 
         guide, runs = "guides/towpath-idea/SKILL.md", home.inbox()["pid"]
         (origin / guide).write_text((origin / guide).read_text() + "\nA new sentence.\n")

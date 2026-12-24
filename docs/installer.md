@@ -19,6 +19,7 @@ Linux with systemd on an Intel or AMD processor, Docker that you may use without
 | `./install.sh`, or `towpath install` | Makes everything as the file of versions says. A second run changes nothing, and a run that was cut off is finished by the next one | 0 done, 1 failed, 2 refused: something is missing, or no yes |
 | `towpath check` | One line for each part: wanted and found | 0 all as wanted, 1 something differs |
 | `towpath check --short` | One line when a version or a switch has moved, else nothing. Each phase runs it when it opens a thread | always 0 |
+| `towpath check --newer` | One line when the main branch of Towpath has something newer than your clone, else nothing. It asks the server and changes nothing. `/towpath-setup` runs it | 0, or 1 when the server does not answer |
 | `towpath update` | Brings the clone to the branch main in its newest state, and installs that. Refuses when the clone has changes of its own | as `install` |
 | `towpath remove` | Takes away the guides, the guards with their entries in the settings, and the command. Restart sessions of Towpath that are still open: they stop at every command. Plannotator, your messages and your threads stay | as `install` |
 

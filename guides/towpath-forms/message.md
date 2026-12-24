@@ -3,12 +3,12 @@
 - **The first line says what they most need to know,** and whether anything is asked of them.
 - **The first message of a thread says how far you go by yourself in it:** the values of `autonomy` and `ask`, what they mean in a few words, and whether `towpath.toml`, this thread or the default says so. It is told, not asked. When something waits for the person's press, the card that `repo.py settings --thread` prints stands in this message, [as it is](autonomy.md).
 - Write for somebody who saw nothing but this thread's messages. Name things by what they do.
-- Stay under 300 words. What is longer goes into a file beside the message.
+- Stay under 300 words. Only a round of questions may be longer. What else is longer goes into a file beside the message.
 - What can be seen gets a picture. One from `evidence/` goes along as an attached file: the thread folder is hidden, and Plannotator leaves such a picture out of the text. What has a shape, such as a flow or a before and an after, gets a small drawing.
 - Say what is not done, not checked or went wrong as plainly as what works.
 - When the head of the journal names a line of `towpath.toml` that was not understood, the next message says which one, and what counts instead.
 
-When Plannotator runs (`plannotator inbox status`), a thread has one conversation there. Start it with the name of the thread as its subject, write its id into the journal, and send every later message as a reply in it. A part of a larger work has its conversation already, and its id stands in the journal: there the first message is a reply too. `plannotator inbox call send_message` takes the message as JSON, with `attachments` for files. The chat then gets one line that says what went there. With no Plannotator, the message goes to the chat.
+When Plannotator runs (`plannotator inbox status`), a thread has one conversation there. Start it with the name of the thread as its subject, write its id into the journal, and send every later message as a reply in it. A part of a larger work has its conversation already, and its id stands in the journal: there the first message is a reply too. `plannotator inbox call send_message` takes the message as JSON, with `attachments` for files. A message with a button is written into a file first, as plain text, and sent with `jq -Rs '{reply_to: "<id>", body: .}' <file> | plannotator inbox call send_message -`. In a command that also runs `python3 -c` or the like, the guard takes the text of the button for a command and stops it. The chat then gets one line that says what went there, and no copy of it, because they would read everything twice. With no Plannotator, the message goes to the chat.
 
 Send one when the person must decide, when a phase or a large piece ends, and when something turned out other than they expect.
 

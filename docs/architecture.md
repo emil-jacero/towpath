@@ -72,7 +72,7 @@ These limits keep a change in one place from spreading. The first one answers th
 - **Only `parts.py` knows how the agents of [large work](large-work.md) are started and reached,** where their list is kept and how the overview is set. A guide says "tell part 3", and never how.
 - **Only `repo.py` brings work out for the agent.** A guide never writes a push to the main branch or a merge itself.
 - **The settings of a repo know nothing of a thread.** Which kind of work a thread is stands in its plan. That a version was approved stands in a note in git.
-- **Only the installer knows versions.** The journal form knows one command of it, `towpath check --short`, and passes on what it says.
+- **Only the installer knows versions.** The journal form knows one command of it, `towpath check --short`, and the guide of the setup another one, `towpath check --newer`. Both pass on what it says.
 - **Only the installer knows that Plannotator runs in a container.** For everything else it is the command `plannotator`.
 - **Project knowledge knows nothing of Towpath.** The one file that does is `towpath.toml`. The rest is plain text that a person or another tool can read, and it stays useful if Towpath is removed.
 - **A guide does not name another guide's inside.** What one phase hands to the next is in the thread folder, and nowhere else.
@@ -181,6 +181,7 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | A model or an effort that is named for a phase always means a helper | A running session cannot change its own model. Who wants no helper sets the name to `session` |
 | The copies at the end of a thread are always made, and `archive` says only whether the conversation leaves the list. One with something unread stays | Claude Code deletes old sessions. At `full`, the summary in the conversation is all that the person gets |
 | Idea and Ship have no model of their own | Idea's session runs already when it reads the file, and Ship is mostly a talk with the person |
+| A guide sets up the file with the person. It asks four things and shows the whole file. When the defaults fit, there is no file | The setup of Idea to Code asked about 30 questions for each repo |
 | No setting is taken from `i2c.yaml` | It belongs to another tool. In trials the agent weighed the two against each other, and once did not ship because of it |
 | How far the agent goes is one value for the whole thread, and no program checks it. In trials the agent kept to it | A program sees a merge, but not whether a choice was a critical one |
 | Critical decisions go to the person at every step of autonomy, and a repo can leave each of the six kinds to the agent | A wrong one costs more than a question. In some projects the person wants even those decided |
@@ -197,7 +198,7 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | --- | --- | --- |
 | **The plan: OpenSpec, or a form of our own?** OpenSpec is made for software. In two measured threads of Idea to Code its folder had 954 and 2,275 lines, for 515 and 1,551 lines of product | A plan of our own that fits every kind of work. A software project may still keep its specs with OpenSpec | A comparison of both on the same two tasks |
 | **One set of guides, or one for each kind of work?** | One set, in which the kind of work says what counts as proof | The first thread that is not software |
-| **How the commands are named.** A command named just `ship` is not loaded, because Claude Code has [one of its own](https://code.claude.com/docs/en/skills) | `/towpath-idea`, `/towpath-build`, `/towpath-verify`, `/towpath-ship` | The design of the interfaces |
+| **How the commands are named.** A command named just `ship` is not loaded, because Claude Code has [one of its own](https://code.claude.com/docs/en/skills) | `/towpath-idea`, `/towpath-build`, `/towpath-verify`, `/towpath-ship`, and `/towpath-setup` for the settings of a repo | The design of the interfaces |
 | **The language of the programs** | `sh`, and Python where a file with structure is read or changed. The installer and the guards are made so | What the eval suite must do |
 | **`/goal` of Claude Code** keeps the agent going until something is true. A person has to type it | Try it for Build, where "done" can be stated | An experiment |
 | **How much one thread reads of the project knowledge** | Little: an index first, and the rest when it is needed | The recordings of the eval suite |

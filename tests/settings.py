@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -256,6 +257,25 @@ def places(top):
     return wrong
 
 
+def drafts(top):
+    """A file that is not on the main branch yet is read in the same way, from anywhere, and changes nothing"""
+    wrong, file = [], top / "a draft.toml"
+    for name, text, kind, differs, named in [c for c in CASES if c[1] is not None]:
+        file.write_bytes(text.encode())
+        done = subprocess.run([PROGRAM, "settings", "--file", str(file), "--kind", kind], cwd=top, capture_output=True, text=True, timeout=60)
+        if "names no kind of work" in done.stderr:   # on the main branch the careful values count then. Here somebody is still writing
+            continue
+        said = done.stdout.splitlines()
+        values = dict(line.split(" = ", 1) for line in said if " = " in line)
+        if done.returncode or "Now it does not count" not in said[0] or any(values.get(k) != v for k, v in differs.items()) or bool(named) != ("Not understood" in done.stdout):
+            wrong.append(f"as a draft: {name}: {done.stdout}{done.stderr}")
+    for words in (["--file"], ["--kind"], ["--file", ""], ["--file", str(top / "nothing")], ["--file", str(file), "--thread", "x"], ["--file", str(file), "."], ["--file", str(file), "--kind", "nobody"]):
+        done = subprocess.run([PROGRAM, "settings", *words], cwd=top, capture_output=True, text=True, timeout=60)
+        if not done.returncode or "Traceback" in done.stderr or done.stdout:
+            wrong.append(f"as a draft: {words}: {done.stdout}{done.stderr}")
+    return wrong
+
+
 def reference(top):
     """Whether docs/configuration.md names each field, value and default of the program, and no other"""
     spec = importlib.util.spec_from_file_location("repo", PROGRAM)
@@ -306,6 +326,18 @@ def reference(top):
     for field in ("helpers", "archive"):
         if f'| A value of `{field}` that is not known | `"{repo.DEFAULTS[field]}"` for that kind |' not in text:
             wrong.append(f"the reference is wrong about a mistake in {field}")
+    # the list of the setup guide: each field with its values, its default in bold, and the day on which it came
+    rows = re.findall(r"^\| ((?:`[a-z._]+`(?:, )?)+) \| (.*?) \| .* \| (\d{4}-\d\d-\d\d)(?:, `\w+` \d{4}-\d\d-\d\d)? \|$", (REPO / "guides/towpath-setup/settings.md").read_text(), re.M)
+    listed = {name: values for names, values, _ in rows for name in re.findall(r"`([a-z._]+)`", names)}
+    every = repo.ALL | {f"workspace.{name}": good for name, good in repo.FIELDS["workspace"].items()}
+    if set(listed) != set(every):
+        wrong.append(f"the list of the setup guide names other fields: {set(listed) ^ set(every)}")
+    if any(not "2026-12-22" <= day <= time.strftime("%Y-%m-%d") for *_, day in rows) or "**All six**" not in listed.get("ask", ""):
+        wrong.append("the list of the setup guide has a day that cannot be, or another default of ask")
+    for name, good in every.items():
+        says, default = listed.get(name, ""), (repo.DEFAULTS | {f"workspace.{field}": str(value) for field, value in repo.WORKSPACE.items()}).get(name)
+        if isinstance(good, (tuple, list)) and set(re.findall(r"`([^`]+)`", says)) != set(good) or isinstance(default, str) and re.findall(r"\*\*`(.*?)`\*\*", says) != [default]:
+            wrong.append(f"the list of the setup guide is wrong about {name}: {says}")
     whole, example = re.findall(r"```toml\n(.*?)```", text, re.S)
     shown = repo.Settings(whole.encode())
     fields = {f"{table}.{field}".removeprefix("<kind>.") for table in repo.FIELDS for field in repo.FIELDS[table]}
@@ -321,6 +353,6 @@ def reference(top):
 
 with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor(8) as pool:
     top = Path(temp).resolve()
-    wrong = [w for job in [pool.submit(one, top, i, case) for i, case in enumerate(CASES)] + [pool.submit(places, top), pool.submit(reference, top)] for w in job.result()]
+    wrong = [w for job in [pool.submit(one, top, i, case) for i, case in enumerate(CASES)] + [pool.submit(places, top), pool.submit(reference, top), pool.submit(drafts, top)] for w in job.result()]
 print("\n".join(wrong) or f"All right: {len(CASES)} files were read as they should, only the one on the main branch counts, and the reference names what the program knows")
 sys.exit(bool(wrong))
