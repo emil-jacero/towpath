@@ -42,7 +42,7 @@ What it printed comes back as a reply. An act that no command can do, such as se
 
 ## A guided review
 
-It goes with the summary in one message: `plannotator inbox call submit_guide` instead of `send_message`, with the summary as `body` and `review: true`. [Its own form](guided-review.md) says how it is written and cut, and when a change comes as several. Each verdict and its comments come back as a reply.
+It goes with the summary in one message: `plannotator inbox call submit_guide` instead of `send_message`, with the summary as `body` and `review: true`. [Its own form](guided-review.md) says how it is written and cut, and when a change comes as several. Each verdict and its comments come back as a reply. Whether it is one or several is settled by the first round: a change that began with several stays so, also when only one comes again.
 
 **One review:** when the last act is theirs, the button stands in the same message. Their press is the yes, also when they did not open the review. An approval without a press does nothing yet: say so there.
 

@@ -14,11 +14,13 @@ Count the added lines of the whole change, tests and docs included.
   2. **Tests** are files that only try it.
   3. **Docs** are what people read about it.
 
-A file that fits two kinds goes to the first of them. Later rounds keep the shape of the first one, also when the change grows over the limit.
+A file that fits two kinds goes to the first of them, and one that fits none to the code. Later rounds keep the shape of the first one, also when the change grows over the limit.
 
 ## The patch
 
 `git diff <main branch>...<version> -- <the files of the kind>`, with the main branch as the server has it, and never the files as they lie on the disk. Each changed file stands in one chapter of one review. Before you send, compare the files of all your patches with `git diff --name-only <main branch>...<version>`: none is missing, and none is there twice. A file that was renamed or deleted, or that is not text, counts too.
+
+**For the whole of a large work** the limit counts for all repos of the patch together, and a kind goes over all of them. Cut it in the folders in which `parts.py check` laid the versions, one after the other: `git diff --src-prefix=a/<repo>/ --dst-prefix=b/<repo>/ <main branch, at the commit that check named> HEAD -- <the files of the kind>`. Together the pieces hold what `evidence/whole.patch` holds. After remarks, the two versions to compare are those of the part that changed, because `check` makes the folders anew.
 
 **After remarks,** a review shows only what changed: `git diff <version before> <version now>` for the files of its kind. A kind in which nothing changed gets no new review.
 
