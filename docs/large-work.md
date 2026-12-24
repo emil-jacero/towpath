@@ -44,7 +44,7 @@ After the end the agents, the watcher and the worktrees are gone. The branches a
 
 `guides/towpath-guards/parts.py` does all of this for the agents. Called with nothing, it prints what it can do. To see how a work stands in a terminal: `parts.py --thread <main thread> look`.
 
-[`tests/parts.py`](../tests/parts.py) tries it with stand-ins for Plannotator, GitHub and a store, in about two minutes. [The experiment](../research/experiments/ways-to-work/README.md) shows the four ways to hold parts together that were compared with real agents.
+[`tests/parts.py`](../tests/parts.py) tries it with stand-ins for Plannotator, GitHub and a store, in less than a minute. [The experiment](../research/experiments/ways-to-work/README.md) shows the four ways to hold parts together that were compared with real agents.
 
 ## Decided
 
