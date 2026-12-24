@@ -9,7 +9,7 @@ Small work is one thread with one agent. Work that is too large for one plan, or
 
 1. Start Claude Code in the folder that holds the checkouts of your repos, and type `/towpath-idea` with your idea. The agent says whether it would take one thread or a main thread with parts, and you pick.
 2. You settle the high level only: what it does, what it leaves out, which parts there are, and what passes between them.
-3. With your approval of that plan you say where the parts ask their questions: all in the main thread, or each part in its own.
+3. With your approval of that plan you say where the parts ask their questions, all in the main thread or each part in its own. You also say whether you design the parts along, or let some or all of them [decide by themselves](#when-the-parts-decide-by-themselves).
 4. All parts are designed at once. A part builds when you approved its plan, when what it needs is ready, and when not too many build already.
 5. When all are ready, they are checked together. One yes, or one press, brings all of them out in the right order. When one merge fails, the rest stops, and you see what is out and what is not. Each repo's own rules say whether the agent may do it. [What you allow one thread](configuration.md#for-one-thread) counts for that part only: a press for the main thread opens no other repo.
 
@@ -18,6 +18,28 @@ The checklist at the bottom of the main thread shows each part. You never have t
 **To change something on the way,** write it into the main thread. When it changes what several parts agreed on, each part that uses it is told, and a part that you had approved asks you again.
 
 **When you send `/swarm` once in the main thread,** the agents talk behind the ghost of Plannotator. Without it their messages stand in the threads, between yours. Swarms are switched on in Plannotator under Settings, Capabilities.
+
+## When the parts decide by themselves
+
+You settle the high level, and see the work again when the whole is ready.
+
+- **One press starts it.** The main thread sends a card: each part, what its repo says today, what the part may do afterwards, and what you are still asked about. In a repo with several kinds of work it holds for the kind that the card names. The press covers the parts on that card and no other. A part that comes later needs its own. Where the file of a repo gives this freedom already, no press is needed.
+- **You hear from such a part only about [critical decisions](configuration.md#how-far-the-agent-goes-kind)** that `ask` names, such as security or money. Everything else it decides, and writes down.
+- **You review it with the whole.** The summary at the end names what the parts decided and a user would notice. Where the repo wants a guided review, there is one over all repos of these parts. Your yes or your press is the first one for them, and nothing goes out before it.
+- **For less freedom,** say which decisions should still come to you, or `design` in place of `full`: then also what changes the plan of the whole.
+- **To take it back,** tell the main agent. That needs no press, and the part asks you from then on.
+
+## When the threads are there already
+
+Name them in your idea, such as `/towpath-idea Lead the threads step-files and gateway to one release`. The agent reads them, and proposes which one becomes which part.
+
+- **Their journals and plans stay as they are.** That a thread is a part stands in a file of its own beside them, `part-of.md`. What you approved in it still holds, as far as the plan of the whole changes nothing in it.
+- **The branch and the worktree stay too,** also at the end. Only what Towpath made for the large work is taken away.
+- **Close the sessions that work on them first.** The program refuses a thread on which a session is at work, as far as the Inbox knows that session, and looks again before each agent starts. The session of the main agent does not count.
+- **A thread needs a branch of its own.** One on the main branch, or on the branch that is open in your own checkout, is refused, so that no agent works where you do. A thread in which nothing is built yet gets one.
+- **A closed thread** can stand in the list as a part that is out. It gets no agent. The program goes by the last line of the journal and by its `Next`, and names the line.
+- **A thread that is dropped from the large work** goes on alone at once, without the freedom that it had as a part. Where Towpath made its worktree, that stays until the end of the large work, and longer when somebody works in it.
+- **All parts go to the main branch of their repo.** A thread whose work goes to another branch can be a part, but the main thread cannot bring it out.
 
 ## When an agent stops
 
@@ -59,6 +81,11 @@ After the end the agents, the watcher and the worktrees are gone. The branches a
 | Only versions that were checked together go out. When one merge fails, the rest stops | Half of a change across repos can break what works today |
 | The program that prints the person's button cannot ship | Auto mode of Claude Code stops an agent that calls something that also ships |
 | A rule kept in the Inbox is no approval | In a trial an agent saved one that approved results in the person's name, and another agent used it |
+| A part that decides by itself is reviewed with the whole, and its version waits for that yes | You see everything before it goes out, also when you don't want to hear of each part |
+| The press for several parts writes one record for each of them | It ends with the part, and can be taken back for one part alone |
+| The press holds for one kind of work, and the card names what is still asked | You allow what you read, and nothing beside it |
+| That an existing thread is a part stands in a file beside its journal | Nothing that was written there changes, and the thread can go on alone again |
+| A thread counts as closed by one sentence of its journal, and the program names the line | The bare word also stands where something else is closed |
 | The main thread asks once whether all conversations leave the list | Else each part asks for itself |
 
 ## Open points
@@ -67,4 +94,5 @@ After the end the agents, the watcher and the worktrees are gone. The branches a
 - **That a part waits for its turn, and that nobody saves a rule that approves,** is only said in the guides. No program checks it.
 - **A change by hand in an issue** can be lost when it falls into the same second as a write of the main agent. The history of the issue keeps it.
 - **An agent of a part has the rights that the person gave the agents of Plannotator.** Towpath cannot narrow them.
-- **The parts cannot decide by themselves yet,** and threads that exist already cannot become parts.
+- **What a part takes for a critical decision** is its own judgement. The program only holds back a question that names none, and only when it goes through the main agent.
+- **The main branch is the one that the server calls its default,** also when that is `next` and this computer does not know it yet. Work that goes to any other branch cannot be brought out by the main thread.

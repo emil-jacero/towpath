@@ -18,7 +18,7 @@ The order matters, because each stop has a price. A guard that reads the text of
 | Pushing to the main branch, or pushing a tag | 2 and 3 | The last act of Ship is [a button that the person presses](../guides/towpath-forms/message.md#the-two-gates). Git asks `pre-push.py` before each push, and it stops the agent's own try |
 | A push that replaces work on the server | 3 | The same program stops it when this computer has never seen that work. Replacing the agent's own commits on its own branch goes through |
 | Merging a pull request, making a release, changing a branch over GitHub's interface | 2 and 3 | The same button. The guard `leave-to-person.py` stops the agent's own try |
-| Letting a thread go further than its repo says | 2 and 3 | A button of its own, whatever the person said in words. `repo.py allow` refuses when a session of Claude Code stands above it, and `leave-to-person.py` stops the agent's own try |
+| Letting a thread go further than its repo says | 2 and 3 | A button of its own, whatever the person said in words. `repo.py allow`, and `parts.py allow` for several parts, refuse when a session of Claude Code stands above them, and `leave-to-person.py` stops the agent's own try |
 | Anything on a real system that cannot be undone, such as deleting data | 2 | The same button. No program checks it |
 | Losing what was said and done in a thread, because Claude Code deletes old sessions | 1 | The keeper `archive.py` copies the sessions and the messages into the thread folder when the thread ends |
 | Losing the state of the thread when a conversation is shortened | 1 | The journal is written as things happen. Whether a keeper is needed too is open |
@@ -31,7 +31,7 @@ They stand in [`guides/towpath-guards/`](../guides/towpath-guards/) and are inst
 
 **`keep-work.sh`** never blocks anything. When a command looks as if it could throw work away, and there is something to lose, it saves the whole state of the project into git, in a place of its own: `refs/towpath/kept/<time>`. It looks into the folder in which the session stands, and into those that the command goes to with `cd` or `git -C`. The files, the index and the branches stay as they are. To list the copies: `git for-each-ref refs/towpath/kept`. To get a file back: `git show <name of the copy>:<file>`.
 
-**`leave-to-person.py`** reads the text of each command before it runs. It looks for what git cannot see: a merge or a release on GitHub, and a push that goes round git's check. It also stops `repo.py allow`, and a command that changes what the person allowed a thread. It stops a call of GitHub whose act it cannot see, such as `gh pr $act`. A text that only names such an act, for example in the message of a commit, goes through. When it stops a command, it tells the agent what to do instead.
+**`leave-to-person.py`** reads the text of each command before it runs. It looks for what git cannot see: a merge or a release on GitHub, and a push that goes round git's check. It also stops `repo.py allow` and `parts.py allow`, and a command that changes what the person allowed a thread. It stops a call of GitHub whose act it cannot see, such as `gh pr $act`. A text that only names such an act, for example in the message of a commit, goes through. When it stops a command, it tells the agent what to do instead.
 
 **`pre-push.py`** gets the real branches and commits from git, so the spelling of the command does not matter.
 

@@ -280,6 +280,8 @@ def of_a_part(thread):
     """The conversation of a part of a larger work, as parts.py wrote it into the head of its journal. Such a part may never write there"""
     with contextlib.suppress(OSError):
         head = (thread.at / "journal.md").read_text(errors="replace").partition("\n## ")[0]
+        if (thread.at / "part-of.md").exists():   # it was there before it became a part, and its journal was left alone
+            head = (thread.at / "part-of.md").read_text(errors="replace")
         named = re.search(r"\*\*Messages:\*\* Plannotator Inbox, (msg_\w+)", head)
         return named and "\n**Part of:**" in head and named[1]
 
