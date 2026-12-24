@@ -1,0 +1,8 @@
+*
+!cluster/go.mod
+!cluster/go.sum
+!cluster/inside
+!cluster/manager
+!cluster/images
+!guides
+!installer

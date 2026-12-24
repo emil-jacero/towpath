@@ -1,0 +1,29 @@
+# Every node of a cluster of ours. All of it must be there from the start.
+#
+# Substrate only checks tokens of an issuer with this name (agent-substrate/substrate#3326).
+apiVersion: v1alpha1
+kind: KubeServiceAccountConfig
+issuer:
+  issuerURL: https://kubernetes.default.svc
+---
+# The only node does the work too.
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+taints:
+  node-role.kubernetes.io/control-plane:
+    $patch: delete
+---
+# Without this Talos takes every NetworkPolicy and enforces none.
+apiVersion: v1alpha1
+kind: KubeFlannelCNIConfig
+kubeNetworkPoliciesEnabled: true
+---
+apiVersion: v1alpha1
+kind: UserVolumeConfig
+name: substrate-db
+volumeType: directory
+---
+apiVersion: v1alpha1
+kind: UserVolumeConfig
+name: towpath-data
+volumeType: directory

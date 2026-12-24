@@ -1,0 +1,14 @@
+# What a cluster of Towpath is made of. The version of Plannotator stands in ../installer/versions, as everywhere.
+talos=v1.15.0
+kubernetes=1.38.0
+substrate=v1.1.0
+substrate_commit=16a64bfcacc70d0c151d3a4be810fe87632f34a5
+kubectl_ate_sha256=249ad8d16424c61bc03a941f47212de70288a212407b95084d058532bced320e
+claude=2.1.358
+git=2.56.1
+git_sha256=f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f
+go_image=golang:1.27-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50
+node_image=node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6
+registry_image=registry:3@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c027859729bff1407396d006586
+storage_image=rustfs/rustfs:1.0.3@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b
+aws_image=amazon/aws-cli:2.38.5@sha256:c8156a0e74e13929a42d7e60f0d4e14e7d28d980cd21822505d4bff80e5460c1

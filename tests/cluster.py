@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Tries the command that makes a cluster and puts Towpath into it, without a cluster.   python3 tests/cluster.py
+
+The programs that it starts are stand-ins which write down how they were called. That the cluster itself works is shown by
+`towpath cluster up --here` and `check --here`, on a computer with Docker.
+"""
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+REPO = Path(__file__).resolve().parent.parent
+TOKEN = "sk-ant-oat01-this-is-no-real-token"
+work = tempfile.TemporaryDirectory()
+os.environ["TOWPATH_CLUSTER_CONFIG"], os.environ["TOWPATH_CLUSTER_STATE"] = f"{work.name}/config", f"{work.name}/state"
+sys.path.insert(0, str(REPO / "cluster"))
+import cluster  # noqa: E402
+
+SECRETS = cluster.CONFIG / "cluster-secrets.toml"
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        subprocess.run(["rm", "-rf", cluster.CONFIG, cluster.STATE.parent], check=True)
+        cluster.CONFIG.mkdir(parents=True)
+        cluster.STATE.mkdir(parents=True)
+        self.calls = []
+        self.kept = dict(vars(cluster))
+
+    def tearDown(self):
+        for name, value in self.kept.items():
+            setattr(cluster, name, value)
+
+    def fake(self, answer=lambda argv: ""):
+        def run(*argv, stdin=None, **_):
+            argv = [str(a) for a in argv]
+            self.calls.append((argv, stdin))
+            said = answer(argv)
+            if isinstance(said, Exception):
+                raise said
+            return said
+        cluster.run = run
+        cluster.need = lambda *_: None
+
+    def main(self, *argv, typed=""):
+        out, err, stdin = io.StringIO(), io.StringIO(), sys.stdin
+        sys.stdin = io.StringIO(typed)
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cluster.main(list(argv))
+        finally:
+            sys.stdin = stdin
+        self.assertNotIn(TOKEN, out.getvalue() + err.getvalue())
+        return code, out.getvalue() + err.getvalue()
+
+    def secrets(self, text, mode=0o600):
+        SECRETS.write_text(text)
+        SECRETS.chmod(mode)
+
+
+class Words(Case):
+    def test_only_what_it_knows(self):
+        for argv in ([], ["up"], ["up", "--here", "--yes"], ["down"], ["up", "--there"], ["install", "--here"]):
+            code, said = self.main(*argv)
+            self.assertEqual(code, 2, argv)
+            self.assertIn("towpath cluster up --here", said)
+
+
+class Tokens(Case):
+    def refused(self, words):
+        self.fake(lambda argv: cluster.Failed("no git folder") if argv[0] == "git" else "")
+        code, said = self.main("deploy", "--here")
+        self.assertEqual(code, 2)
+        self.assertIn(words, said)
+        self.assertFalse([c for c in self.calls if c[0][0] != "git"], "something was done")
+
+    def test_missing(self):
+        self.refused("is not there")
+
+    def test_others_may_read(self):
+        for mode in (0o640, 0o604):
+            self.secrets(f'claude = "{TOKEN}"\n', mode)
+            self.refused("chmod 600")
+
+    def test_not_toml(self):
+        self.secrets(f"claude = {TOKEN}\n")
+        self.refused("cannot be read as TOML")
+
+    def test_empty(self):
+        for text in ("", 'claude = " "\n', "claude = 3\n"):
+            self.secrets(text)
+            self.refused("has no line")
+
+    def test_in_git(self):
+        self.secrets(f'claude = "{TOKEN}"\n')
+        subprocess.run(["git", "init", "-q", cluster.CONFIG], check=True)
+        cluster.need = lambda *_: None
+        code, said = self.main("deploy", "--here")
+        self.assertEqual(code, 2)
+        self.assertIn("git folder", said)
+
+    def test_never_in_an_argument(self):
+        self.secrets(f'claude = "{TOKEN}"\n')
+        self.fake(lambda argv: cluster.Failed("") if argv[0] == "git" or "get" in argv else "")
+        part = cluster.Tokens()
+        self.assertFalse(part.ok())
+        part.do()
+        self.assertFalse([a for a, _ in self.calls if TOKEN in " ".join(a)])
+        self.assertIn(TOKEN, self.calls[-1][1])
+
+
+class Parts(Case):
+    class Part:
+        def __init__(self, name, fine, done, mends=True):
+            self.name, self.fine, self.done, self.mends = name, fine, done, mends
+
+        def ok(self):
+            return self.fine
+
+        def do(self):
+            self.done.append(self.name)
+            self.fine = self.mends
+
+    def test_only_what_is_wrong(self):
+        self.fake()
+        done = []
+        cluster.UP = [self.Part("a", True, done), self.Part("b", False, done), self.Part("c", True, done)]
+        self.assertEqual(self.main("up", "--here")[0], 0)
+        self.assertEqual(self.main("up", "--here")[0], 0)
+        self.assertEqual(done, ["b"])
+
+    def test_stops_when_it_did_not_help(self):
+        self.fake()
+        done = []
+        cluster.UP = [self.Part("a", False, done, mends=False), self.Part("b", False, done)]
+        code, said = self.main("up", "--here")
+        self.assertEqual((code, done), (1, ["a"]))
+        self.assertIn("still differs", said)
+
+    def test_deploy_needs_the_cluster(self):
+        self.secrets(f'claude = "{TOKEN}"\n')
+        self.fake(lambda argv: cluster.Failed("") if argv[0] == "git" else "")
+        done = []
+        cluster.UP, cluster.DEPLOY = [self.Part("Substrate", False, done)], [self.Part("Towpath", False, done)]
+        code, said = self.main("deploy", "--here")
+        self.assertEqual((code, done), (2, []))
+        self.assertIn("Substrate", said)
+
+    def test_check_changes_nothing(self):
+        self.fake()
+        done = []
+        cluster.UP, cluster.DEPLOY = [self.Part("a", True, done)], [self.Part("b", False, done)]
+        code, said = self.main("check", "--here")
+        self.assertEqual((code, done), (1, []))
+        self.assertIn("NO  b", said)
+
+    def test_two_at_once(self):
+        self.fake()
+        import fcntl
+        with open(cluster.STATE.parent / "here.lock", "w") as other:
+            fcntl.flock(other, fcntl.LOCK_EX)
+            code, said = self.main("up", "--here")
+        self.assertEqual(code, 2)
+        self.assertIn("Another run", said)
+
+
+class Down(Case):
+    def test_waits_for_a_yes(self):
+        self.fake(lambda argv: "running" if "ps" in argv else "")
+        for typed in ("", "\n", "n\n", "yess\n"):
+            code, said = self.main("down", "--here", typed=typed)
+            self.assertEqual(code, 2, typed)
+            self.assertIn("towpath-here-controlplane-1", said)
+        self.assertFalse([a for a, _ in self.calls if "ps" not in a])
+        self.assertTrue(cluster.STATE.exists())
+
+    def test_only_its_own(self):
+        there = {"towpath-here-controlplane-1", "towpath-here-registry"}
+
+        def answer(argv):
+            if "ps" in argv:
+                return "running" if argv[argv.index("--filter") + 1].removeprefix("name=^").removesuffix("$") in there else ""
+            if "rm" in argv:
+                there.discard(argv[-1])
+            if "destroy" in argv:
+                there.clear()
+            return ""
+        self.fake(answer)
+        self.assertEqual(self.main("down", "--here", typed="y\n")[0], 0)
+        named = [w for a, _ in self.calls for w in a if w in ("rm", "destroy")]
+        self.assertEqual(sorted(named), ["destroy", "rm"])
+        self.assertIn(cluster.NAME, next(a for a, _ in self.calls if "destroy" in a))
+        self.assertFalse(cluster.STATE.exists())
+        self.assertEqual(self.main("down", "--here")[0], 0)
+
+
+class Rights(Case):
+    def ask(self, **said):
+        self.fake(lambda argv: next((v for k, v in said.items() if k in " ".join(argv)), ""))
+        return cluster.Towpath()
+
+    def test_none_is_said_in_words(self):
+        self.assertFalse(self.ask(policy='atespace "towpath" has no access policy').allowed())
+
+    def test_only_the_manager(self):
+        me = "user:system:serviceaccount:towpath:manager"
+        for members, role, fine in (([me], "editor", True), ([me, "user:x"], "editor", False), ([me], "owner", False), ([], "editor", False)):
+            self.assertEqual(self.ask(policy=json.dumps({"bindings": [{"role": role, "members": members}]})).allowed(), fine, (members, role))
+
+    def test_a_template_that_is_not_ready_is_not_made_twice(self):
+        t = self.ask(templates=json.dumps({"actorTemplates": [{"metadata": {"name": "session-1"}}]}))
+        self.assertTrue(t.template({"template": "session-1"}))
+        self.assertFalse(t.ready({"template": "session-1"}))
+        self.assertFalse(self.ask(templates="{}").template({"template": "session-1"}))
+
+
+class Files(Case):
+    def test_all_values_are_known(self):
+        values = dict(workers=4, memory=1, memory_bytes=1, idle="5m", storage_class="", pod_image="p", sandbox_image="s", template="t")
+        for name in ("deploy/towpath.yaml", "deploy/template.yaml"):
+            self.assertNotIn("${", cluster.fill(name, **values))
+        for part in cluster.UP:
+            if isinstance(part, cluster.Manifest):
+                self.assertNotIn("${", cluster.fill(part.file))
+
+    def test_every_image_is_pinned(self):
+        self.assertTrue(all("@sha256:" in v for k, v in cluster.VERSIONS.items() if k.endswith("_image")))
+
+
+if __name__ == "__main__":
+    unittest.main()
