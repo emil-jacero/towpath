@@ -88,6 +88,12 @@ elif a[:2] == ["agents", "show"]:
 elif a[:2] == ["agents", "stop"]:
     now["agents"][a[2]] |= {"state": "idle", "run": "stopped"}
     answer({"ok": True})
+elif a[:2] == ["agents", "message"]:
+    if (home / "refuses").exists():
+        stop("agent_not_found: No agent x: nothing was sent")
+    now["said"].append({"by": me, "how": "thread", "to": next(x["thread"]["id"] for x in now["agents"].values() if x["session"] == a[2]), "text": a[3], "agent": a[2]})
+    [awake(x) for x in now["agents"].values() if x["session"] == a[2]]
+    answer({"ok": True, "delivery": None if (home / "unread").exists() else {"state": "delivered", "at": None}})
 elif a[:2] == ["agents", "start"] and option("--thread"):
     if (home / "refuses").exists():
         stop("unknown_session: This Inbox has never seen session x: nothing was sent")
@@ -1566,7 +1572,10 @@ def own_watcher():
     more()
     t.until("one that asks in its window, and nobody sees it", lambda: said("part 2 is designing", "in its own window"))
     t.claude(c2={"status": "busy"}, c3={"status": None, "state": "done"})
+    t.agent("own-3", id="own-3", session="own-3", thread={"id": "msg_1"}, state="working", run=None, blocked=None, last_seen_at=None)   # it wrote in the main thread, and is not the main agent
+    (t.home / "unread").touch()
     t.until("one that has stopped", lambda: said("part 3 is designing", "it is stopped"))
+    (t.home / "unread").unlink()
     t.claude(c3={"status": "busy"}, c4={"status": "idle"})
     t.agent("lch_0", state="idle")
     t.until("one that rests", lambda: said("part 4 is designing", "it is idle"))
@@ -1591,6 +1600,11 @@ def own_watcher():
     if t.claude()["c1"]["times"] != 2:
         wrong.append("a part is started for an answer that it has")
     more()
+    if astray := [x for x in said() if x.get("agent") != "s-main"]:
+        wrong.append(f"what is for the main agent went to the thread, and there to whoever wrote last: {astray}")
+    there, kept = {x["id"]: x for x in t.inbox()["agents"].values()}, json.loads((t.folder / "parts.json").read_text())
+    if [a["id"] for a in program.leads(kept, there, "msg_1")] != ["lch_0"]:
+        wrong.append(f"a part counts as the main agent: {there}")
 
     # the end
     for n in "1234":

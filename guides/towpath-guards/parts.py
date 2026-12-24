@@ -1396,8 +1396,8 @@ def tell(thread, whom, text):
     elif why is None:
         print(f"Said to {'the main agent' if whom == 'main' else f'part {whom}'}, behind the ghost of the main thread")
     else:
-        out = json.loads(inbox("agents", "start", text, "--thread", place, "--json"))
-        print(f"Written into {'the main thread' if whom == 'main' else f'the thread of part {whom}'}, where the person sees it too, because {why}. It is {out['delivery']['state']}")
+        got = to_the_main_agent(thread.kept, place, text) if whom == "main" else json.loads(inbox("agents", "start", text, "--thread", place, "--json"))["delivery"]["state"]
+        print(f"Written into {'the main thread' if whom == 'main' else f'the thread of part {whom}'}, where the person sees it too, because {why}. It is {got}")
     if whom != "main" and now == "stopped":   # a message starts it again, but not when its session was removed
         if itself(thread.kept):   # nobody else starts it. What was said waits for it in the swarm
             try:
@@ -1929,11 +1929,11 @@ def watch(folder):
                 since[who] = now
             first = since.setdefault(who, now)
             count, told, _ = asked.get(who, (0, now, about))
-            if now - first < QUIET or count > 2 or count and (now - told < 2 * QUIET * count or main_works(there, main_inbox)):
+            if now - first < QUIET or count > 2 or count and (now - told < 2 * QUIET * count or main_works(kept, there, main_inbox)):
                 continue
             name = "The main agent" if who == "main" else f"Part {who}"
             what = what.replace("{seconds}", str(int(now - first)))
-            if who == "main" and count == 2 and heard(there, main_inbox, told):   # it was awake since, and has a reason, such as a person who said "not yet"
+            if who == "main" and count == 2 and heard(kept, there, main_inbox, told):   # it was awake since, and has a reason, such as a person who said "not yet"
                 asked[who] = (3, told, about)
                 continue
             asked[who] = (count + 1, told, about)
@@ -1988,13 +1988,25 @@ def wake_for_answer(kept, there, said, now, log):
                     log(f"part {n} could not be started again: {e}")
 
 
-def main_works(there, main_inbox):
-    return any((a.get("thread") or {}).get("id") == main_inbox and a["state"] == "working" for a in there.values())
+def leads(kept, there, main_inbox):
+    """The main agent among all agents. A part that wrote in the main thread stands there with the same thread"""
+    return [a for a in there.values() if (a.get("thread") or {}).get("id") == main_inbox and kept.get("sessions", {}).get(a["id"], "main") == "main"]
 
 
-def heard(there, main_inbox, told):
+def to_the_main_agent(kept, main_inbox, text):
+    """Writes to the main agent into the main thread. What is written only to the thread goes to the agent that wrote there last, and that can be a part"""
+    session = kept.get("names", {}).get("main", {}).get("session", "").rpartition(":")[2]
+    way = ["agents", "message", session, text] if itself(kept) and session else ["agents", "start", text, "--thread", main_inbox]
+    return (json.loads(inbox(*way, "--json")).get("delivery") or {}).get("state", "waiting")
+
+
+def main_works(kept, there, main_inbox):
+    return any(a["state"] == "working" for a in leads(kept, there, main_inbox))
+
+
+def heard(kept, there, main_inbox, told):
     """Whether the main agent did something after it was told"""
-    seen = [a["last_seen_at"] for a in there.values() if (a.get("thread") or {}).get("id") == main_inbox and a.get("last_seen_at") and does(a) == "idle"]
+    seen = [a["last_seen_at"] for a in leads(kept, there, main_inbox) if a.get("last_seen_at") and does(a) == "idle"]
     return any(datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp() > told + 1 for at in seen)
 
 
@@ -2010,7 +2022,7 @@ def standing(kept, there, main_inbox, said):
     """Who stands still although it is their turn: for each part, and for the main agent, (what tells one case from another, what is wrong, what helps)"""
     out, states = {}, kept.get("states", {})
     live = {n: s for n, s in states.items() if status(s) not in ("done", "dropped")}
-    leader = next((a for a in there.values() if (a.get("thread") or {}).get("id") == main_inbox), None)
+    leader = next(iter(leads(kept, there, main_inbox)), None)
     for n, state in live.items():
         mine = kept["parts"].get(n, {})
         if not mine.get("agents"):
@@ -2118,8 +2130,8 @@ def to_main(folder, main_inbox, text, log):
     """Wakes the main agent with a message into its thread. Says whether it went out"""
     log(text)
     try:
-        out = json.loads(inbox("agents", "start", f"For the main agent, from the watcher, which is a program: {text}", "--thread", main_inbox, "--json"))
-        log(f"the message is {out['delivery']['state']}")
+        kept = json.loads((folder / "parts.json").read_text())   # the main agent can have a new session by now
+        log(f"the message is {to_the_main_agent(kept, main_inbox, f'For the main agent, from the watcher, which is a program: {text}')}")
         return True
     except (Stop, subprocess.TimeoutExpired, ValueError) as e:
         log(f"refused: {e}")
