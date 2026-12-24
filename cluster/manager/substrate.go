@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -54,16 +56,17 @@ const (
 )
 
 type substrate struct {
-	control            ateapi.ControlClient
-	atespace, template string
-	egress             *ateapi.EgressPolicy
-	router             string
-	web                *http.Transport
+	control  ateapi.ControlClient
+	atespace string
+	template *ateapi.ActorTemplate
+	egress   *ateapi.EgressPolicy
+	router   string
+	web      *http.Transport
 }
 
 // newSubstrate logs in with the files that Kubernetes puts into the pod: ca.crt, token and credential-bundle.pem. It
 // renews them, so they are read again for each connection.
-func newSubstrate(dir, atespace, template, egressFile string) (*substrate, error) {
+func newSubstrate(dir, atespace, sandbox string) (*substrate, error) {
 	roots := func() (*x509.CertPool, error) {
 		pem, err := os.ReadFile(filepath.Join(dir, "ca.crt"))
 		pool := x509.NewCertPool()
@@ -83,14 +86,17 @@ func newSubstrate(dir, atespace, template, egressFile string) (*substrate, error
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(egressFile)
+	policy, template := &ateapi.EgressPolicy{}, &ateapi.ActorTemplate{}
+	if _, err := readInto(filepath.Join(sandbox, "egress.json"), policy); err != nil {
+		return nil, err
+	}
+	data, err := readInto(filepath.Join(sandbox, "template.json"), template)
 	if err != nil {
 		return nil, err
 	}
-	policy := &ateapi.EgressPolicy{}
-	if err := protojson.Unmarshal(data, policy); err != nil {
-		return nil, fmt.Errorf("%s: %w", egressFile, err)
-	}
+	// Substrate cannot change a template, so each content has a name of its own.
+	sum := sha256.Sum256(data)
+	template.Metadata = &ateapi.ResourceMetadata{Atespace: atespace, Name: "session-" + hex.EncodeToString(sum[:5])}
 	bundle := filepath.Join(dir, "credential-bundle.pem")
 	return &substrate{
 		control: ateapi.NewControlClient(conn), atespace: atespace, template: template, egress: policy,
@@ -103,6 +109,16 @@ func newSubstrate(dir, atespace, template, egressFile string) (*substrate, error
 			IdleConnTimeout: 90 * time.Second,
 		},
 	}, nil
+}
+
+func readInto(file string, into proto.Message) ([]byte, error) {
+	data, err := os.ReadFile(file)
+	if err == nil {
+		if err = protojson.Unmarshal(data, into); err != nil {
+			err = fmt.Errorf("%s: %w", file, err)
+		}
+	}
+	return data, err
 }
 
 type tokenFile string
@@ -127,7 +143,7 @@ const gitHubRules = `{"rules": [
 
 func (s *substrate) Create(ctx context.Context, name, account string) error {
 	_, err := s.control.CreateActor(ctx, &ateapi.CreateActorRequest{Actor: &ateapi.Actor{
-		Metadata: &ateapi.ResourceMetadata{Atespace: s.atespace, Name: name}, ActorTemplate: s.ref(s.template)}})
+		Metadata: &ateapi.ResourceMetadata{Atespace: s.atespace, Name: name}, ActorTemplate: s.ref(s.template.GetMetadata().GetName())}})
 	if err != nil {
 		return err
 	}

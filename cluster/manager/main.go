@@ -27,8 +27,7 @@ func main() {
 	memory := flag.Int("memory", 3072, "how many MiB a session may take. With less free on the server, none wakes to work")
 	login := flag.String("substrate", "/var/run/ate", "the files to log in to Substrate")
 	atespace := flag.String("atespace", "towpath", "where Substrate keeps the sandboxes")
-	template := flag.String("template", "", "the template of a sandbox")
-	egress := flag.String("egress", "/etc/towpath/egress.json", "what a sandbox may reach")
+	sandbox := flag.String("sandbox", "/etc/towpath", "the folder that says what a sandbox is made of, and what it may reach")
 	owner := flag.String("owner", "", "the login at Tailscale of the one person whom the page answers")
 	open := flag.Bool("open", false, "answer everybody who reaches loopback, for a cluster on your own computer")
 	inboxPort := flag.Int("inbox-port", 8081, "the port of the Inbox behind the same login, on loopback")
@@ -42,7 +41,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	boxes, err := newSubstrate(*login, *atespace, *template, *egress)
+	boxes, err := newSubstrate(*login, *atespace, *sandbox)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -66,6 +65,7 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Print("ready")
+	go m.Watch(ctx, func(ctx context.Context) []Need { return append(boxes.Missing(ctx), store.Missing(ctx, *atespace)...) })
 	m.Run(ctx, 2*time.Second)
 }
 

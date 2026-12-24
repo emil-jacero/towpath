@@ -81,6 +81,9 @@ type Manager struct {
 	hubSince time.Time
 	guests   map[*live]time.Time // who was woken for it, and when
 	met      map[*live]bool      // who was, or is
+
+	needs []Need // what is missing around Towpath
+	ready bool   // no session starts or wakes before
 }
 
 // Rules are the settings of the manager.
@@ -100,7 +103,7 @@ const (
 )
 
 func NewManager(boxes Sandboxes, hub Hub, store Store, rules Rules, listen func(int, http.Handler) (func(), error)) *Manager {
-	return &Manager{boxes: boxes, hub: hub, store: store, Rules: rules, listen: listen, threads: map[string]*live{}, guests: map[*live]time.Time{}, met: map[*live]bool{}}
+	return &Manager{boxes: boxes, hub: hub, store: store, Rules: rules, listen: listen, threads: map[string]*live{}, guests: map[*live]time.Time{}, met: map[*live]bool{}, ready: true}
 }
 
 // Run looks after all threads until ctx ends.

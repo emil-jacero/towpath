@@ -212,7 +212,7 @@ class Down(Case):
 class Rights(Case):
     def ask(self, **said):
         self.fake(lambda argv: next((v for k, v in said.items() if k in " ".join(argv)), ""))
-        return cluster.Towpath()
+        return cluster.Space()
 
     def test_none_is_said_in_words(self):
         self.assertFalse(self.ask(policy='atespace "towpath" has no access policy').allowed())
@@ -222,11 +222,35 @@ class Rights(Case):
         for members, role, fine in (([me], "editor", True), ([me, "user:x"], "editor", False), ([me], "owner", False), ([], "editor", False)):
             self.assertEqual(self.ask(policy=json.dumps({"bindings": [{"role": role, "members": members}]})).allowed(), fine, (members, role))
 
-    def test_a_template_that_is_not_ready_is_not_made_twice(self):
-        t = self.ask(templates=json.dumps({"actorTemplates": [{"metadata": {"name": "session-1"}}]}))
-        self.assertTrue(t.template({"template": "session-1"}))
-        self.assertFalse(t.ready({"template": "session-1"}))
-        self.assertFalse(self.ask(templates="{}").template({"template": "session-1"}))
+    def test_another_owner_is_replaced_and_the_space_is_made_once(self):
+        space = self.ask(policy=json.dumps({"bindings": [{"role": "owner", "members": ["user:x"]}]}), atespaces=json.dumps({"atespaces": [{"metadata": {"name": "towpath"}}]}))
+        space.do()
+        did = [" ".join(a[1:3]) for a, _ in self.calls if a[0].endswith("kubectl-ate") and a[1] != "get"]
+        self.assertEqual(did, ["delete access-policy", "create access-policy"])
+
+
+class Module(Case):
+    """How the command calls OPM, which takes the cluster of the person's own kubeconfig when nobody names another one"""
+    def test_only_this_cluster(self):
+        self.fake()
+        towpath = cluster.Towpath()
+        towpath.values = lambda: {"images": {"pod": "p", "sandbox": "s"}}
+        towpath.missing = lambda: []
+        towpath.do()
+        opm = [a for a, _ in self.calls if a[0] == "opm"]
+        self.assertEqual([a[1:3] for a in opm], [["controller", "install"], ["module", "apply"]])
+        for a in opm:
+            config = Path(a[a.index("--config") + 1])
+            self.assertIn(str(cluster.STATE / "kubeconfig"), config.read_text())
+            self.assertNotIn(".kube/config", config.read_text())
+
+    def test_what_is_missing_is_said(self):
+        self.fake(lambda argv: json.dumps({"ready": False, "needs": [{"what": "The router does not let it through."}]}) if "exec" in argv else "")
+        cluster.until = lambda what, *_: (_ for _ in ()).throw(cluster.Failed(f"{what} did not happen"))
+        towpath = cluster.Towpath()
+        towpath.values = lambda: {"images": {"pod": "p", "sandbox": "s"}}
+        with self.assertRaisesRegex(cluster.Failed, "The router does not let it through"):
+            towpath.do()
 
 
 class Walls(Case):
@@ -275,15 +299,8 @@ class Walls(Case):
 
 class Files(Case):
     def test_all_values_are_known(self):
-        values = dict(workers=4, places=3, memory=1, memory_bytes=1, idle="5m", who="-open", inbox_url="u", version="v", storage_class="", pod_image="p", sandbox_image="s", template="t")
-        for name in ("deploy/towpath.yaml", "deploy/template.yaml"):
-            self.assertNotIn("${", cluster.fill(name, **values))
-        for part in cluster.UP + cluster.DEPLOY:
-            if isinstance(part, cluster.Manifest):
-                self.assertNotIn("${", cluster.fill(part.file))
-
-    def test_a_dollar_sign_alone_stays(self):
-        self.assertIn("._-]*$'", cluster.fill("deploy/objects.yaml"))
+        for name in [p.file for p in cluster.UP + cluster.DEPLOY if isinstance(p, cluster.Manifest)] + ["substrate/secrets.yaml"]:
+            self.assertNotIn("${", cluster.fill(name))
 
     def test_every_image_is_pinned(self):
         self.assertTrue(all("@sha256:" in v for k, v in cluster.VERSIONS.items() if k.endswith("_image")))

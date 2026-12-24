@@ -78,6 +78,7 @@ function draw() {
   for (const s of document.querySelectorAll("section.page")) s.classList.toggle("on", s.id === section)
   for (const a of document.querySelectorAll(".nav a")) a.classList.toggle("on", a.hash === "#" + ({add: "projects", project: "projects"}[page] || page))
   drawPlaces()
+  drawNeeds()
   if (section === "threads") drawThreads()
   if (section === "projects") drawProjects()
   if (section === "project") drawProject(page === "add" ? null : name)
@@ -89,6 +90,21 @@ function drawPlaces() {
   $("places").replaceChildren(h("span", {"aria-hidden": "true"}, ...Array.from({length: n}, (_, i) => h("i", {class: i < taken ? "on" : ""}))),
     `${taken} of ${n} places in use` + (memory ? "" : " · the server has no memory for more"))
 }
+
+// What is missing around Towpath stands above every page, with one command for all of it.
+function drawNeeds() {
+  const {needs, ready} = all, box = $("needs"), command = needs.map(n => n.do).filter(Boolean).join("\n")
+  box.hidden = !needs.length
+  box.querySelector("h2").textContent = ready ? "Sessions run, but look at this" : command ? "No session can run yet. Whoever runs Substrate has to allow it" : "No session can run yet"
+  box.querySelector("ul").replaceChildren(...needs.map(n => h("li", {}, n.what)))
+  const pre = box.querySelector("pre")
+  if (pre.textContent !== command) pre.textContent = command // else a selection would be lost with each look
+  pre.hidden = $("copy").hidden = !command
+}
+$("copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("needs").querySelector("pre").textContent); $("copy").textContent = "Copied" } catch { getSelection().selectAllChildren($("needs").querySelector("pre")) }
+  setTimeout(() => $("copy").textContent = "Copy the command", 2000)
+})
 
 // ---- threads
 

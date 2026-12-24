@@ -93,9 +93,9 @@ def ate(*argv, **more):
     return run(STATE / "bin/kubectl-ate", *argv, env=ENV, **more)
 
 
-def applied(manifest):
+def applied(manifest, by="towpath"):
     """Whether the cluster holds just this. `kubectl diff` ends with 1 when it does not."""
-    return works("kubectl", "diff", "--server-side", "--field-manager=towpath", "-f", "-", stdin=manifest, env=ENV)
+    return works("kubectl", "diff", "--server-side", f"--field-manager={by}", "-f", "-", stdin=manifest, env=ENV)
 
 
 def apply(manifest):
@@ -318,25 +318,16 @@ class Tokens:
     def do(self):
         # What the page knows of a token stands beside it, because the manager cannot read the token itself.
         note = json.dumps({"name": "", "added": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
-        space = {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "towpath", "labels": {"ate.dev/api-access": "true"}}}
         # kubectl shows nothing of a Secret when it fails.
         apply("\n---\n".join(map(json.dumps, [
-            space, {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "towpath-tokens"}},
             {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "accounts", "namespace": "towpath"}, "data": {"claude": note}},
             {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "claude", "namespace": "towpath-tokens"}, "stringData": {"token": tokens()["claude"]}}])))
 
 
-class Towpath:
-    name = "Towpath"
-
-    def values(self):
-        images = Images()
-        v = {"workers": PLACES + 1, "places": PLACES - 1, "memory": MEMORY, "memory_bytes": (MEMORY - 256) * 1024 * 1024, "idle": os.environ.get("TOWPATH_IDLE", "5m"),
-             "who": "-open", "inbox_url": f"http://localhost:{INBOX}", "version": f"Substrate {VERSIONS['substrate']}, Claude Code {VERSIONS['claude']}",
-             "storage_class": "", "pod_image": images.ref("pod"), "sandbox_image": images.ref("sandbox")}
-        # Substrate cannot change a template, so each content has a name of its own.
-        v["template"] = "session-" + hashlib.sha256(fill("deploy/template.yaml", template="", **v).encode()).hexdigest()[:10]
-        return v
+class Space:
+    """What whoever runs a Substrate allows Towpath there. In this cluster that is this command. In another one the page of
+    Towpath says what is missing, with the command for it."""
+    name = "room in Substrate"
 
     def listed(self, what, key):
         """What Substrate has of a kind. It says "none" in words and leaves an empty list out."""
@@ -349,40 +340,67 @@ class Towpath:
         """Whether the manager, and nobody else, may start sandboxes here."""
         return self.listed("access-policy", "bindings") == [{"role": "editor", "members": ["user:system:serviceaccount:towpath:manager"]}]
 
-    def secrets_rule(self):
-        return kubectl("get", "configmap", "k8s-credential-provider-namespace-policy", "--namespace", "ate-system", "--ignore-not-found", "--output", "jsonpath={.data}")
-
-    def template(self, v):
-        return next((t for t in self.listed("actor-templates", "actorTemplates") if t["metadata"]["name"] == v["template"]), None)
-
-    def ready(self, v):
-        """Substrate starts a template once and keeps that start, before the first session can use it."""
-        return bool((self.template(v) or {}).get("status"))
-
     def ok(self):
-        v = self.values()
-        return (bool(v["pod_image"] and v["sandbox_image"]) and applied(fill("deploy/towpath.yaml", **v)) and self.allowed() and self.ready(v) and
-                works("kubectl", "rollout", "status", "deployment/towpath", "--namespace", "towpath", "--timeout=1s", env=ENV))
+        return self.allowed() and applied(fill("substrate/secrets.yaml"))
 
     def do(self):
-        v = self.values()
-        # The rights come first, because the manager stops without them.
         if not any(a["metadata"]["name"] == "towpath" for a in self.listed("atespaces", "atespaces")):
             ate("create", "atespace", "towpath")
         if not self.allowed():
             if self.listed("access-policy", "bindings"):  # Substrate replaces one only when its number is given
                 ate("delete", "access-policy", "--atespace", "towpath")
-            ate("create", "access-policy", "--atespace", "towpath", "--filename", TOP / "deploy/access.yaml")
-        before = self.secrets_rule()
-        apply(fill("deploy/towpath.yaml", **v))
-        if self.secrets_rule() != before:
+            ate("create", "access-policy", "--atespace", "towpath", "--filename", TOP / "substrate/access.yaml")
+        if not applied(fill("substrate/secrets.yaml")):
+            apply(fill("substrate/secrets.yaml"))
             # Kubernetes brings a changed rule into a running pod only after a minute or two. Until then Claude gets no login.
             kubectl("rollout", "restart", "deployment/k8s-credential-provider", "--namespace", "ate-system")
             kubectl("rollout", "status", "deployment/k8s-credential-provider", "--namespace", "ate-system", "--timeout=120s", wait=150)
-        if not self.template(v):
-            ate("create", "actor-template", "--filename", "-", stdin=fill("deploy/template.yaml", **v))
-        until("the first start of the sandbox", lambda: self.ready(v), 300)
+
+
+class Towpath:
+    """The OPM module, as in every other cluster."""
+    name = "Towpath"
+
+    def values(self):
+        images = Images()
+        return {"images": {"pod": images.ref("pod"), "sandbox": images.ref("sandbox")}, "open": True, "places": PLACES - 1, "memory": MEMORY,
+                "idle": os.environ.get("TOWPATH_IDLE", "5m"), "inboxURL": f"http://localhost:{INBOX}",
+                "storage": {"class": ""},  # the volume is there already
+                "substrate": {"version": VERSIONS["substrate"]}, "about": f"Substrate {VERSIONS['substrate']}, Claude Code {VERSIONS['claude']}"}
+
+    def opm(self, *argv, **more):
+        """OPM takes the cluster of ~/.kube/config by itself, so it gets a configuration that knows only this one."""
+        config = STATE / "opm.cue"
+        config.write_text("package config\n\nconfig: " + json.dumps({
+            "registry": "opmodel.dev=ghcr.io/open-platform-model,registry.cue.works", "kubernetes": {"kubeconfig": ENV["KUBECONFIG"]}}) + "\n")
+        return run("opm", *argv, "--config", config, env={**ENV, "OPM_REGISTRY": ""}, **more)
+
+    def module(self, what, *more):
+        values = STATE / "values.cue"
+        values.write_text("package values\n\nvalues: " + json.dumps(self.values(), indent=2) + "\n")
+        return self.opm("module", what, TOP / "module", "--name", "towpath", "--namespace", "towpath", "--values", values, *more)
+
+    def missing(self):
+        """What the manager itself misses, in its own words."""
+        try:
+            said = json.loads(kubectl("exec", "--namespace", "towpath", "deployment/towpath", "--container", "manager", "--", "curl", "-sS", "--max-time", "10", "http://127.0.0.1:8080/api/state"))
+        except (Failed, json.JSONDecodeError):
+            return ["Its page does not answer."]
+        return [] if said["ready"] else [n["what"] for n in said["needs"]]
+
+    def ok(self):
+        return (all(self.values()["images"].values()) and works("kubectl", "get", "crd", "moduleinstances.opmodel.dev", env=ENV) and
+                applied(self.module("build"), "opm-cli") and
+                works("kubectl", "rollout", "status", "deployment/towpath", "--namespace", "towpath", "--timeout=1s", env=ENV) and not self.missing())
+
+    def do(self):
+        self.opm("controller", "install", "--crds-only")
+        self.module("apply")
         kubectl("rollout", "status", "deployment/towpath", "--namespace", "towpath", "--timeout=240s", wait=300)
+        try:
+            until("the first start of a sandbox", lambda: not self.missing(), 300)
+        except Failed as e:
+            raise Failed(f"{e}. " + " ".join(self.missing()))
 
 
 UP = [
@@ -390,13 +408,8 @@ UP = [
     Manifest("room for Substrate", "substrate/before.yaml"),
     Manifest("storage", "substrate/storage-here.yaml", ("wait", "job/bucket", "--namespace", "storage", "--for=condition=Complete")),
     Substrate(),
-    Manifest("walls of the gateway", "substrate/gateway.yaml"),
 ]
-DEPLOY = [
-    Tokens(), Images(),
-    Manifest("projects and threads", "deploy/objects.yaml", ("wait", "crd/projects.towpath.jacero.se", "crd/threads.towpath.jacero.se", "--for=condition=Established")),
-    Towpath(),
-]
+DEPLOY = [Images(), Space(), Towpath(), Tokens()]
 
 
 # ---- the commands
@@ -542,14 +555,14 @@ def main(argv):
         return 2
     try:
         if what in ("check", "down"):
-            need("docker", "kubectl", "talosctl", "curl")
+            need("docker", "kubectl", "talosctl", "curl", "opm")
             return check() if what == "check" else down("--yes" in flags)
         if what == "open":
             need("kubectl")
             if not works("kubectl", "get", "deployment/towpath", "--namespace", "towpath", env=ENV):
                 raise Refused("Towpath does not run here. First: towpath cluster up --here, and then: towpath cluster deploy --here")
             return reach()
-        need("docker", "kubectl", "talosctl", "git", "curl")
+        need("docker", "kubectl", "talosctl", "git", "curl", *(["opm"] if what == "deploy" else []))
         STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
         with open(STATE.parent / "here.lock", "w") as lock:
             try:

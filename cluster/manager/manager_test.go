@@ -29,6 +29,7 @@ type fake struct {
 	falls func() // what happens while a sandbox falls asleep
 	said  string // what a check found
 	asked func() // what happens while a session is asked what it does
+	walls func() string
 	// passes takes the connection of a terminal.
 	passes func(r *http.Request) (*http.Response, error)
 }
@@ -117,6 +118,8 @@ func (f *fake) Do(n string, r *http.Request) (*http.Response, error) {
 		code = 400
 	case r.URL.Path == "/state":
 		body = io.NopCloser(strings.NewReader(fmt.Sprintf(`{"state":%q,"busy":%t,"thread":"swap","phase":"Build"}`, state, state == "works" || state == "starting")))
+	case r.URL.Path == "/walls" && f.walls != nil:
+		body = io.NopCloser(strings.NewReader(f.walls()))
 	case r.URL.Path == "/check":
 		body = io.NopCloser(strings.NewReader(f.said))
 	case r.URL.Path == "/offer":

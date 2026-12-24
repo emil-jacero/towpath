@@ -14,6 +14,9 @@ import (
 func (m *Manager) give(ctx context.Context) {
 	m.moves.Lock()
 	defer m.moves.Unlock()
+	if _, ready := m.Ready(); !ready {
+		return
+	}
 	for {
 		m.mu.Lock()
 		var next *live

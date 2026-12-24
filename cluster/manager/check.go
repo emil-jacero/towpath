@@ -50,7 +50,7 @@ func (m *Manager) nextCheck(ctx context.Context) error {
 		if !m.checks(p) {
 			continue
 		}
-		if !m.Memory() {
+		if _, ready := m.Ready(); !ready || !m.Memory() {
 			return nil
 		}
 		box, mine := m.checkPlace(p.Name)
@@ -151,10 +151,21 @@ func (m *Manager) checkStarts(ctx context.Context, box, account string) error {
 
 // Walls lets a sandbox try to get out, and to find a token. Without a thread it gets one of its own, and Claude Code asks
 // something there. What the sandbox says is passed on as it is: who asked knows which address may answer.
-func (m *Manager) Walls(ctx context.Context, thread, account string, targets []string) (said json.RawMessage, err error) {
+func (m *Manager) Walls(ctx context.Context, thread, account string, targets []string) (json.RawMessage, error) {
+	if needs, ready := m.Ready(); !ready {
+		why := "no session can run here yet"
+		for _, n := range needs {
+			why += ". " + n.What
+		}
+		return nil, Refused(why)
+	}
+	return m.try(ctx, thread, account, map[string]any{"targets": targets, "claude": thread == ""})
+}
+
+func (m *Manager) try(ctx context.Context, thread, account string, what map[string]any) (said json.RawMessage, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	body, err := json.Marshal(map[string]any{"targets": targets, "claude": thread == ""})
+	body, err := json.Marshal(what)
 	if err != nil {
 		return nil, err
 	}

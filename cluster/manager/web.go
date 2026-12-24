@@ -265,7 +265,8 @@ func (w *web) state(rw http.ResponseWriter, r *http.Request) {
 	w.mu.Lock()
 	taken := w.taken(working)
 	w.mu.Unlock()
-	reply(rw, http.StatusOK, map[string]any{"projects": ps, "threads": ts, "accounts": accounts, "inbox": w.InboxURL, "about": w.about,
+	needs, ready := w.Ready()
+	reply(rw, http.StatusOK, map[string]any{"needs": append([]Need{}, needs...), "ready": ready, "projects": ps, "threads": ts, "accounts": accounts, "inbox": w.InboxURL, "about": w.about,
 		"places": map[string]any{"all": w.Places, "taken": taken, "idle": w.Idle.Seconds(), "memory": w.Memory()}})
 }
 

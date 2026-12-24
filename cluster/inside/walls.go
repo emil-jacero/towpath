@@ -48,6 +48,7 @@ type Search struct {
 func (s *server) walls(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Targets []string `json:"targets"` // host:port
+		Doors   bool     `json:"doors"`   // only them, and no search for tokens
 		Claude  bool     `json:"claude"`  // let Claude Code ask something meanwhile, so that a token had a reason to be here
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<18)).Decode(&in); err != nil {
@@ -65,6 +66,10 @@ func (s *server) walls(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	all.Wait()
+	if in.Doors {
+		answer(w, 200, map[string]any{"knocks": knocks})
+		return
+	}
 	found, err := s.search(r.Context(), in.Claude)
 	if err != nil {
 		refuse(w, 500, err.Error())
@@ -353,7 +358,7 @@ func (r region) read(mem io.ReaderAt, used func() int64, spare func() int64, not
 			before = now
 		}
 	}
-	return max(0, left)
+	return 0 // enough was seen, or all of the region
 }
 
 // spare is how much memory the sandbox can still take.

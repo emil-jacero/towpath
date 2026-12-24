@@ -23,7 +23,7 @@ import (
 	"k8s.io/client-go/tools/cache"
 )
 
-// The two objects of ../deploy/objects.yaml, as far as the manager reads them.
+// The two objects of ../module/crds.cue, as far as the manager reads them.
 var (
 	group    = schema.GroupVersion{Group: "towpath.jacero.se", Version: "v1alpha1"}
 	projects = group.WithResource("projects")
@@ -407,7 +407,7 @@ func (k *kubernetes) create(ctx context.Context, kind schema.GroupVersionResourc
 }
 
 // refused takes the words for the person out of what Kubernetes says when it refuses something. The rules, with their
-// words, stand in ../deploy/objects.yaml, so that they hold for everybody who writes such an object.
+// words, stand in ../module/crds.cue, so that they hold for everybody who writes such an object.
 func refused(err error) error {
 	switch {
 	case err == nil:

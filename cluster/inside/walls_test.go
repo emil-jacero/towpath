@@ -98,6 +98,12 @@ func TestOnlyMemoryInUseIsRead(t *testing.T) {
 	if left, read := try(func() int64 { return keepFree - 1 }, 0); left != step || read != 0 {
 		t.Errorf("with no memory left: %d left, %d pieces read", left, read)
 	}
+	// The process takes more memory by itself while it is read.
+	s, grown := &sparse{used: map[int64]bool{0: true, 9: true}}, int64(0)
+	growing := func() int64 { grown += step / 2; return s.now() + grown }
+	if left := (region{0, 10 * step, 2 * step}).read(s, growing, plenty, func(int64, []string) {}); left != 0 || s.read < 10*step {
+		t.Errorf("all of it was read, %d bytes, and %d are said to be left", s.read, left)
+	}
 }
 
 func TestTokensIn(t *testing.T) {
