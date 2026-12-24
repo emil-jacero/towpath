@@ -2,9 +2,11 @@
 
 Each field with its values, the default in bold, and the day on which it came to the main branch of Towpath. One that is added gets a later day than all others here, because the setup knows by it what is new. What a wrong value does is said by `repo.py settings --file <path>`. The whole reference: https://github.com/emil-jacero/towpath/blob/main/docs/configuration.md
 
-A field stands under `[default]` for all work, such as `[default.ship]` for `ship.review`. It can also stand under a kind of work that the repo names itself, such as `[docs]` with `when = "only documents change"`, and `[docs.ship]`. Only `design` and `workspace` have a table of their own, `[design]` and `[workspace]`, for all work.
+A field stands under `[default]` for all work, such as `[default.ship]` for `ship.review`. It can also stand under a kind of work that the repo names itself, such as `[docs]` with `when = "only documents change"`, and `[docs.ship]`. Only `design`, `workspace` and `cluster` have a table of their own, such as `[design]`, for all work.
 
 **`[workspace]` counts only in the folder that holds several repos,** and says how [large work across them](https://github.com/emil-jacero/towpath/blob/main/docs/large-work.md) is held together. In any other repo its fields are neither suggested nor named as new.
+
+**`[cluster]` counts only for sessions that run in a cluster.** Suggest it, and name it as new, only when the person runs Towpath in one.
 
 | Field | Values | What it changes for the person | Since |
 | --- | --- | --- | --- |
@@ -26,3 +28,4 @@ A field stands under `[default]` for all work, such as `[default.ship]` for `shi
 | `workspace.at_once` | a number from 1 on. **`2`** | How many parts build and check at the same time. More is quicker, costs more at once and brings more to look at on one day | 2026-12-24 |
 | `workspace.list` | **`file`**, `issue`, `store` | Where the list of the parts stands: in the thread folder on this computer, in an issue on GitHub that others can read too, or in an entry of an OpenSpec store | 2026-12-24 |
 | `workspace.place` | text. **None** | Only for the last two, and they need it: the repo as `owner/repo`, or the name of the store | 2026-12-24 |
+| `cluster.setup` | text. **None** | The command that makes a fresh copy of the repo ready in a sandbox, such as `mise install`. Without it, the session has to find out by itself which tools are missing | 2026-12-24 |

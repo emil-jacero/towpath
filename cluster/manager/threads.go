@@ -9,189 +9,401 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log"
 	"net/http"
-	"os"
-	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 )
 
-// Thread is what is kept of a thread. The rest is asked from its sandbox.
-type Thread struct {
-	ID    string    `json:"id"` // also the name of the sandbox. Never used twice
-	Repo  string    `json:"repo"`
-	Idea  string    `json:"idea"`
-	Port  int       `json:"port"` // where the Inbox of the cluster finds the Inbox of this thread
-	Model string    `json:"model,omitempty"`
-	Began time.Time `json:"began"`
-	// Linked says that the Inbox of the cluster knows the one of this thread.
-	Linked bool `json:"linked"`
-}
-
-// What the session is doing, as `inside` says it.
+// Doing is what the session does, as `inside` says it.
 type Doing struct {
-	State string    `json:"state"`
-	Since time.Time `json:"since"`
-	Busy  bool      `json:"busy"` // it must not fall asleep now
-	Step  string    `json:"step,omitempty"`
-	Error string    `json:"error,omitempty"`
+	State     string    `json:"state"`
+	Since     time.Time `json:"since"`
+	Busy      bool      `json:"busy"` // something would break off if it fell asleep now
+	Step      string    `json:"step"`
+	Error     string    `json:"error"`
+	Thread    string    `json:"thread"`
+	Phase     string    `json:"phase"`
+	Questions int       `json:"questions"`
+	Notes     []string  `json:"notes"`
 }
 
+// A place is a worker of Substrate, and a session that is awake has one. Most are for work. The last one is only for
+// reading: there a question can be opened while all others work, and an answer is held back until a place for work is free.
+type place int
+
+const (
+	asleep place = iota
+	reading
+	working
+)
+
+// live is a thread that is not closed. Its fields are guarded by Manager.mu, but for `box`.
 type live struct {
 	Thread
-	mu     sync.Mutex // held while the sandbox falls asleep or wakes
-	awake  bool
-	quiet  time.Time // since when nobody needed the session, as far as the manager saw
+	box sync.Mutex // held while something is asked from the sandbox, or it falls asleep or wakes. Taken before Manager.mu
+
+	place  place
+	got    time.Time // since when it has its place
+	wants  time.Time // since when it waits for a place for work. Zero: it does not
+	quiet  time.Time // since when nobody needed it, as far as the manager saw
 	doing  Doing
 	ctx    context.Context // ends when the sandbox falls asleep, and takes open streams with it
 	cancel context.CancelFunc
 	seen   window
+	listed time.Time // when the Inbox of the cluster last read its list
+	shut   func()    // closes its port
+	told   bool      // the store knows its Status
 }
 
 type Manager struct {
-	boxes  Sandboxes
-	file   string
-	idle   time.Duration
-	hub    Hub
-	listen func(port int, h http.Handler) error
+	boxes Sandboxes
+	hub   Hub
+	store Store
+	Rules
+	listen func(port int, h http.Handler) (shut func(), err error)
 
-	starting sync.Mutex // one start at a time, so that no two threads get the same port
-	mu       sync.Mutex // also for Linked, which is written while both locks are held
-	threads  map[string]*live
+	moves   sync.Mutex // held while places are given and taken, so that no two sessions get the same one. Taken first
+	mu      sync.Mutex
+	threads map[string]*live
+
+	// After each start of the Inbox: see greet.
+	hubRun   string
+	hubSince time.Time
+	guests   map[*live]time.Time // who was woken for it, and when
+	met      map[*live]bool      // who was, or is
 }
 
-const firstPort = 4100
+// Rules are the settings of the manager.
+type Rules struct {
+	Places int           // for work. One more is for reading
+	Idle   time.Duration // how long a session does nothing before it sleeps
+	Grace  time.Duration // how long a session that just got a place keeps it, although others wait
+	Hold   time.Duration // how long an answer is held here before the Inbox is told to keep it
+	Memory func() bool   // whether the server has room for one more session
+}
 
-func NewManager(boxes Sandboxes, hub Hub, dir string, idle time.Duration, listen func(int, http.Handler) error) (*Manager, error) {
-	m := &Manager{boxes: boxes, file: filepath.Join(dir, "threads.json"), idle: idle, hub: hub, listen: listen, threads: map[string]*live{}}
-	data, err := os.ReadFile(m.file)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
-	var kept []Thread
-	if len(data) > 0 {
-		if err := json.Unmarshal(data, &kept); err != nil {
-			return nil, fmt.Errorf("%s: %w", m.file, err)
+const (
+	firstPort = 4101
+	noProject = "project" // the step at which a thread fails without one
+)
+
+func NewManager(boxes Sandboxes, hub Hub, store Store, rules Rules, listen func(int, http.Handler) (func(), error)) *Manager {
+	return &Manager{boxes: boxes, hub: hub, store: store, Rules: rules, listen: listen, threads: map[string]*live{}, guests: map[*live]time.Time{}, met: map[*live]bool{}}
+}
+
+// Run looks after all threads until ctx ends.
+func (m *Manager) Run(ctx context.Context, every time.Duration) {
+	for n := 0; ; n++ {
+		if err := m.Turn(ctx, n%30 == 0); err != nil {
+			log.Print(err)
+		}
+		pause := every
+		m.mu.Lock()
+		if len(m.guests) > 0 {
+			pause = min(every, 250*time.Millisecond) // others wait for their places
+		}
+		m.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(pause):
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	awake, err := boxes.Awake(ctx)
+}
+
+// Turn does once all that there is to do. With `compare` it also asks Substrate which sandboxes run.
+func (m *Manager) Turn(ctx context.Context, compare bool) error {
+	errs := []error{m.gather(ctx), m.store.Tend(ctx)}
+	if compare {
+		errs = append(errs, m.compare(ctx))
+	}
+	var all sync.WaitGroup
+	for _, l := range m.all() {
+		all.Go(func() {
+			if err := m.look(ctx, l); err != nil {
+				log.Printf("%s: %v", l.Name, err)
+			}
+		})
+	}
+	all.Wait()
+	m.give(ctx)
+	m.greet(ctx)
+	for _, l := range m.all() {
+		errs = append(errs, m.tell(ctx, l))
+	}
+	return errors.Join(errs...)
+}
+
+// gather takes in what changed in the store: new threads, closed ones, and ones that are gone.
+func (m *Manager) gather(ctx context.Context) error {
+	kept, err := m.store.Threads(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
+	var errs []error
+	there := map[string]bool{}
 	for _, t := range kept {
-		if err := m.add(t, awake[t.ID]); err != nil {
-			return nil, err
+		m.mu.Lock()
+		l := m.threads[t.Name]
+		m.mu.Unlock()
+		switch {
+		case t.Closed && t.Status.State == Closed && l == nil:
+			errs = append(errs, m.store.Forget(ctx, t.Name))
+		case t.Closed:
+			errs = append(errs, m.close(ctx, t, l))
+		case l == nil:
+			errs = append(errs, m.add(ctx, t))
+		default:
+			errs = append(errs, m.again(ctx, l))
+		}
+		there[t.Name] = true
+	}
+	for _, l := range m.all() {
+		if !there[l.Name] {
+			errs = append(errs, m.close(ctx, l.Thread, l))
 		}
 	}
-	return m, nil
+	return errors.Join(errs...)
 }
 
-func (m *Manager) add(t Thread, awake bool) error {
-	l := &live{Thread: t}
-	l.turn(awake)
-	if err := m.listen(t.Port, m.between(l)); err != nil {
-		return err
+func (m *Manager) add(ctx context.Context, t Thread) error {
+	l := &live{Thread: t, shut: func() {}}
+	l.ctx, l.cancel = context.WithCancel(context.Background())
+	l.quiet = time.Now()
+	l.doing = Doing{State: t.Status.State, Since: t.Status.Since, Step: t.Status.Step, Error: t.Status.Error, Thread: t.Status.Title, Phase: t.Status.Phase, Notes: t.Status.Notes}
+	if t.Status.Sandbox != "" {
+		if t.Status.State == WaitsForPlace {
+			l.doing.State = Idle // what it waited for knocks again
+		}
+		shut, err := m.listen(t.Status.Port, m.between(l, t.Status.Sandbox, t.Status.Port))
+		if err != nil {
+			return err
+		}
+		l.shut = shut
+	} else if t.Status.State != Failed {
+		l.wants = t.Began
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.threads[t.ID] = l
+	m.threads[t.Name] = l
 	return nil
 }
 
-// turn notes that the sandbox is awake or asleep from now on. The caller holds l.mu, or is the only one who knows l.
-func (l *live) turn(awake bool) {
-	l.awake, l.quiet = awake, time.Now()
-	if l.cancel != nil {
-		l.cancel()
+// again lets a thread wait for a place that failed only because its project was not there yet. Who writes both into the
+// cluster at once does not say in which order they arrive.
+func (m *Manager) again(ctx context.Context, l *live) error {
+	m.mu.Lock()
+	failed := l.doing.State == Failed && l.doing.Step == noProject
+	m.mu.Unlock()
+	if !failed {
+		return nil
 	}
-	l.ctx, l.cancel = context.WithCancel(context.Background())
-	if !awake {
+	_, there, err := m.store.Project(ctx, l.Project)
+	if there {
+		m.mu.Lock()
+		l.doing, l.wants = Doing{}, l.Began
+		m.mu.Unlock()
+	}
+	return err
+}
+
+// close takes the sandbox away. The thread stays in the store, unless it was removed there.
+func (m *Manager) close(ctx context.Context, t Thread, l *live) error {
+	m.moves.Lock()
+	defer m.moves.Unlock()
+	if l != nil {
+		l.box.Lock()
+		defer l.box.Unlock()
+		m.mu.Lock()
+		t = l.Thread
+		l.cancel()
+		m.mu.Unlock()
+	}
+	if t.Status.Linked {
+		if err := m.hub.Unlink(ctx, t.Status.Port); err != nil {
+			log.Printf("%s: %v", t.Name, err)
+		}
+	}
+	if t.Status.Sandbox != "" {
+		if err := m.boxes.Delete(ctx, t.Status.Sandbox); err != nil {
+			return fmt.Errorf("%s: its sandbox is still there: %w", t.Name, err)
+		}
+	}
+	m.mu.Lock()
+	delete(m.threads, t.Name)
+	delete(m.guests, l)
+	delete(m.met, l)
+	m.mu.Unlock()
+	if l != nil {
+		l.shut()
+	}
+	if err := m.store.SaveStatus(ctx, t.Name, Status{State: Closed, Since: time.Now().UTC(), Title: t.Status.Title, Phase: t.Status.Phase}); err != nil {
+		return err
+	}
+	log.Printf("%s is closed", t.Name)
+	return m.store.Forget(ctx, t.Name)
+}
+
+// compare corrects what the manager believes about its sandboxes, after its own start and when Substrate did something by
+// itself. What was left halfway is brought to its end.
+func (m *Manager) compare(ctx context.Context) error {
+	m.moves.Lock()
+	defer m.moves.Unlock()
+	found, err := m.boxes.Look(ctx)
+	if err != nil {
+		return err
+	}
+	for _, l := range m.all() {
+		m.mu.Lock()
+		box, on := l.Status.Sandbox, l.place != asleep
+		m.mu.Unlock()
+		if box == "" {
+			continue
+		}
+		f, there := found[box]
+		if !there {
+			f = Found{Is: broken, Why: "it is not there any more"}
+		}
+		switch f.Is {
+		case fallsAsleep:
+			log.Printf("%s was left while it fell asleep", l.Name)
+			err = m.boxes.Sleep(ctx, box)
+		case wakesUp:
+			log.Printf("%s was left while it woke", l.Name)
+			err = m.boxes.Wake(ctx, box)
+		}
+		if err != nil {
+			log.Printf("%s: %v", l.Name, err)
+			err = nil
+			continue
+		}
+		m.mu.Lock()
+		switch up := f.Is == runs || f.Is == wakesUp; {
+		case up && !on:
+			log.Printf("%s is awake already", l.Name)
+			to := reading
+			if m.taken(working) < m.Places {
+				to = working
+			}
+			m.turn(l, to)
+		case !up && on:
+			log.Printf("%s fell asleep by itself", l.Name)
+			m.turn(l, asleep)
+		}
+		if f.Is == broken && (l.doing.State != Failed || l.doing.Step != "sandbox") {
+			log.Printf("%s: its sandbox broke: %s", l.Name, f.Why)
+			l.doing, l.wants = Doing{State: Failed, Step: "sandbox", Error: f.Why, Thread: l.doing.Thread, Phase: l.doing.Phase, Notes: l.doing.Notes}, time.Time{}
+		}
+		m.mu.Unlock()
+	}
+	return nil
+}
+
+// turn notes a new place. The caller holds m.mu.
+func (m *Manager) turn(l *live, to place) {
+	if (l.place == asleep) != (to == asleep) {
+		l.cancel()
+		l.ctx, l.cancel = context.WithCancel(context.Background())
+	}
+	l.place, l.got, l.quiet = to, time.Now(), time.Now()
+	if to == asleep {
 		l.seen.sleep(time.Now())
 	}
+	if to == working {
+		l.wants = time.Time{}
+	}
 }
 
-func (m *Manager) save() error {
+func (m *Manager) taken(p place) int {
+	n := 0
+	for _, l := range m.threads {
+		if l.place == p {
+			n++
+		}
+	}
+	return n
+}
+
+func (m *Manager) sorted() []*live {
+	all := make([]*live, 0, len(m.threads))
+	for _, l := range m.threads {
+		all = append(all, l)
+	}
+	sort.Slice(all, func(i, j int) bool {
+		if all[i].Began.Equal(all[j].Began) {
+			return all[i].Name < all[j].Name
+		}
+		return all[i].Began.Before(all[j].Began)
+	})
+	return all
+}
+
+func (m *Manager) all() []*live {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	kept := make([]Thread, 0, len(m.threads))
-	for _, l := range m.threads {
-		kept = append(kept, l.Thread)
-	}
-	sort.Slice(kept, func(i, j int) bool { return kept[i].Began.Before(kept[j].Began) })
-	data, err := json.MarshalIndent(kept, "", " ")
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(m.file+".new", data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(m.file+".new", m.file)
+	return m.sorted()
 }
 
-// Start makes a sandbox and begins the thread in it. It comes back when the sandbox has taken the thread on. What the
-// session does then stands in its state.
-func (m *Manager) Start(ctx context.Context, repo, idea, model string) (Thread, error) {
-	m.starting.Lock()
-	defer m.starting.Unlock()
-	id := make([]byte, 8)
-	if _, err := rand.Read(id); err != nil {
-		return Thread{}, err
+// look asks a session that is awake what it does, links its Inbox, and puts it to sleep when it has nothing to do.
+func (m *Manager) look(ctx context.Context, l *live) error {
+	var now Doing
+	if awake, err := m.ask(ctx, l, "GET", "/state", nil, &now); !awake || err != nil {
+		return err
 	}
-	t := Thread{ID: "t-" + hex.EncodeToString(id), Repo: repo, Idea: idea, Model: model, Began: time.Now().UTC(), Port: m.freePort()}
-	if err := m.boxes.Create(ctx, t.ID); err != nil {
-		return Thread{}, fmt.Errorf("the sandbox could not be made: %w", err)
+	m.mu.Lock()
+	l.doing = now
+	if now.Busy {
+		l.quiet = time.Now()
 	}
-	undo := func(err error) (Thread, error) {
+	link := !l.Status.Linked && now.State != "starting" && now.State != "waiting" && (now.State != Failed || now.Step == "turn")
+	tired := time.Since(l.quiet) >= m.Idle && l.wants.IsZero()
+	m.mu.Unlock()
+	if link {
+		var offer struct{ Code string }
+		if awake, err := m.ask(ctx, l, "POST", "/offer", nil, &offer); !awake || err != nil {
+			return err
+		}
+		if err := m.hub.Link(ctx, offer.Code, l.Status.Port); err != nil {
+			return fmt.Errorf("its Inbox could not be linked: %w", err)
+		}
 		m.mu.Lock()
-		delete(m.threads, t.ID)
+		l.Status.Linked = true
 		m.mu.Unlock()
-		return Thread{}, errors.Join(err, m.boxes.Delete(context.WithoutCancel(ctx), t.ID), m.save())
+		return nil
 	}
-	if err := m.boxes.Wake(ctx, t.ID); err != nil {
-		return undo(fmt.Errorf("the sandbox did not start: %w", err))
+	if tired {
+		m.moves.Lock()
+		defer m.moves.Unlock()
+		return m.sleep(ctx, l, func() bool { return time.Since(l.quiet) >= m.Idle })
 	}
-	body, err := json.Marshal(map[string]any{"repo": repo, "idea": idea, "inbox_port": t.Port, "model": model})
-	if err != nil {
-		return undo(err)
-	}
-	if err := m.ask(ctx, t.ID, "POST", "/start", body, nil); err != nil {
-		return undo(err)
-	}
-	if err := m.add(t, true); err != nil {
-		return undo(err)
-	}
-	return t, m.save()
+	return nil
 }
 
-func (m *Manager) freePort() int {
+// ask calls `inside` in a sandbox, when it is awake. Substrate wakes a sleeping one for any call, so none may go there.
+func (m *Manager) ask(ctx context.Context, l *live, method, path string, body []byte, into any) (awake bool, err error) {
+	l.box.Lock()
+	defer l.box.Unlock()
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	taken := map[int]bool{}
-	for _, l := range m.threads {
-		taken[l.Port] = true
+	awake = l.place != asleep
+	m.mu.Unlock()
+	if !awake {
+		return false, nil
 	}
-	port := firstPort + 1
-	for taken[port] {
-		port++
-	}
-	return port
+	return true, m.call(ctx, l.Status.Sandbox, method, path, body, into)
 }
 
-// ask calls `inside` in a sandbox that is awake.
-func (m *Manager) ask(ctx context.Context, id, method, path string, body []byte, into any) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+func (m *Manager) call(ctx context.Context, sandbox, method, path string, body []byte, into any) error {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, "http://inside"+path, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
-	res, err := m.boxes.Do(id, req)
+	res, err := m.boxes.Do(sandbox, req)
 	if err != nil {
 		return err
 	}
@@ -209,91 +421,188 @@ func (m *Manager) ask(ctx context.Context, id, method, path string, body []byte,
 	return json.Unmarshal(data, into)
 }
 
-func (m *Manager) all() []*live {
+// sleep puts a session to sleep when `still` holds, asked at the last moment. The caller holds m.moves.
+func (m *Manager) sleep(ctx context.Context, l *live, still func() bool) error {
+	l.box.Lock()
+	defer l.box.Unlock()
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	all := make([]*live, 0, len(m.threads))
-	for _, l := range m.threads {
-		all = append(all, l)
-	}
-	sort.Slice(all, func(i, j int) bool { return all[i].Began.Before(all[j].Began) })
-	return all
-}
-
-// Watch looks after all threads until ctx ends: it links their Inboxes, and puts to sleep who has nothing to do.
-func (m *Manager) Watch(ctx context.Context, every time.Duration) {
-	for {
-		for _, l := range m.all() {
-			if err := m.look(ctx, l); err != nil {
-				log.Printf("%s: %v", l.ID, err)
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(every):
-		}
-	}
-}
-
-func (m *Manager) look(ctx context.Context, l *live) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if !l.awake {
+	goes := l.place != asleep && still()
+	m.mu.Unlock()
+	if !goes {
 		return nil
 	}
+	// Who asked for its place may give up meanwhile, and a sandbox that falls asleep must not be left halfway.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	defer cancel()
+	// What it did a second ago is not what it does now: an answer may have reached it meanwhile.
 	var now Doing
-	if err := m.ask(ctx, l.ID, "GET", "/state", nil, &now); err != nil {
+	if err := m.call(ctx, l.Status.Sandbox, "GET", "/state", nil, &now); err != nil {
 		return err
 	}
 	if now.Busy {
-		l.quiet = time.Now()
-	}
-	l.doing = now
-	if !l.Linked && now.State != "starting" && now.State != "waiting" && (now.State != "failed" || now.Step == "turn") {
-		var offer struct{ Code string }
-		if err := m.ask(ctx, l.ID, "POST", "/offer", nil, &offer); err != nil {
-			return err
-		}
-		// Linking asks the Inbox of the sandbox through the go-between, which takes the same lock.
-		l.mu.Unlock()
-		err := m.hub.Link(ctx, offer.Code, l.Port)
-		l.mu.Lock()
-		if err != nil {
-			return fmt.Errorf("its Inbox could not be linked: %w", err)
-		}
 		m.mu.Lock()
-		l.Linked = true
+		l.doing, l.quiet = now, time.Now()
 		m.mu.Unlock()
-		if err := m.save(); err != nil {
-			return err
-		}
-	}
-	if !l.awake || time.Since(l.quiet) < m.idle {
 		return nil
 	}
-	if err := m.boxes.Sleep(ctx, l.ID); err != nil {
+	// The door is closed first. The Inbox calls again as soon as its connection ends, and a call that comes while the sandbox
+	// falls asleep would wake it.
+	m.mu.Lock()
+	was := l.place
+	l.doing = now
+	m.turn(l, asleep)
+	m.mu.Unlock()
+	if err := m.boxes.Sleep(ctx, l.Status.Sandbox); err != nil {
+		m.mu.Lock()
+		m.turn(l, was)
+		m.mu.Unlock()
 		return fmt.Errorf("it does not fall asleep: %w", err)
 	}
-	l.turn(false)
-	log.Printf("%s sleeps", l.ID)
+	log.Printf("%s sleeps", l.Name)
 	return nil
 }
 
-// wake makes sure that the sandbox runs. The caller holds l.mu.
-func (m *Manager) wake(ctx context.Context, l *live, why string) error {
-	if l.awake {
-		l.quiet = time.Now()
+// wake gives a session a place. The caller holds m.moves and made sure that the place is free.
+func (m *Manager) wake(ctx context.Context, l *live, to place, why string) error {
+	l.box.Lock()
+	defer l.box.Unlock()
+	m.mu.Lock()
+	was := l.place
+	if was != asleep {
+		m.turn(l, to)
+	}
+	m.mu.Unlock()
+	if was != asleep {
 		return nil
 	}
-	began := time.Now()
 	// Who asked may give up meanwhile. Then the sandbox would run, and nobody here would know.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
-	if err := m.boxes.Wake(ctx, l.ID); err != nil {
+	began := time.Now()
+	if l.Status.Sandbox == "" {
+		return m.start(ctx, l)
+	}
+	// Substrate frees a place only a moment after the one before has fallen asleep.
+	err := m.boxes.Wake(ctx, l.Status.Sandbox)
+	for errors.Is(err, errFull) && time.Since(began) < m.Hold {
+		time.Sleep(200 * time.Millisecond)
+		err = m.boxes.Wake(ctx, l.Status.Sandbox)
+	}
+	if err != nil {
 		return err
 	}
-	l.turn(true)
-	log.Printf("%s woke in %s: %s", l.ID, time.Since(began).Round(time.Millisecond), why)
+	m.mu.Lock()
+	m.turn(l, to)
+	m.mu.Unlock()
+	log.Printf("%s woke in %s: %s", l.Name, time.Since(began).Round(time.Millisecond), why)
+	return nil
+}
+
+// start makes the sandbox of a thread and begins the session in it. What the session does then stands in its state.
+func (m *Manager) start(ctx context.Context, l *live) error {
+	fail := func(step string, err error) error {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		l.doing, l.wants = Doing{State: Failed, Since: time.Now().UTC(), Step: step, Error: err.Error()}, time.Time{}
+		return nil
+	}
+	p, there, err := m.store.Project(ctx, l.Project)
+	if err != nil {
+		return err
+	}
+	if !there {
+		return fail(noProject, fmt.Errorf("there is no project %s", l.Project))
+	}
+	id := make([]byte, 8)
+	if _, err := rand.Read(id); err != nil {
+		return err
+	}
+	box, port := "t-"+hex.EncodeToString(id), m.freePort()
+	repos := []map[string]string{}
+	for _, r := range p.Repos {
+		repos = append(repos, map[string]string{"url": "https://github.com/" + r.Name, "folder": r.Folder})
+	}
+	body, err := json.Marshal(map[string]any{"project": p.Name, "repos": repos, "idea": l.Idea, "model": l.Model, "inbox_port": port})
+	if err != nil {
+		return err
+	}
+	if err := m.boxes.Create(ctx, box, p.Account); err != nil {
+		return fail("sandbox", err)
+	}
+	undo := func(step string, err error) error {
+		if gone := m.boxes.Delete(context.WithoutCancel(ctx), box); gone != nil {
+			log.Printf("%s: the sandbox %s is left over: %v", l.Name, box, gone)
+		}
+		if errors.Is(err, errFull) {
+			return err
+		}
+		return fail(step, err)
+	}
+	if err := m.boxes.Wake(ctx, box); err != nil {
+		return undo("sandbox", err)
+	}
+	if err := m.call(ctx, box, "POST", "/start", body, nil); err != nil {
+		return undo("sandbox", err)
+	}
+	shut, err := m.listen(port, m.between(l, box, port))
+	if err != nil {
+		return undo("sandbox", err)
+	}
+	m.mu.Lock()
+	l.Status.Sandbox, l.Status.Port, l.shut = box, port, shut
+	l.doing = Doing{State: "starting", Since: time.Now().UTC(), Busy: true}
+	m.turn(l, working)
+	m.mu.Unlock()
+	log.Printf("%s starts in %s", l.Name, box)
+	// Written down at once: after a restart nobody else knows whose sandbox this is.
+	return m.tell(ctx, l)
+}
+
+func (m *Manager) freePort() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	used := map[int]bool{}
+	for _, l := range m.threads {
+		used[l.Status.Port] = true
+	}
+	port := firstPort
+	for used[port] {
+		port++
+	}
+	return port
+}
+
+// tell writes what became of a thread into the store, when it is something else than what stands there.
+func (m *Manager) tell(ctx context.Context, l *live) error {
+	m.mu.Lock()
+	now := l.Status
+	now.Awake, now.Title, now.Phase, now.Notes = l.place != asleep, l.doing.Thread, l.doing.Phase, l.doing.Notes
+	now.Step, now.Error = l.doing.Step, l.doing.Error
+	switch {
+	case !l.wants.IsZero():
+		now.State = WaitsForPlace
+	case l.doing.State == Idle && l.doing.Questions > 0:
+		now.State = WaitsForYou
+	case l.doing.State != "":
+		now.State = l.doing.State
+	}
+	if now.State != l.Status.State {
+		now.Since = time.Now().UTC()
+	}
+	same := reflect.DeepEqual(now, l.Status) && l.told
+	// Its sandbox and its port stay what they are, and others read them without waiting for this.
+	s := &l.Status
+	s.Awake, s.State, s.Since, s.Step, s.Error, s.Title, s.Phase, s.Notes = now.Awake, now.State, now.Since, now.Step, now.Error, now.Title, now.Phase, now.Notes
+	l.told = true
+	m.mu.Unlock()
+	if same {
+		return nil
+	}
+	if err := m.store.SaveStatus(ctx, l.Name, now); err != nil {
+		m.mu.Lock()
+		l.told = false
+		m.mu.Unlock()
+		return fmt.Errorf("%s: what became of it could not be written down: %w", l.Name, err)
+	}
 	return nil
 }

@@ -9,29 +9,56 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 )
 
-// fake stands for the cluster. Each sandbox answers as `inside` would.
+// fake stands for Substrate. Each sandbox answers as `inside` would.
 type fake struct {
 	mu    sync.Mutex
 	awake map[string]bool
-	state string
-	wakes int
+	state map[string]string // what the session does. None: idle
+	got   []string          // the writes that reached a session
+	full  bool
 	fail  string // the path that a sandbox refuses
+	odd   map[string]Found
+	falls func() // what happens while a sandbox falls asleep
 }
 
-func (f *fake) Create(_ context.Context, n string) error { return f.set(n, false) }
-func (f *fake) Sleep(_ context.Context, n string) error  { return f.set(n, false) }
+func (f *fake) Create(_ context.Context, n, _ string) error { return f.set(n, false) }
+func (f *fake) Sleep(ctx context.Context, n string) error {
+	if f.falls != nil {
+		f.falls()
+	}
+	if ctx.Err() != nil {
+		f.leave(n, Found{Is: fallsAsleep})
+		return ctx.Err()
+	}
+	f.leave(n, Found{})
+	return f.set(n, false)
+}
 func (f *fake) Wake(_ context.Context, n string) error {
-	f.mu.Lock()
-	f.wakes++
-	f.mu.Unlock()
+	if f.full {
+		return errFull
+	}
+	if found, _ := f.Look(context.Background()); found[n].Is == broken {
+		return errors.New("it is broken")
+	}
+	f.leave(n, Found{})
 	return f.set(n, true)
+}
+
+// leave lets a sandbox be found in another state than awake or asleep.
+func (f *fake) leave(n string, as Found) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.odd == nil {
+		f.odd = map[string]Found{}
+	}
+	f.odd[n] = as
 }
 func (f *fake) set(n string, on bool) error {
 	f.mu.Lock()
@@ -45,31 +72,40 @@ func (f *fake) Delete(_ context.Context, n string) error {
 	delete(f.awake, n)
 	return nil
 }
-func (f *fake) Awake(context.Context) (map[string]bool, error) {
+func (f *fake) Look(context.Context) (map[string]Found, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	out := map[string]bool{}
+	out := map[string]Found{}
 	for n, on := range f.awake {
-		out[n] = on
+		out[n] = f.odd[n]
+		if out[n].Is == sleeps && on {
+			out[n] = Found{Is: runs}
+		}
 	}
 	return out, nil
 }
-func (f *fake) say(s string)       { f.mu.Lock(); defer f.mu.Unlock(); f.state = s }
-func (f *fake) woken() int         { f.mu.Lock(); defer f.mu.Unlock(); return f.wakes }
-func (f *fake) runs(n string) bool { f.mu.Lock(); defer f.mu.Unlock(); return f.awake[n] }
 func (f *fake) Do(n string, r *http.Request) (*http.Response, error) {
 	f.mu.Lock()
-	state, on, fail := f.state, f.awake[n], f.fail
+	state, on, fail := f.state[n], f.awake[n], f.fail
+	if on && r.Method == "POST" && strings.Contains(r.URL.Path, "/device/") {
+		f.got = append(f.got, n+" "+r.URL.Path)
+	}
 	f.mu.Unlock()
+	if r.Context().Err() != nil {
+		return nil, r.Context().Err()
+	}
 	if !on {
-		return nil, errors.New("asked a sandbox that sleeps, which would wake it")
+		panic("asked a sandbox that sleeps, which would wake it: " + r.URL.Path)
+	}
+	if state == "" {
+		state = "idle"
 	}
 	body, code := io.ReadCloser(io.NopCloser(strings.NewReader("{}"))), 200
 	switch {
 	case fail != "" && r.URL.Path == fail:
 		code = 400
 	case r.URL.Path == "/state":
-		body = io.NopCloser(strings.NewReader(fmt.Sprintf(`{"state":%q,"busy":%t}`, state, state == "works" || state == "starting")))
+		body = io.NopCloser(strings.NewReader(fmt.Sprintf(`{"state":%q,"busy":%t,"thread":"swap","phase":"Build"}`, state, state == "works" || state == "starting")))
 	case r.URL.Path == "/offer":
 		body = io.NopCloser(strings.NewReader(`{"code":"plannotator://x"}`))
 	case strings.HasSuffix(r.URL.Path, "/events"):
@@ -81,120 +117,507 @@ func (f *fake) Do(n string, r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: code, Header: http.Header{}, Body: body, Request: r}, nil
 }
 
-// fakeHub stands for the Inbox that the person reads.
-type fakeHub struct{ held atomic.Bool }
-
-func (*fakeHub) Link(context.Context, string, int) error { return nil }
-func (h *fakeHub) Held(int) (bool, error)                { return h.held.Load(), nil }
-
-type doors struct {
-	mu  sync.Mutex
-	all map[int]*httptest.Server
+// fakeHub stands for the Inbox that the person reads. When poked, it reads the list of a thread, as the real one does.
+type fakeHub struct {
+	mu    sync.Mutex
+	run   string
+	held  map[int]Held
+	poke  func(port int)
+	poked []int
+	gone  []int
 }
 
-func (d *doors) listen(port int, h http.Handler) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.all[port] != nil {
-		return errors.New("this port is taken")
+func (h *fakeHub) Link(context.Context, string, int) error { return nil }
+func (h *fakeHub) Unlink(_ context.Context, port int) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.gone = append(h.gone, port)
+	return nil
+}
+func (h *fakeHub) Held(port int) (Held, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.held[port], nil
+}
+func (h *fakeHub) hold(port int, w Held) { h.mu.Lock(); defer h.mu.Unlock(); h.held[port] = w }
+func (h *fakeHub) Run() string           { h.mu.Lock(); defer h.mu.Unlock(); return h.run }
+func (h *fakeHub) Poke(port int) {
+	h.mu.Lock()
+	h.poked = append(h.poked, port)
+	poke := h.poke
+	h.mu.Unlock()
+	poke(port)
+}
+
+// memory stands for the objects in Kubernetes.
+type memory struct {
+	mu       sync.Mutex
+	projects map[string]Project
+	threads  map[string]Thread
+	saves    int
+}
+
+func (s *memory) Project(_ context.Context, n string) (Project, bool, error) {
+	p, ok := s.projects[n]
+	return p, ok, nil
+}
+func (s *memory) Threads(context.Context) (all []Thread, _ error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range s.threads {
+		all = append(all, t)
 	}
-	d.all[port] = httptest.NewServer(h)
+	return all, nil
+}
+func (s *memory) SaveStatus(_ context.Context, n string, now Status) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t, ok := s.threads[n]; ok {
+		t.Status = now
+		s.threads[n], s.saves = t, s.saves+1
+	}
+	return nil
+}
+func (s *memory) Forget(context.Context, string) error { return nil }
+func (s *memory) Tend(context.Context) error           { return nil }
+
+// world is a manager with all that is around it.
+type world struct {
+	*testing.T
+	*Manager
+	box   *fake
+	inbox *fakeHub
+	kept  *memory
+	doors map[int]*httptest.Server
+	mu    sync.Mutex
+	n     int
+	poor  bool // no memory is left
+}
+
+func build(t *testing.T) *world {
+	w := &world{T: t, box: &fake{awake: map[string]bool{}, state: map[string]string{}},
+		inbox: &fakeHub{held: map[int]Held{}}, kept: &memory{threads: map[string]Thread{}, projects: map[string]Project{"house": {Name: "house", Repos: []Repo{{"o/r", "r"}}}}}}
+	w.inbox.poke = func(port int) { _ = w.knock("GET", port, "/threads") }
+	w.open()
+	t.Cleanup(w.shut)
+	return w
+}
+
+// open starts a manager, also a second time over the same world.
+func (w *world) open() {
+	w.doors = map[int]*httptest.Server{}
+	w.Manager = NewManager(w.box, w.inbox, w.kept, Rules{Places: 2, Idle: time.Hour, Memory: func() bool { return !w.poor }}, func(port int, h http.Handler) (func(), error) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if w.doors[port] != nil {
+			return nil, errors.New("this port is taken")
+		}
+		s := httptest.NewServer(h)
+		w.doors[port] = s
+		return func() { w.mu.Lock(); delete(w.doors, port); w.mu.Unlock(); s.Close() }, nil
+	})
+}
+
+func (w *world) shut() {
+	for _, l := range w.all() {
+		l.cancel()
+		l.shut()
+	}
+}
+
+func (w *world) turns(n int) {
+	w.Helper()
+	for range n {
+		if err := w.Turn(context.Background(), true); err != nil {
+			w.Fatal(err)
+		}
+	}
+}
+
+// thread asks for a new one, and lets the manager see it.
+func (w *world) thread() *live {
+	w.Helper()
+	w.n++
+	name := fmt.Sprintf("t%d", w.n)
+	w.kept.mu.Lock()
+	w.kept.threads[name] = Thread{Name: name, Project: "house", Idea: "a door", Began: time.Now().Add(time.Duration(w.n-100) * time.Second)}
+	w.kept.mu.Unlock()
+	w.turns(2)
+	return w.threads[name]
+}
+
+func (w *world) says(l *live, state string) {
+	w.box.mu.Lock()
+	defer w.box.mu.Unlock()
+	w.box.state[l.Status.Sandbox] = state
+}
+
+func (w *world) knock(method string, port int, path string) error {
+	w.mu.Lock()
+	door := w.doors[port]
+	w.mu.Unlock()
+	if door == nil {
+		return errors.New("nobody listens there")
+	}
+	req, _ := http.NewRequest(method, door.URL+"/api/inbox/device"+path, nil)
+	// Without this Go sends a GET again when the connection was cut.
+	res, err := (&http.Client{Transport: &http.Transport{DisableKeepAlives: true}}).Do(req)
+	if err != nil {
+		return err
+	}
+	res.Body.Close()
+	if res.StatusCode != 200 {
+		return errors.New(res.Status)
+	}
 	return nil
 }
 
-func setUp(t *testing.T, f *fake, dir string, idle time.Duration) (*Manager, *doors) {
-	t.Helper()
-	d := &doors{all: map[int]*httptest.Server{}}
-	m, err := NewManager(f, &fakeHub{}, dir, idle, d.listen)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		for _, l := range m.all() {
-			l.cancel()
+func (w *world) are(why string, want map[*live]place) {
+	w.Helper()
+	for l, p := range want {
+		if got := w.placeOf(l); got != p {
+			w.Errorf("%s: %s has place %d, wanted %d", why, l.Name, got, p)
 		}
-		for _, s := range d.all {
-			s.Close()
-		}
-	})
-	return m, d
-}
-
-func one(t *testing.T, idle time.Duration) (*fake, *Manager, *live, string) {
-	t.Helper()
-	f := &fake{awake: map[string]bool{}, state: "works"}
-	m, d := setUp(t, f, t.TempDir(), idle)
-	th, err := m.Start(context.Background(), "https://github.com/o/r", "x", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return f, m, m.threads[th.ID], d.all[th.Port].URL + "/api/inbox/device"
-}
-
-func (m *Manager) mustLook(t *testing.T, l *live) {
-	t.Helper()
-	if err := m.look(context.Background(), l); err != nil {
-		t.Fatal(err)
 	}
 }
 
-func get(method, url string) error {
-	req, _ := http.NewRequest(method, url, nil)
-	// Without this Go sends a GET again when the connection was cut.
-	res, err := (&http.Client{Transport: &http.Transport{DisableKeepAlives: true}}).Do(req)
-	if err == nil {
-		res.Body.Close()
-	}
-	return err
+func (w *world) state(l *live) Status {
+	w.kept.mu.Lock()
+	defer w.kept.mu.Unlock()
+	return w.kept.threads[l.Name].Status
 }
 
 func TestSleepsOnlyWhenIdle(t *testing.T) {
-	f, m, l, _ := one(t, 20*time.Millisecond)
+	w := build(t)
+	w.Idle = 20 * time.Millisecond
+	l := w.thread()
 	for _, busy := range []string{"works", "starting"} {
-		f.say(busy)
+		w.says(l, busy)
 		time.Sleep(30 * time.Millisecond)
-		m.mustLook(t, l)
-		if !f.runs(l.ID) {
-			t.Errorf("fell asleep while %q", busy)
-		}
+		w.turns(1)
+		w.are("while "+busy, map[*live]place{l: working})
 	}
-	f.say("idle")
-	m.mustLook(t, l)
-	if !f.runs(l.ID) {
-		t.Error("fell asleep at once")
-	}
+	w.says(l, "asks-permission")
 	time.Sleep(30 * time.Millisecond)
-	m.mustLook(t, l)
-	if f.runs(l.ID) {
-		t.Error("does not fall asleep")
-	}
-	if !l.Linked {
-		t.Error("its Inbox was not linked")
+	w.turns(1)
+	w.are("idle", map[*live]place{l: asleep})
+	if s := w.state(l); s.Awake || !s.Linked || s.State != AsksToAllow || s.Title != "swap" || s.Phase != "Build" {
+		t.Errorf("%+v", s)
 	}
 }
 
+func (w *world) nap(ls ...*live) {
+	w.Helper()
+	was := w.Idle
+	w.Idle = 0
+	for _, l := range ls {
+		if err := w.look(context.Background(), l); err != nil {
+			w.Fatal(err)
+		}
+		w.are("nap", map[*live]place{l: asleep})
+	}
+	w.Idle = was
+}
+
 func TestWhatWakes(t *testing.T) {
-	f, m, l, url := one(t, 0)
-	f.say("idle")
-	m.mustLook(t, l)
-	was := f.woken()
+	w := build(t)
+	l := w.thread()
+	port := l.Status.Port
+	w.nap(l)
 	for _, knock := range []string{"/health", "/events", "/threads", "/decisions", "/threads/msg_1/attachments"} {
-		if get("GET", url+knock) == nil {
+		if w.knock("GET", port, knock) == nil {
 			t.Error(knock, "got an answer from a session that sleeps")
 		}
 	}
-	if f.woken() != was {
-		t.Fatal("a knock woke the session")
+	if w.knock("POST", port, "/threads/msg_1/seen") == nil {
+		t.Error("that a thread was seen woke the session")
 	}
-	if err := get("GET", url+"/threads/msg_1"); err != nil || f.woken() != was+1 {
-		t.Error("opening a thread does not wake the session:", err)
+	w.are("knocks", map[*live]place{l: asleep})
+	if err := w.knock("GET", port, "/threads/msg_1"); err != nil {
+		t.Error("opening a thread:", err)
 	}
-	m.mustLook(t, l)
-	if f.runs(l.ID) {
-		t.Fatal("still awake")
+	w.are("a thread was opened", map[*live]place{l: working})
+	w.nap(l)
+	if err := w.knock("POST", port, "/messages/msg_1/reply"); err != nil {
+		t.Error("an answer:", err)
 	}
-	if err := get("POST", url+"/messages/msg_1/reply"); err != nil || f.woken() != was+2 {
-		t.Error("an answer does not wake the session:", err)
+	for _, held := range []Held{{Light: true}, {Answer: time.Now()}} {
+		w.nap(l)
+		w.inbox.hold(port, held)
+		if err := w.knock("GET", port, "/health"); err != nil {
+			t.Errorf("%+v waits, and a knock does not wake: %v", held, err)
+		}
+		w.inbox.hold(port, Held{})
+	}
+}
+
+func TestPlacesInTheOrderOfTheAnswers(t *testing.T) {
+	w := build(t)
+	a, b, c, d := w.thread(), w.thread(), (*live)(nil), (*live)(nil)
+	w.says(a, "works")
+	w.says(b, "works")
+	w.turns(1)
+	c, d = w.thread(), w.thread()
+	w.are("two places", map[*live]place{a: working, b: working, c: asleep, d: asleep})
+	if s := w.state(c); s.State != WaitsForPlace || s.Sandbox != "" {
+		t.Errorf("%+v", s)
+	}
+	w.says(b, "idle")
+	w.turns(1)
+	w.are("one is idle, so the first who waits goes on", map[*live]place{a: working, b: asleep, c: working, d: asleep})
+	w.says(c, "works")
+	w.turns(1)
+	// d waited since before b was answered.
+	w.inbox.hold(b.Status.Port, Held{Answer: time.Now()})
+	_ = w.knock("GET", b.Status.Port, "/health")
+	w.are("no place is free", map[*live]place{b: asleep})
+	if s := w.state(d); s.State != WaitsForPlace {
+		t.Errorf("%+v", s)
+	}
+	w.says(a, "idle")
+	w.turns(1)
+	w.are("d waited longer", map[*live]place{a: asleep, d: working, b: asleep})
+	w.says(d, "works")
+	w.says(c, "idle")
+	w.turns(1)
+	w.are("then b", map[*live]place{c: asleep, b: working})
+	if err := w.knock("GET", b.Status.Port, "/health"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestWhoWaitsDoesNotTakeAwayAnAnswer(t *testing.T) {
+	w := build(t)
+	w.Places = 1
+	a := w.thread()
+	w.inbox.hold(a.Status.Port, Held{Answer: time.Now()})
+	b := w.thread()
+	w.are("an answer is on its way", map[*live]place{a: working, b: asleep})
+	w.inbox.hold(a.Status.Port, Held{})
+	w.Grace = time.Hour
+	w.turns(2)
+	w.are("it just got its place", map[*live]place{a: working, b: asleep})
+	w.Grace = 0
+	w.turns(2)
+	w.are("nothing holds it", map[*live]place{a: asleep, b: working})
+}
+
+func TestReadingWhileAllWork(t *testing.T) {
+	w := build(t)
+	w.Places = 3
+	a, b, c := w.thread(), w.thread(), w.thread()
+	w.nap(b, c)
+	w.Places = 1
+	w.says(a, "works")
+	w.turns(1)
+	if err := w.knock("GET", b.Status.Port, "/threads/msg_1"); err != nil {
+		t.Fatal(err)
+	}
+	w.are("a question is opened", map[*live]place{a: working, b: reading})
+	if err := w.knock("POST", b.Status.Port, "/messages/msg_1/picks"); err != nil {
+		t.Error("a choice cannot be picked while all work:", err)
+	}
+	if err := w.knock("POST", b.Status.Port, "/messages/msg_1/reply"); err == nil || !strings.Contains(err.Error(), "503") {
+		t.Error("the answer went through although no place is free:", err)
+	}
+	w.turns(1)
+	if s := w.state(b); s.State != WaitsForPlace {
+		t.Errorf("%+v", s)
+	}
+	if err := w.knock("GET", c.Status.Port, "/threads/msg_1"); err != nil {
+		t.Fatal(err)
+	}
+	w.are("another question takes over", map[*live]place{b: asleep, c: reading})
+	w.says(a, "idle")
+	w.turns(1)
+	w.are("b waited", map[*live]place{a: asleep, b: working, c: reading})
+	if err := w.knock("POST", b.Status.Port, "/messages/msg_1/reply"); err != nil {
+		t.Error(err)
+	}
+	for _, got := range w.box.got {
+		if strings.HasSuffix(got, "/reply") && !strings.HasPrefix(got, b.Status.Sandbox) {
+			t.Error("reached the wrong session:", got)
+		}
+	}
+}
+
+func TestNoMemory(t *testing.T) {
+	w := build(t)
+	l := w.thread()
+	w.nap(l)
+	w.poor = true
+	w.inbox.hold(l.Status.Port, Held{Answer: time.Now()})
+	_ = w.knock("GET", l.Status.Port, "/health")
+	w.turns(1)
+	w.are("no memory", map[*live]place{l: asleep})
+	w.poor = false
+	w.turns(1)
+	w.are("memory again", map[*live]place{l: working})
+}
+
+func TestRestart(t *testing.T) {
+	w := build(t)
+	w.Places = 3
+	a, b := w.thread(), w.thread()
+	w.nap(b)
+	w.turns(1)
+	w.says(a, "works")
+	w.shut()
+	w.open()
+	w.turns(1)
+	a2, b2 := w.threads["t1"], w.threads["t2"]
+	w.are("after a restart", map[*live]place{a2: working, b2: asleep})
+	if a2.Status.Sandbox != a.Status.Sandbox || b2.Status.Port != b.Status.Port {
+		t.Error("not the same sandboxes")
+	}
+	if err := w.knock("GET", b2.Status.Port, "/threads/msg_1"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestInboxStartedAnew(t *testing.T) {
+	for _, busy := range []bool{false, true} {
+		w := build(t)
+		w.Places = 2
+		var sleepers []*live
+		for range 7 {
+			l := w.thread()
+			w.nap(l)
+			sleepers = append(sleepers, l)
+		}
+		most := 3 // both places for work, and the one for reading
+		if busy {
+			for range 2 {
+				w.says(w.thread(), "works")
+			}
+			w.turns(1)
+			most = 1
+		}
+		w.inbox.mu.Lock()
+		w.inbox.run = "1"
+		w.inbox.mu.Unlock()
+		seen, at := map[string]bool{}, 0
+		for range 40 {
+			w.turns(1)
+			n := 0
+			for _, l := range sleepers {
+				if w.placeOf(l) != asleep {
+					n++
+					seen[l.Name] = true
+				}
+			}
+			at = max(at, n)
+			time.Sleep(5 * time.Millisecond)
+		}
+		if len(seen) != 7 || at != most {
+			t.Errorf("busy %v: %d were read again, %d at once", busy, len(seen), at)
+		}
+		for _, l := range sleepers {
+			w.are("all sleep again, and once is enough", map[*live]place{l: asleep})
+		}
+	}
+}
+
+func TestAnAnswerGoesBeforeTheGuests(t *testing.T) {
+	w := build(t)
+	w.Places = 1
+	a, b, c := w.thread(), (*live)(nil), (*live)(nil)
+	w.nap(a)
+	b = w.thread()
+	w.nap(b)
+	c = w.thread()
+	w.nap(c)
+	w.inbox.mu.Lock()
+	w.inbox.run, w.inbox.poke = "1", func(int) {} // nobody reads a list, so guests would stay for 15 s
+	w.inbox.mu.Unlock()
+	w.turns(1)
+	w.are("two guests", map[*live]place{a: working, b: reading, c: asleep})
+	w.inbox.hold(c.Status.Port, Held{Answer: time.Now()})
+	_ = w.knock("GET", c.Status.Port, "/health")
+	w.turns(1)
+	w.are("the answer has its place", map[*live]place{a: asleep, c: working})
+}
+
+func TestClose(t *testing.T) {
+	w := build(t)
+	a, b := w.thread(), w.thread()
+	w.kept.mu.Lock()
+	closed := w.kept.threads["t1"]
+	closed.Closed = true
+	w.kept.threads["t1"] = closed
+	delete(w.kept.threads, "t2")
+	w.kept.mu.Unlock()
+	w.turns(2)
+	if len(w.box.awake) != 0 || len(w.all()) != 0 || len(w.doors) != 0 || len(w.inbox.gone) != 2 {
+		t.Error("left behind:", w.box.awake, w.all(), w.doors, w.inbox.gone)
+	}
+	if s := w.state(a); s.State != Closed || s.Title != "swap" || s.Sandbox != "" {
+		t.Errorf("%+v", s)
+	}
+	_ = b
+}
+
+func TestStartFails(t *testing.T) {
+	w := build(t)
+	w.box.fail = "/start"
+	l := w.thread()
+	if s := w.state(l); s.State != Failed || !strings.Contains(s.Error, "/start") || len(w.box.awake) != 0 {
+		t.Errorf("%+v %v", s, w.box.awake)
+	}
+	w.shut()
+	w.open()
+	w.turns(2)
+	if s := w.state(l); s.State != Failed || !strings.Contains(s.Error, "/start") {
+		t.Errorf("a restart changed what failed: %+v", s)
+	}
+	w.box.fail, w.kept.projects = "", nil
+	if s := w.state(w.thread()); s.State != Failed || !strings.Contains(s.Error, "no project house") {
+		t.Errorf("%+v", s)
+	}
+}
+
+func TestNoRoomInSubstrate(t *testing.T) {
+	w := build(t)
+	w.box.full = true
+	l := w.thread()
+	if s := w.state(l); s.State != WaitsForPlace || len(w.box.awake) != 0 {
+		t.Errorf("%+v %v", s, w.box.awake)
+	}
+	w.box.full = false
+	w.turns(1)
+	w.are("room again", map[*live]place{l: working})
+}
+
+func TestQuietStoreWhenNothingHappens(t *testing.T) {
+	w := build(t)
+	w.thread()
+	w.turns(1)
+	was := w.kept.saves
+	w.turns(5)
+	if w.kept.saves != was {
+		t.Error("written", w.kept.saves-was, "times for nothing")
+	}
+}
+
+func TestSleepEndsStreams(t *testing.T) {
+	w := build(t)
+	l := w.thread()
+	res, err := http.Get(w.doors[l.Status.Port].URL + "/api/inbox/device/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	buf := make([]byte, 6)
+	if _, err := io.ReadFull(res.Body, buf); err != nil {
+		t.Fatal("the stream waits for more before it passes on what is there:", err)
+	}
+	w.nap(l)
+	done := make(chan struct{})
+	go func() { _, _ = io.ReadAll(res.Body); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Error("the stream stays open after the session fell asleep")
 	}
 }
 
@@ -228,85 +651,6 @@ func TestWindowLeftOpen(t *testing.T) {
 	}
 }
 
-func TestSleepEndsStreams(t *testing.T) {
-	f, m, l, url := one(t, 0)
-	res, err := http.Get(url + "/events")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res.Body.Close()
-	buf := make([]byte, 6)
-	if _, err := io.ReadFull(res.Body, buf); err != nil {
-		t.Fatal("the stream waits for more before it passes on what is there:", err)
-	}
-	f.say("idle")
-	m.mustLook(t, l)
-	done := make(chan struct{})
-	go func() { _, _ = io.ReadAll(res.Body); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-		t.Error("the stream stays open after the session fell asleep")
-	}
-}
-
-func TestStartLeavesNothingBehind(t *testing.T) {
-	f := &fake{awake: map[string]bool{}, fail: "/start"}
-	m, _ := setUp(t, f, t.TempDir(), time.Hour)
-	if _, err := m.Start(context.Background(), "x", "y", ""); err == nil || !strings.Contains(err.Error(), "/start") {
-		t.Error(err)
-	}
-	if len(f.awake) != 0 || len(m.all()) != 0 {
-		t.Error("left behind:", f.awake, m.all())
-	}
-}
-
-func TestStartsAtOnceGetPortsOfTheirOwn(t *testing.T) {
-	f := &fake{awake: map[string]bool{}, state: "works"}
-	m, d := setUp(t, f, t.TempDir(), time.Hour)
-	var wg sync.WaitGroup
-	for range 5 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if _, err := m.Start(context.Background(), "x", "y", ""); err != nil {
-				t.Error(err)
-			}
-		}()
-	}
-	wg.Wait()
-	if len(d.all) != 5 {
-		t.Error("ports:", len(d.all))
-	}
-}
-
-func TestKnowsItsThreadsAfterARestart(t *testing.T) {
-	f, dir := &fake{awake: map[string]bool{}, state: "idle"}, t.TempDir()
-	m, _ := setUp(t, f, dir, 0)
-	a, _ := m.Start(context.Background(), "x", "a", "")
-	m.mustLook(t, m.threads[a.ID])
-	b, _ := m.Start(context.Background(), "x", "b", "")
-	again, _ := setUp(t, f, dir, 0)
-	all := again.all()
-	if len(all) != 2 || all[0].ID != a.ID || all[0].awake || !all[0].Linked || all[1].ID != b.ID || !all[1].awake || all[1].Port != b.Port {
-		t.Errorf("%+v", all)
-	}
-}
-
-func TestHeldAnswerWakes(t *testing.T) {
-	f, m, l, url := one(t, 0)
-	f.say("idle")
-	m.mustLook(t, l)
-	was := f.woken()
-	if get("GET", url+"/health") == nil || f.woken() != was {
-		t.Fatal("a knock woke the session")
-	}
-	m.hub.(*fakeHub).held.Store(true)
-	if err := get("GET", url+"/health"); err != nil || f.woken() != was+1 {
-		t.Error("an answer that waits does not wake the session:", err)
-	}
-}
-
 func TestHeld(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, text string) {
@@ -317,11 +661,11 @@ func TestHeld(t *testing.T) {
 	}
 	held := func(port int) bool {
 		t.Helper()
-		yes, err := inbox(dir).Held(port)
+		h, err := inbox(dir).Held(port)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return yes
+		return !h.Answer.IsZero()
 	}
 	if held(4101) {
 		t.Error("held without a link")
@@ -331,13 +675,14 @@ func TestHeld(t *testing.T) {
 		t.Error("held without an outbox")
 	}
 	entry := func(key, route, state string) string {
-		return fmt.Sprintf(`{"key":%q,"route":%q,"state":%q}`+"\n", key, route, state)
+		return fmt.Sprintf(`{"key":%q,"route":%q,"state":%q,"queued_at":"2026-12-24T10:00:0%sZ"}`+"\n", key, route, state, key)
 	}
 	for _, c := range []struct {
 		name, text string
 		want       bool
 	}{
-		{"an answer that waits", entry("1", "messages/m/picks", "queued"), true},
+		{"an answer that waits", entry("1", "messages/m/reply", "queued"), true},
+		{"a choice that was not sent", entry("1", "messages/m/picks", "queued"), false},
 		{"one that left and got no reply", entry("1", "messages/m/reply", "queued") + entry("1", "messages/m/reply", "sending"), true},
 		{"one that arrived", entry("1", "messages/m/reply", "queued") + entry("1", "messages/m/reply", "delivered"), false},
 		{"one arrived and the next waits", entry("1", "messages/m/picks", "delivered") + entry("2", "messages/m/reply", "queued"), true},
@@ -353,8 +698,160 @@ func TestHeld(t *testing.T) {
 			t.Errorf("%s: counts for another thread", c.name)
 		}
 	}
+	write("inbox/outbox/ibx_a.jsonl", entry("3", "messages/m/reply", "queued")+entry("2", "messages/n/reply", "queued")+entry("4", "messages/m/picks", "queued"))
+	if h, _ := inbox(dir).Held(4101); !h.Light || h.Answer.Second() != 2 {
+		t.Errorf("not the oldest answer, or no word of the choice: %+v", h)
+	}
 	write("inbox/machines.json", `{`)
 	if _, err := inbox(dir).Held(4101); err == nil {
 		t.Error("no word about links that cannot be read")
 	}
+}
+
+func TestRoomOnTheServer(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "meminfo")
+	for text, want := range map[string]bool{
+		"MemTotal:  9000000 kB\nMemAvailable:    3145728 kB\n": true,
+		"MemTotal:  9000000 kB\nMemAvailable:    3145727 kB\n": false,
+		"MemTotal:  9000000 kB\n":                              false,
+	} {
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := hasRoom(file, 3072); got != want {
+			t.Errorf("%q: %v", text, got)
+		}
+	}
+	if hasRoom(file+"-gone", 1) {
+		t.Error("room, although nobody could look")
+	}
+}
+
+func TestAProjectThatComesLater(t *testing.T) {
+	w := build(t)
+	was := w.kept.projects
+	w.kept.projects = nil
+	l := w.thread()
+	other := w.thread() // it must not wait behind the first one
+	w.kept.projects = was
+	w.turns(2)
+	w.are("once the project is there", map[*live]place{l: working, other: working})
+	if s := w.state(l); s.State == Failed || s.Error != "" {
+		t.Errorf("%+v", s)
+	}
+}
+
+func TestNobodyGetsInWhileItFallsAsleep(t *testing.T) {
+	w := build(t)
+	l := w.thread()
+	got := errors.New("nobody called")
+	w.box.falls = func() { got = w.knock("GET", l.Status.Port, "/events") }
+	w.nap(l)
+	if got == nil {
+		t.Error("the Inbox called while the sandbox fell asleep, and was let in. That wakes it")
+	}
+	w.turns(1)
+	w.are("afterwards", map[*live]place{l: asleep})
+}
+
+func TestTheInboxIsToldWhenAPlaceIsFree(t *testing.T) {
+	w := build(t)
+	w.Places = 1
+	a := w.thread()
+	w.nap(a)
+	b := w.thread()
+	w.says(b, "works")
+	w.turns(1)
+	w.inbox.hold(a.Status.Port, Held{Answer: time.Now()})
+	_ = w.knock("GET", a.Status.Port, "/health")
+	w.says(b, "idle")
+	w.turns(1)
+	w.are("its turn", map[*live]place{a: working, b: asleep})
+	soon(t, "the Inbox was told", func() bool {
+		w.inbox.mu.Lock()
+		defer w.inbox.mu.Unlock()
+		return slices.Contains(w.inbox.poked, a.Status.Port)
+	})
+}
+
+func TestWhoGivesUpLeavesNobodyHalfway(t *testing.T) {
+	w := build(t)
+	w.Places = 1
+	a, b := w.thread(), (*live)(nil)
+	w.nap(a)
+	b = w.thread()
+	w.nap(b)
+	w.says(b, "works")
+	c := w.thread() // it takes the place for work
+	w.says(c, "works")
+	w.turns(1)
+	if err := w.knock("GET", a.Status.Port, "/threads/msg_1"); err != nil {
+		t.Fatal(err)
+	}
+	w.are("a is read", map[*live]place{a: reading, b: asleep, c: working})
+	// Who opens b makes a fall asleep, and closes the window meanwhile.
+	ctx, giveUp := context.WithCancel(context.Background())
+	w.box.falls = giveUp
+	if err := w.read(ctx, b, "opened"); err != nil {
+		t.Error(err)
+	}
+	if found, _ := w.box.Look(ctx); found[a.Status.Sandbox].Is != sleeps {
+		t.Errorf("a was left halfway: %+v", found[a.Status.Sandbox])
+	}
+}
+
+func TestWhatWasLeftHalfwayIsBroughtToItsEnd(t *testing.T) {
+	w := build(t)
+	w.Places = 3
+	falling, waking, whole := w.thread(), w.thread(), w.thread()
+	w.nap(waking)
+	w.box.leave(falling.Status.Sandbox, Found{Is: fallsAsleep})
+	w.box.leave(waking.Status.Sandbox, Found{Is: wakesUp})
+	w.turns(1)
+	w.are("afterwards", map[*live]place{falling: asleep, waking: working, whole: working})
+	found, _ := w.box.Look(context.Background())
+	if found[falling.Status.Sandbox].Is != sleeps || found[waking.Status.Sandbox].Is != runs {
+		t.Errorf("%+v", found)
+	}
+}
+
+func TestABrokenSandboxHoldsNobodyUp(t *testing.T) {
+	w := build(t)
+	w.Places = 1
+	a := w.thread()
+	w.box.leave(a.Status.Sandbox, Found{Is: broken, Why: "out of memory"})
+	b := w.thread()
+	w.are("its place is free", map[*live]place{a: asleep, b: working})
+	if s := w.state(a); s.State != Failed || s.Step != "sandbox" || s.Error != "out of memory" || s.Title != "swap" {
+		t.Errorf("%+v", s)
+	}
+	w.nap(b)
+	w.inbox.hold(a.Status.Port, Held{Answer: time.Now().Add(-time.Hour)})
+	w.inbox.hold(b.Status.Port, Held{Answer: time.Now()})
+	_ = w.knock("GET", a.Status.Port, "/health")
+	_ = w.knock("GET", b.Status.Port, "/health")
+	w.turns(1)
+	w.are("b was answered later, and a cannot wake", map[*live]place{a: asleep, b: working})
+	if s := w.state(a); s.State != Failed {
+		t.Errorf("%+v", s)
+	}
+}
+
+func TestInboxStartedAnewWhileAThreadIsWokenForTheOldOne(t *testing.T) {
+	w := build(t)
+	a, b := w.thread(), w.thread()
+	w.nap(a, b)
+	w.inbox.poke = func(int) {} // the old Inbox is gone, and does not read the list any more
+	w.inbox.run = "old"
+	w.greet(t.Context())
+	w.are("woken for the old one", map[*live]place{a: working, b: working})
+	w.inbox.mu.Lock()
+	w.inbox.run, w.inbox.poke = "new", func(port int) { _ = w.knock("GET", port, "/threads") }
+	w.inbox.mu.Unlock()
+	soon(t, "both are read again", func() bool {
+		w.greet(t.Context())
+		w.Manager.mu.Lock()
+		defer w.Manager.mu.Unlock()
+		return a.listed.After(w.hubSince) && b.listed.After(w.hubSince) && a.place == asleep && b.place == asleep
+	})
 }

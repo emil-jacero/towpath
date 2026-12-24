@@ -29,6 +29,14 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-cert
 RUN curl -fsSL "https://github.com/backnotprop/plannotator/releases/download/v${PLANNOTATOR}/plannotator-linux-x64" -o /plannotator \
  && echo "${PLANNOTATOR_SHA256}  /plannotator" | sha256sum -c --quiet && chmod 755 /plannotator
 
+# With it, the setup of a repo can fetch tools such as Go or Task without being root.
+FROM ${DEBIAN} AS mise
+ARG MISE
+ARG MISE_SHA256
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl xz-utils > /dev/null
+RUN curl -fsSL "https://github.com/jdx/mise/releases/download/${MISE}/mise-${MISE}-linux-x64.tar.xz" -o /mise.tar.xz \
+ && echo "${MISE_SHA256}  /mise.tar.xz" | sha256sum -c --quiet && tar xf /mise.tar.xz -C / mise/bin/mise
+
 FROM ${NODE} AS tools
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl gh jq less libcurl4t64 libexpat1 procps \
     python3 ripgrep tmux > /dev/null && rm -rf /var/lib/apt/lists/*
@@ -64,12 +72,15 @@ RUN npm install --global --no-fund --no-audit --loglevel=error "@anthropic-ai/cl
 
 FROM tools AS sandbox
 ARG CLAUDE
+COPY --from=mise /mise/bin/mise /usr/local/bin/mise
 COPY --from=home --chown=agent:agent /home/agent/.claude .claude
 COPY --from=programs /out/inside /usr/local/bin/inside
 RUN mkdir -p work .towpath/sessions .plannotator \
  && printf '{"starAsk":{"answer":"not-now","answeredAt":"2026-12-24T00:00:00Z","surface":"inbox"}}' > .plannotator/config.json \
  && git config --global credential.https://github.com.helper '!f() { echo username=x-access-token; echo password=placeholder; }; f' \
  && git config --global init.defaultBranch main
+# A repo may name its tools in a file for mise. In here its own commands run anyway, so mise need not ask whether to trust it.
+ENV MISE_TRUSTED_CONFIG_PATHS=/home/agent/work MISE_YES=1 PATH=/home/agent/.local/bin:/home/agent/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
 ENV CLAUDE_VERSION=${CLAUDE} CLAUDE_CODE_OAUTH_TOKEN=placeholder-not-a-token TERM=xterm-256color
 CMD ["inside", "serve"]
 

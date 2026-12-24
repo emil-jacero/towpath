@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const good = `{"repo":"https://github.com/o/r","idea":"a door","inbox_port":4101}`
+const good = `{"project":"house","repos":[{"url":"https://github.com/o/r","folder":"r"}],"idea":"a door","inbox_port":4101}`
 
 func box(t *testing.T, fail string) (*server, *httptest.Server, func() []string) {
 	home := t.TempDir()
@@ -63,13 +63,19 @@ func until(t *testing.T, s *server, want string) State {
 }
 
 func TestStartRefuses(t *testing.T) {
+	with := func(from, to string) string { return strings.Replace(good, from, to, 1) }
 	for body, why := range map[string]string{
-		`{`: "unexpected EOF",
-		`{"repo":"https://github.com/o/r","idea":"x","inbox_port":4101,"token":"t"}`: "token",
-		`{"repo":"git@github.com:o/r","idea":"x","inbox_port":4101}`:                 "repo",
-		`{"repo":"https://user:pw@github.com/o/r","idea":"x","inbox_port":4101}`:     "repo",
-		`{"repo":"https://github.com/o/r","idea":"  ","inbox_port":4101}`:            "idea",
-		`{"repo":"https://github.com/o/r","idea":"x"}`:                               "inbox_port",
+		`{`:                                  "unexpected EOF",
+		with(`"idea"`, `"token":"t","idea"`): "token",
+		with("https://github.com/o/r", "git@github.com:o/r"):             "repos[0].url",
+		with("https://github.com/o/r", "https://user:pw@github.com/o/r"): "repos[0].url",
+		with(`"folder":"r"`, `"folder":"../r"`):                          "repos[0].folder",
+		with(`"folder":"r"`, `"folder":"-r"`):                            "repos[0].folder",
+		with(`}]`, `},{"url":"https://github.com/o/s","folder":"r"}]`):   "repos[1].folder",
+		with(`[{"url":"https://github.com/o/r","folder":"r"}]`, `[]`):    "repos",
+		with(`"house"`, `"a/b"`):                                         "project",
+		with("a door", "  "):                                             "idea",
+		with(`,"inbox_port":4101`, ""):                                   "inbox_port",
 	} {
 		s, web, ran := box(t, "")
 		if code, said := call(t, "POST", web.URL+"/start", body); code != 400 || !strings.Contains(said, why) {
@@ -90,15 +96,16 @@ func TestStartRunsOnce(t *testing.T) {
 	if code, _ := call(t, "POST", web.URL+"/start", good); code != 409 {
 		t.Error("a second start gave", code)
 	}
-	for end := time.Now().Add(5 * time.Second); len(ran()) < 4 && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+	for end := time.Now().Add(5 * time.Second); len(ran()) < 6 && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 	}
 	got := ran()
-	if len(got) != 4 || !strings.HasPrefix(got[0], "git clone") || !strings.Contains(got[1], "claude-code@1.2.3") ||
-		!strings.Contains(got[2], "inbox --open") || !strings.HasSuffix(got[3], "-- /towpath-idea a door") {
+	if len(got) != 6 || !strings.HasPrefix(got[0], "git clone") || !strings.HasSuffix(got[0], "/work/house/r") || !strings.Contains(got[1], "claude-code@1.2.3") ||
+		!strings.HasSuffix(got[2], "repo.py setup") || !strings.HasPrefix(got[3], "bash -c") || !strings.Contains(got[4], "inbox --open") ||
+		!strings.Contains(got[5], "-c "+filepath.Join(s.home, "work/house/r")) || !strings.HasSuffix(got[5], "-- /towpath-idea a door") {
 		t.Errorf("ran %q", got)
 	}
 	data, _ := os.ReadFile(filepath.Join(s.home, ".claude.json"))
-	if !strings.Contains(string(data), filepath.Join(s.home, "work", "r")) {
+	if !strings.Contains(string(data), filepath.Join(s.home, "work", "house", "r")) {
 		t.Error("the folder is not trusted:", string(data))
 	}
 }
@@ -116,8 +123,14 @@ func TestFailedStartSaysWhere(t *testing.T) {
 
 func TestHooks(t *testing.T) {
 	f := stateFile(filepath.Join(t.TempDir(), "x", "state.json"))
+	if err := f.write(State{State: "works", Step: firstWords}); err != nil {
+		t.Fatal(err)
+	}
 	for _, step := range [][2]string{
-		{`{"hook_event_name":"SessionStart"}`, "idle"},
+		{`{"hook_event_name":"SessionStart","source":"startup"}`, "works"}, // the first words are on their way
+		{`{"hook_event_name":"UserPromptSubmit"}`, "works"},
+		{`{"hook_event_name":"SessionStart","source":"compact"}`, "works"},
+		{`{"hook_event_name":"SessionStart","source":"startup"}`, "idle"}, // the person started it again in the terminal
 		{`{"hook_event_name":"UserPromptSubmit"}`, "works"},
 		{`{"hook_event_name":"Notification","notification_type":"idle_prompt"}`, "works"},
 		{`{"hook_event_name":"Notification","notification_type":"permission_prompt"}`, "asks-permission"},
@@ -182,5 +195,57 @@ func TestOnlyTheDoorOfTheInbox(t *testing.T) {
 		if code, _ := call(t, "GET", web.URL+path, ""); code == 200 && got != nil && !strings.HasPrefix(got.URL.Path, "/api/inbox/device/") {
 			t.Errorf("%s reached the Inbox as %s", path, got.URL.Path)
 		}
+	}
+}
+
+func TestSeveralRepos(t *testing.T) {
+	two := strings.Replace(good, `}]`, `},{"url":"https://github.com/x/s","folder":"garden"}]`, 1)
+	s, web, ran := box(t, "bash -c")
+	if code, said := call(t, "POST", web.URL+"/start", two); code != 202 {
+		t.Fatal(code, said)
+	}
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && !strings.Contains(strings.Join(ran(), " "), "tmux"); time.Sleep(5 * time.Millisecond) {
+	}
+	got := ran()
+	last := got[len(got)-1]
+	if !strings.HasSuffix(got[1], "https://github.com/x/s "+filepath.Join(s.home, "work/house/garden")) {
+		t.Errorf("the second repo: %q", got[1])
+	}
+	if !strings.Contains(last, "-c "+filepath.Join(s.home, "work/house")+" claude") {
+		t.Errorf("the session does not stand above the repos: %q", last)
+	}
+	// Both setups failed. The session starts, and it and the manager are told.
+	if !strings.Contains(last, "The setup of r failed: no luck") || !strings.Contains(last, "The setup of garden failed") {
+		t.Errorf("the session is not told: %q", last)
+	}
+	if _, said := call(t, "GET", web.URL+"/state", ""); !strings.Contains(said, "The setup of garden failed") || !strings.Contains(said, `"works"`) {
+		t.Error(said)
+	}
+}
+
+func TestThreadOf(t *testing.T) {
+	home := t.TempDir()
+	if name, now := threadOf(home); name != "" || now != "" {
+		t.Error(name, now)
+	}
+	for i, c := range [][2]string{{"no head yet", "Idea"}, {"# x\n**Next:** Build, piece 1. Then Verify\n", "Build"}, {"**Next:** go on with Ship\n\nBuild\n", "Ship"}} {
+		f := filepath.Join(home, ".towpath/threads/house", "t"+strconv.Itoa(i), "journal.md")
+		if err := errors.Join(os.MkdirAll(filepath.Dir(f), 0o700), os.WriteFile(f, []byte(c[0]), 0o600), os.Chtimes(f, time.Now(), time.Now().Add(time.Duration(i)*time.Minute))); err != nil {
+			t.Fatal(err)
+		}
+		if name, now := threadOf(home); name != "t"+strconv.Itoa(i) || now != c[1] {
+			t.Errorf("%q: %s %s", c[0], name, now)
+		}
+	}
+}
+
+func TestQuestions(t *testing.T) {
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"sections":[{"id":"stopped","threads":[{}]},{"id":"waiting","threads":[{},{}]},{"id":"quiet","threads":[{}]}]}`)
+	}))
+	defer web.Close()
+	port, _ := strconv.Atoi(web.URL[strings.LastIndex(web.URL, ":")+1:])
+	if n := questions(port); n != 3 {
+		t.Error(n)
 	}
 }

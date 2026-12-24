@@ -68,8 +68,13 @@ def digest(*paths, more=""):
     return h.hexdigest()[:12]
 
 
+class Blanks(string.Template):
+    """Only ${name} is a blank. A dollar sign by itself is one, as at the end of a pattern."""
+    pattern = r"\$(?:\{(?P<braced>[a-z_]+)\}|(?P<escaped>(?!))|(?P<named>(?!))|(?P<invalid>(?!)))"
+
+
 def fill(name, **values):
-    return string.Template((TOP / name).read_text()).substitute(VERSIONS, **values)
+    return Blanks((TOP / name).read_text()).substitute(VERSIONS, **values)
 
 
 # The person's own kubeconfig and talosconfig are never read or written.
@@ -325,7 +330,7 @@ class Towpath:
 
     def values(self):
         images = Images()
-        v = {"workers": PLACES, "memory": MEMORY, "memory_bytes": (MEMORY - 256) * 1024 * 1024, "idle": os.environ.get("TOWPATH_IDLE", "5m"),
+        v = {"workers": PLACES, "places": PLACES - 1, "memory": MEMORY, "memory_bytes": (MEMORY - 256) * 1024 * 1024, "idle": os.environ.get("TOWPATH_IDLE", "5m"),
              "storage_class": "", "pod_image": images.ref("pod"), "sandbox_image": images.ref("sandbox")}
         # Substrate cannot change a template, so each content has a name of its own.
         v["template"] = "session-" + hashlib.sha256(fill("deploy/template.yaml", template="", **v).encode()).hexdigest()[:10]
@@ -385,7 +390,11 @@ UP = [
     Substrate(),
     Manifest("walls of the gateway", "substrate/gateway.yaml"),
 ]
-DEPLOY = [Tokens(), Images(), Towpath()]
+DEPLOY = [
+    Tokens(), Images(),
+    Manifest("projects and threads", "deploy/objects.yaml", ("wait", "crd/projects.towpath.jacero.se", "crd/threads.towpath.jacero.se", "--for=condition=Established")),
+    Towpath(),
+]
 
 
 # ---- the commands

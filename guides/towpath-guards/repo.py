@@ -4,6 +4,7 @@
   repo.py settings [--thread <name>] [--kind <name>] [<folder>]
                                                   the values that count, then each line that was not understood
   repo.py settings --file <path> [--kind <name>]  what a file would say, once it stands on the main branch
+  repo.py setup [<folder>]                        the command that makes a fresh copy of this repo ready, if the file names one
   repo.py override --thread <name> [--kind <name>] <field>=<value> ... | --drop <field>
                                                   what this thread wants to be different, or no longer wants
   repo.py allow --thread <name> [--kind <name>] <fingerprint> [<folder>]
@@ -37,7 +38,7 @@ from urllib.parse import quote, unquote
 
 FILE, NOTES = "towpath.toml", "refs/towpath/notes"
 # Where the values of a field stand in a row, they go from the careful one to the loose one: `looser` relies on that.
-WHO, LIST, PLACE, NUMBER, WHERE = ("person", "agent"), "a list of texts", "a path in the repo", "a number from 1 on", "a place"
+WHO, LIST, PLACE, NUMBER, WHERE, COMMAND = ("person", "agent"), "a list of texts", "a path in the repo", "a number from 1 on", "a place", "a command"
 ASK = ["irreversible", "spending", "decided", "security", "breaking", "dependency"]   # a list: any of them, or none
 MODEL = {"model": ("opus", "sonnet", "haiku", "fable", "session"), "effort": ("low", "medium", "high", "xhigh", "max", "session")}   # "session" names none, and takes the place of one that is named further out
 FIELDS = {
@@ -48,9 +49,11 @@ FIELDS = {
     "ship.release": {"dedicated": WHO, "unified": WHO, "branches": LIST, "titles": LIST},
     "design": {"decisions": PLACE, "words": PLACE},
     "workspace": {"questions": ("main", "parts"), "at_once": NUMBER, "list": ("file", "issue", "store"), "place": WHERE},
+    "cluster": {"setup": COMMAND},
 }
 # What a thread can have different from the file. [workspace] is not among it: it belongs to the folder that holds the repos.
-ALL = {("" if table == "<kind>" else table + ".") + field: good for table, fields in FIELDS.items() if table != "workspace" for field, good in fields.items()}
+# Nor is [cluster]: its command has run before the thread has said anything.
+ALL = {("" if table == "<kind>" else table + ".") + field: good for table, fields in FIELDS.items() if table not in ("workspace", "cluster") for field, good in fields.items()}
 WORKSPACE = {"questions": "main", "at_once": 2, "list": "file"}
 PLACES = {"issue": (r"[\w.-]+/[\w.-]+", "owner/repo"), "store": (r"\w[\w.-]*", "the name of a store")}
 CAREFUL = {"ship.review": "guided", "ship.shipped_by": "person", "ship.release.dedicated": "person", "ship.release.unified": "person"}
@@ -85,7 +88,7 @@ def fits(good, value):
         return isinstance(value, list) and all(isinstance(v, str) and v.strip() for v in value)
     if good is NUMBER:
         return type(value) is int and value > 0
-    if good is WHERE:
+    if good in (WHERE, COMMAND):
         return isinstance(value, str) and bool(value.strip())
     return isinstance(value, str) and bool(value.strip()) and not value.startswith(("/", "~")) and ".." not in value.split("/")
 
@@ -100,7 +103,7 @@ class Settings:
     """The file as it was understood. A line that was not counts as not written, and stands in `wrong`"""
 
     def __init__(self, text):
-        self.wrong, self.careful, self.kinds, self.design, self.workspace, self.there = [], set(), {"default": {}}, {}, None, text is not None
+        self.wrong, self.careful, self.kinds, self.design, self.workspace, self.cluster, self.there = [], set(), {"default": {}}, {}, None, {}, text is not None
         try:
             data = tomllib.loads((text or b"").decode("utf-8-sig"))
         except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
@@ -112,6 +115,8 @@ class Settings:
                 self.design = self.fields("design", "design", table)
             elif name == "workspace":
                 self.workspace = self.of_workspace(table)
+            elif name == "cluster":
+                self.cluster = self.fields("cluster", "cluster", table)
             elif name in NOT_A_KIND or not isinstance(table, dict):
                 self.mistake(name, "it does not belong at the top. Settings for all work stand under [default] or [default.…]", "default")
             else:
@@ -799,10 +804,23 @@ def show(folder, kind, thread=None, path=None):
     if across is not None:
         print("\n".join(f"workspace.{name} = {value}" for name, value in (WORKSPACE | across).items()))
     print("".join(line + "\n" for line in tell), end="")
+    for name, value in file.cluster.items():
+        print(f"cluster.{name} = {json.dumps(value.strip(), ensure_ascii=False) if chr(10) in value.strip() else value.strip()}")
     if {"default", kind} & file.careful and all(values[name] == value for name, value in CAREFUL.items()):   # the person can allow a thread more all the same
         print("Because of that the person reviews and ships this work")
     if waits:
         print(f"The card for the press. Send all of it as it stands, the table too:\n\n{card(folder, thread, kind, waits, len(file.kinds) > 1)}")
+
+
+def setup(folder):
+    """Prints the command and nothing else, because a program runs what stands here. A mistake is an error, and never `no command`"""
+    where = newest(folder)[0]
+    file = settings_in(folder, where) if where else Settings(None)
+    for line in file.wrong:
+        if line.startswith(("cluster", "the whole file")):
+            raise Stop(f"Not understood in {FILE}: {line}")
+    if "setup" in file.cluster:
+        print(file.cluster["setup"].strip())
 
 
 def note(folder, state, thread, kind, version):
@@ -893,6 +911,8 @@ def main(words):
         if thread:
             note_session(folder, thread)
         show(folder, kind, thread)
+    elif does == "setup" and len(rest) < 2 and not named and not drops:
+        setup(rest[0] if rest else ".")
     elif does == "override" and name is not None:
         override(".", name, kind, rest, drops)
     elif does == "allow" and name is not None and len(rest) in (1, 2) and not drops:

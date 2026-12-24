@@ -222,12 +222,15 @@ class Rights(Case):
 
 class Files(Case):
     def test_all_values_are_known(self):
-        values = dict(workers=4, memory=1, memory_bytes=1, idle="5m", storage_class="", pod_image="p", sandbox_image="s", template="t")
+        values = dict(workers=4, places=3, memory=1, memory_bytes=1, idle="5m", storage_class="", pod_image="p", sandbox_image="s", template="t")
         for name in ("deploy/towpath.yaml", "deploy/template.yaml"):
             self.assertNotIn("${", cluster.fill(name, **values))
-        for part in cluster.UP:
+        for part in cluster.UP + cluster.DEPLOY:
             if isinstance(part, cluster.Manifest):
                 self.assertNotIn("${", cluster.fill(part.file))
+
+    def test_a_dollar_sign_alone_stays(self):
+        self.assertIn("._-]*$'", cluster.fill("deploy/objects.yaml"))
 
     def test_every_image_is_pinned(self):
         self.assertTrue(all("@sha256:" in v for k, v in cluster.VERSIONS.items() if k.endswith("_image")))

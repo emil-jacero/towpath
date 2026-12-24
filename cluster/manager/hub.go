@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,8 +20,25 @@ import (
 // Hub is the Inbox that the person reads. It knows the Inbox of each thread as a computer of its own.
 type Hub interface {
 	Link(ctx context.Context, code string, port int) error
-	// Held says whether the person did something in a thread that waits here until its session is back.
-	Held(port int) (bool, error)
+	Unlink(ctx context.Context, port int) error
+	// Held says what the person did in a thread that waits here until its session is back.
+	Held(port int) (Held, error)
+	// Run names the run of the Inbox. A new one knows no list of a thread.
+	Run() string
+	// Poke lets the Inbox look at once whether a thread is there, and not at its next knock.
+	Poke(port int)
+}
+
+// Held is what waits for a session that is away.
+type Held struct {
+	Light  bool      // something that Claude does not notice, such as a choice that was picked and not sent
+	Answer time.Time // since when an answer waits. Zero: none does
+}
+
+// light says whether a write leaves Claude in peace.
+func light(route string) bool {
+	last := route[strings.LastIndex(route, "/")+1:]
+	return last == "seen" || last == "picks" || last == "draft"
 }
 
 // inbox is the Plannotator Inbox in the same pod. Its folder is shared with the manager.
@@ -39,12 +57,47 @@ func (inbox) Link(ctx context.Context, code string, port int) error {
 	return nil
 }
 
-// Held reads what the Inbox keeps for a computer that is away: one line for each change of an entry, and the last line of
-// an entry counts. Plannotator describes it in docs/agent-guides/inbox-machines.md.
-func (dir inbox) Held(port int) (bool, error) {
+func (dir inbox) Unlink(ctx context.Context, port int) error {
+	id, err := dir.link(port)
+	if err != nil || id == "" {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if out, err := exec.CommandContext(ctx, "plannotator", "inbox", "unlink", id).CombinedOutput(); err != nil {
+		return fmt.Errorf("its Inbox is still linked: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func (dir inbox) Run() string {
+	var now struct {
+		PID       int
+		StartedAt string `json:"startedAt"`
+	}
+	data, err := os.ReadFile(filepath.Join(string(dir), "inbox", "inbox.json"))
+	if err != nil || json.Unmarshal(data, &now) != nil || now.PID == 0 {
+		return ""
+	}
+	return strconv.Itoa(now.PID) + " " + now.StartedAt
+}
+
+func (dir inbox) Poke(port int) {
+	id, err := dir.link(port)
+	if err != nil || id == "" {
+		return
+	}
+	res, err := (&http.Client{Timeout: 5 * time.Second}).Get("http://localhost:" + os.Getenv("PLANNOTATOR_INBOX_PORT") + "/api/inbox/m/" + id + "/health")
+	if err == nil {
+		res.Body.Close()
+	}
+}
+
+// link finds the id of the thread that is linked at a port, or nothing.
+func (dir inbox) link(port int) (string, error) {
 	data, err := os.ReadFile(filepath.Join(string(dir), "inbox", "machines.json"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
+		return "", nil
 	}
 	var known struct {
 		Links []struct {
@@ -56,45 +109,60 @@ func (dir inbox) Held(port int) (bool, error) {
 		err = json.Unmarshal(data, &known)
 	}
 	if err != nil {
-		return false, fmt.Errorf("the links of the Inbox cannot be read: %w", err)
+		return "", fmt.Errorf("the links of the Inbox cannot be read: %w", err)
 	}
 	for _, l := range known.Links {
 		if strings.HasSuffix(l.Transport.URL, ":"+strconv.Itoa(port)) {
-			return waits(filepath.Join(string(dir), "inbox", "outbox", filepath.Base(l.ID)+".jsonl"))
+			return filepath.Base(l.ID), nil
 		}
 	}
-	return false, nil
+	return "", nil
 }
 
-func waits(file string) (bool, error) {
-	f, err := os.Open(file)
+// Held reads what the Inbox keeps for a computer that is away: one line for each change of an entry, and the last line of
+// an entry counts. Plannotator describes it in docs/agent-guides/inbox-machines.md.
+func (dir inbox) Held(port int) (Held, error) {
+	id, err := dir.link(port)
+	if err != nil || id == "" {
+		return Held{}, err
+	}
+	f, err := os.Open(filepath.Join(string(dir), "inbox", "outbox", id+".jsonl"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
+		return Held{}, nil
 	}
 	if err != nil {
-		return false, err
+		return Held{}, err
 	}
 	defer f.Close()
-	open := map[string]bool{}
+	type entry struct {
+		Key, Route, State string
+		Since             time.Time `json:"queued_at"`
+	}
+	last := map[string]entry{}
 	for lines := bufio.NewReader(f); ; {
 		line, err := lines.ReadBytes('\n')
-		var e struct{ Key, Route, State string }
+		var e entry
 		// The last line can be half written.
 		if json.Unmarshal(line, &e) == nil && e.Key != "" {
-			// That a thread was seen can wait: who opens one wakes the session by reading it.
-			open[e.Key] = (e.State == "queued" || e.State == "sending") && !strings.HasSuffix(e.Route, "/seen")
+			last[e.Key] = e
 		}
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return false, err
+			return Held{}, err
 		}
 	}
-	for _, yes := range open {
-		if yes {
-			return true, nil
+	var out Held
+	for _, e := range last {
+		switch {
+		case e.State != "queued" && e.State != "sending" || strings.HasSuffix(e.Route, "/seen"):
+			// That a thread was seen can wait: who opens one wakes the session by reading it.
+		case light(e.Route):
+			out.Light = true
+		case out.Answer.IsZero() || e.Since.Before(out.Answer):
+			out.Answer = e.Since
 		}
 	}
-	return false, nil
+	return out, nil
 }

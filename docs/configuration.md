@@ -55,6 +55,9 @@ questions = "main"
 at_once = 2
 list = "file"
 place = "house/laundry"     # example. Counts only with list = "issue" or "store"
+
+[cluster]                   # only for sessions that run in a cluster
+setup = "mise install"      # example. Not set: nothing runs
 ```
 
 ## Structure
@@ -67,6 +70,7 @@ place = "house/laundry"     # example. Counts only with list = "issue" or "store
 | `[<kind>.build]`, `[<kind>.verify]`, `[<kind>.ship]`, `[<kind>.ship.release]` | as the kind | Settings that differ for that kind |
 | `[design]` | fixed | Where the project keeps its decisions and words, for all kinds |
 | `[workspace]` | fixed | How work across several repos is held together |
+| `[cluster]` | fixed | What a session in a cluster needs before it starts |
 
 `idea` has no settings.
 
@@ -82,7 +86,7 @@ place = "house/laundry"     # example. Counts only with list = "issue" or "store
 - **No match:** work that fits no kind is `default`. `[default]` has no `when`.
 - **Inheritance:** a field that a kind does not set comes from `default`, else from the defaults below.
 - **Number:** a repo can have any number of kinds, also none. A thread has one.
-- **Names:** not possible: `default`, `design`, `workspace`, `idea`, `build`, `verify`, `ship`, `release`. A name with other signs than letters, digits, `-` and `_` stands in quotes: `["ui/ux"]`.
+- **Names:** not possible: `default`, `design`, `workspace`, `cluster`, `idea`, `build`, `verify`, `ship`, `release`. A name with other signs than letters, digits, `-` and `_` stands in quotes: `["ui/ux"]`.
 
 | Example | Effect |
 | --- | --- |
@@ -231,6 +235,19 @@ For [large work](large-work.md), a main thread starts an agent for each part and
 - `questions` can be another one for one piece of work or for a single part. Tell the main thread.
 - The table never changes what a repo says about review and shipping.
 
+## `[cluster]`
+
+In [a cluster](../cluster/), each session begins in an empty sandbox with a fresh copy of the repo. The tools that the repo needs are not there yet.
+
+| Field | Values | Default | Description |
+| --- | --- | --- | --- |
+| `setup` | text | none | The command that makes a fresh copy ready, such as `mise install` or `./setup.sh` |
+
+- **When:** once for each thread, after the copy is made and before the session starts. It runs with `bash`, in the top folder of the repo, as a user without `root`. A text of several lines works too.
+- **With several repos in a project:** each has its own command, and they run one after the other.
+- **When it fails:** the session starts all the same. It is told, and so are you.
+- **Without a cluster** nothing runs it, and a thread cannot have another one.
+
 ## For one thread
 
 A thread can differ from the file. Tell the agent in your own words, such as "ask me about every detail" or "do it all by yourself". It says which values follow from that, and writes them down for this thread.
@@ -281,7 +298,7 @@ The agent names each one to the person.
 | Anything in `ask` that is not one of the six names, or no list | All six for that kind |
 | A value of `helpers` that is not known | `"checks"` for that kind |
 | A value of `archive` that is not known | `"ask"` for that kind |
-| A field or value under `build`, `verify`, `design` or `workspace` that is not known | The default of that field |
+| A field or value under `build`, `verify`, `design`, `workspace` or `cluster` that is not known | The default of that field |
 | `list = "issue"` or `"store"` without a fitting `place` | `list = "file"` |
 | A field or value under `ship` that is not known | For that kind, the person reviews and ships |
 | A kind without `when` | For that kind, the person reviews and ships |

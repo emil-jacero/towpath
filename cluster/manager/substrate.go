@@ -26,16 +26,32 @@ var errFull = errors.New("no place is free")
 
 // Sandboxes is all that the manager wants from the cluster. Substrate does it, and a stand-in in the tests.
 type Sandboxes interface {
-	Create(ctx context.Context, name string) error
+	// Create makes one that sleeps. Its calls to GitHub get the token of the account, when one is named.
+	Create(ctx context.Context, name, account string) error
 	// Wake comes back when the sandbox runs. It gives errFull when there is no room.
 	Wake(ctx context.Context, name string) error
 	Sleep(ctx context.Context, name string) error
 	Delete(ctx context.Context, name string) error
-	// Awake names the sandboxes that run.
-	Awake(ctx context.Context) (map[string]bool, error)
+	// Look says of each sandbox what it does.
+	Look(ctx context.Context) (map[string]Found, error)
 	// Do sends a request to a sandbox. Ask only one that is awake: Substrate wakes a sleeping one for any request.
 	Do(name string, r *http.Request) (*http.Response, error)
 }
+
+// Found is a sandbox as Substrate has it. One that was to fall asleep or to wake can stay halfway, when the one who asked
+// was cut off. It holds its place then, and goes on once it is asked again.
+type Found struct {
+	Is  int
+	Why string // with what words it broke
+}
+
+const (
+	sleeps = iota
+	runs
+	fallsAsleep
+	wakesUp
+	broken
+)
 
 type substrate struct {
 	control            ateapi.ControlClient
@@ -101,7 +117,7 @@ func (s *substrate) ref(name string) *ateapi.ObjectRef {
 	return &ateapi.ObjectRef{Atespace: s.atespace, Name: name}
 }
 
-func (s *substrate) Create(ctx context.Context, name string) error {
+func (s *substrate) Create(ctx context.Context, name, account string) error {
 	_, err := s.control.CreateActor(ctx, &ateapi.CreateActorRequest{Actor: &ateapi.Actor{
 		Metadata: &ateapi.ResourceMetadata{Atespace: s.atespace, Name: name}, ActorTemplate: s.ref(s.template)}})
 	if err != nil {
@@ -137,20 +153,29 @@ func (s *substrate) Delete(ctx context.Context, name string) error {
 	return err
 }
 
-func (s *substrate) Awake(ctx context.Context) (map[string]bool, error) {
-	awake, page := map[string]bool{}, ""
+func (s *substrate) Look(ctx context.Context) (map[string]Found, error) {
+	found, page := map[string]Found{}, ""
 	for {
 		list, err := s.control.ListActors(ctx, &ateapi.ListActorsRequest{Atespace: s.atespace, Options: &ateapi.ListOptions{PageToken: page}})
 		if err != nil {
 			return nil, err
 		}
 		for _, a := range list.GetActors() {
-			if a.GetStatus().GetState() == ateapi.ActorState_ACTOR_STATE_RUNNING {
-				awake[a.GetMetadata().GetName()] = true
+			f := Found{Is: sleeps}
+			switch a.GetStatus().GetState() {
+			case ateapi.ActorState_ACTOR_STATE_RUNNING:
+				f.Is = runs
+			case ateapi.ActorState_ACTOR_STATE_SUSPENDING:
+				f.Is = fallsAsleep
+			case ateapi.ActorState_ACTOR_STATE_RESUMING:
+				f.Is = wakesUp
+			case ateapi.ActorState_ACTOR_STATE_CRASHED:
+				f = Found{Is: broken, Why: a.GetStatus().GetCrash().GetMessage()}
 			}
+			found[a.GetMetadata().GetName()] = f
 		}
 		if page = list.GetNextPageToken(); page == "" {
-			return awake, nil
+			return found, nil
 		}
 	}
 }

@@ -21,10 +21,17 @@ import (
 
 // Start is what the manager sends to begin a thread. No field takes a token.
 type Start struct {
-	Repo      string `json:"repo"`       // https address of the repo
+	Project   string `json:"project"`    // its name, also the name of this computer in the Inbox of the cluster
+	Repos     []Repo `json:"repos"`      // one or more
 	Idea      string `json:"idea"`       // the words of the person
 	InboxPort int    `json:"inbox_port"` // the port that the Inbox of the cluster links to
 	Model     string `json:"model,omitempty"`
+}
+
+// Repo is cloned into a folder of its own, beside the others of the project.
+type Repo struct {
+	URL    string `json:"url"` // https address
+	Folder string `json:"folder"`
 }
 
 type server struct {
@@ -35,6 +42,8 @@ type server struct {
 
 	mu    sync.Mutex
 	inbox http.Handler
+	port  int
+	notes []string // what went wrong at the start and did not stop it
 }
 
 func (s *server) routes() http.Handler {
@@ -58,12 +67,29 @@ func refuse(w http.ResponseWriter, code int, why string) {
 	answer(w, code, map[string]string{"error": why})
 }
 
-var repoForm = regexp.MustCompile(`^https://[A-Za-z0-9.-]+/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
+var (
+	repoForm = regexp.MustCompile(`^https://[A-Za-z0-9.-]+/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
+	nameForm = regexp.MustCompile(`^\.*[A-Za-z0-9_][A-Za-z0-9._-]*$`)
+)
 
 func (in Start) check() error {
+	seen := map[string]bool{}
+	for i, r := range in.Repos {
+		switch {
+		case !repoForm.MatchString(r.URL):
+			return fmt.Errorf("repos[%d].url: not the https address of a repo", i)
+		case !nameForm.MatchString(r.Folder):
+			return fmt.Errorf("repos[%d].folder: not the name of a folder", i)
+		case seen[r.Folder]:
+			return fmt.Errorf("repos[%d].folder: another repo has it already", i)
+		}
+		seen[r.Folder] = true
+	}
 	switch {
-	case !repoForm.MatchString(in.Repo):
-		return errors.New("repo: not the https address of a repo")
+	case !nameForm.MatchString(in.Project):
+		return errors.New("project: not a name")
+	case len(in.Repos) == 0:
+		return errors.New("repos: none")
 	case strings.TrimSpace(in.Idea) == "":
 		return errors.New("idea: empty")
 	case in.InboxPort < 1024 || in.InboxPort > 65535:
@@ -94,13 +120,22 @@ func (s *server) start(w http.ResponseWriter, r *http.Request) {
 		refuse(w, 500, err.Error())
 		return
 	}
-	s.inbox = inboxAt(in.InboxPort)
+	s.inbox, s.port = inboxAt(in.InboxPort), in.InboxPort
 	go s.begin(in)
 	answer(w, 202, map[string]string{"state": "starting"})
 }
 
 func (s *server) getState(w http.ResponseWriter, _ *http.Request) {
+	s.mu.Lock()
+	port, notes := s.port, s.notes
+	s.mu.Unlock()
 	now := s.state.read()
+	now.Notes = notes
+	if now.Step == firstWords {
+		now.Step = "" // only the hooks need to know
+	}
+	now.Thread, now.Phase = threadOf(s.home)
+	now.Questions = questions(port)
 	runs := commandRuns("/proc")
 	if now.State == "idle" && runs {
 		now.State = "works"
@@ -111,43 +146,52 @@ func (s *server) getState(w http.ResponseWriter, _ *http.Request) {
 
 // begin does the steps of a start, one after the other. The last one hands over to the hooks of Claude Code.
 func (s *server) begin(in Start) {
-	name := strings.TrimSuffix(filepath.Base(in.Repo), ".git")
-	work := filepath.Join(s.home, "work", name)
-	steps := []struct {
+	top := filepath.Join(s.home, "work", in.Project)
+	// With several repos the session stands above them, and with one inside it.
+	work := top
+	if len(in.Repos) == 1 {
+		work = filepath.Join(top, in.Repos[0].Folder)
+	}
+	type step struct {
 		name string
 		do   func(ctx context.Context) error
-	}{
-		{"clone", func(ctx context.Context) error {
-			_, err := s.run(ctx, s.home, "git", "clone", "--quiet", "--", in.Repo, work)
-			return err
-		}},
-		{"claude", s.fetchClaude},
-		{"inbox", func(ctx context.Context) error {
-			_, err := s.run(ctx, s.home, "plannotator", "inbox", "--open", "--no-connect")
-			return err
-		}},
-		{"session", func(ctx context.Context) error {
-			if err := trust(filepath.Join(s.home, ".claude.json"), work); err != nil {
-				return err
-			}
-			argv := []string{"tmux", "new-session", "-d", "-s", "towpath", "-x", "160", "-y", "48", "-c", work, "claude", "--permission-mode", "auto"}
-			if in.Model != "" {
-				argv = append(argv, "--model", in.Model)
-			}
-			_, err := s.run(ctx, work, append(argv, "--", "/towpath-idea "+in.Idea)...)
-			return err
-		}},
 	}
+	var steps []step
+	for _, r := range in.Repos {
+		steps = append(steps, step{"clone " + r.Folder, func(ctx context.Context) error {
+			_, err := s.run(ctx, s.home, "git", "clone", "--quiet", "--", r.URL, filepath.Join(top, r.Folder))
+			return err
+		}})
+	}
+	steps = append(steps, step{"claude", s.fetchClaude})
+	for _, r := range in.Repos {
+		steps = append(steps, step{"setup " + r.Folder, func(ctx context.Context) error { return s.setUp(ctx, r.Folder, filepath.Join(top, r.Folder)) }})
+	}
+	steps = append(steps, step{"inbox", func(ctx context.Context) error {
+		_, err := s.run(ctx, s.home, "plannotator", "inbox", "--open", "--no-connect")
+		return err
+	}}, step{"session", func(ctx context.Context) error {
+		if err := trust(filepath.Join(s.home, ".claude.json"), work); err != nil {
+			return err
+		}
+		argv := []string{"tmux", "new-session", "-d", "-s", "towpath", "-x", "160", "-y", "48", "-c", work, "claude", "--permission-mode", "auto"}
+		if in.Model != "" {
+			argv = append(argv, "--model", in.Model)
+		}
+		_, err := s.run(ctx, work, append(argv, "--", s.firstWords(in))...)
+		return err
+	}})
+	os.Setenv("PLANNOTATOR_MACHINE_NAME", in.Project)
 	os.Setenv("PLANNOTATOR_INBOX_PORT", strconv.Itoa(in.InboxPort))
 	for _, step := range steps {
 		if step.name == "session" {
 			// From here on the hooks write the state, and the first one may come before tmux is back.
-			if err := s.state.write(State{State: "works"}); err != nil {
+			if err := s.state.write(State{State: "works", Step: firstWords}); err != nil {
 				log.Print(err)
 			}
 		}
 		began := time.Now()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 		err := step.do(ctx)
 		cancel()
 		if err != nil {
@@ -159,6 +203,35 @@ func (s *server) begin(in Start) {
 		}
 		log.Printf("step %s took %s", step.name, time.Since(began).Round(time.Millisecond))
 	}
+}
+
+// setUp runs the command with which a repo wants to be prepared. When it fails, the session starts all the same, and is
+// told: it can often mend that itself.
+func (s *server) setUp(ctx context.Context, name, folder string) error {
+	// The program that knows towpath.toml reads it from the main branch, and says nothing when there is no such command.
+	line, err := s.run(ctx, folder, "python3", filepath.Join(s.home, ".claude/skills/towpath-guards/repo.py"), "setup")
+	line = strings.TrimSpace(line)
+	if err == nil && line != "" {
+		_, err = s.run(ctx, folder, "bash", "-c", line)
+	}
+	if err != nil {
+		note := fmt.Sprintf("The setup of %s failed: %v", name, err)
+		log.Print(note)
+		s.mu.Lock()
+		s.notes = append(s.notes, note)
+		s.mu.Unlock()
+	}
+	return nil
+}
+
+func (s *server) firstWords(in Start) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	words := "/towpath-idea " + in.Idea
+	for _, n := range s.notes {
+		words += "\n\n(From the program that started this session: " + n + ")"
+	}
+	return words
 }
 
 // fetchClaude gets Claude Code from its makers. It is not in the image, because Towpath may not pass it on.

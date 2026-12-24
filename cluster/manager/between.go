@@ -7,6 +7,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 )
@@ -57,50 +58,100 @@ func (w *window) sleep(now time.Time) {
 	w.asleep = now
 }
 
-func (m *Manager) between(l *live) http.Handler {
+// between is the door of one thread: what the Inbox of the cluster asks at its port goes to its sandbox, or not.
+func (m *Manager) between(l *live, box string, port int) http.Handler {
 	pass := &httputil.ReverseProxy{
 		FlushInterval: -1,
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.SetURL(&url.URL{Scheme: "http", Host: "inside"})
 		},
-		Transport: roundTrip(func(r *http.Request) (*http.Response, error) { return m.boxes.Do(l.ID, r) }),
+		Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			if m.placeOf(l) == asleep { // since it was let in
+				return nil, context.Canceled
+			}
+			return m.boxes.Do(box, r)
+		}),
+		ModifyResponse: func(r *http.Response) error {
+			if r.StatusCode == 200 && strings.HasSuffix(r.Request.URL.Path, "/device/threads") {
+				m.mu.Lock()
+				l.listed = time.Now()
+				m.mu.Unlock()
+			}
+			return nil
+		},
 		ErrorHandler: func(_ http.ResponseWriter, r *http.Request, err error) {
 			if r.Context().Err() == nil {
-				log.Printf("%s: %s: %v", l.ID, r.URL.Path, err)
+				log.Printf("%s: %s: %v", l.Name, r.URL.Path, err)
 			}
 			panic(http.ErrAbortHandler)
 		},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writes := r.Method != http.MethodGet && r.Method != http.MethodHead
-		reads := oneThread.MatchString(r.URL.Path)
-		l.mu.Lock()
-		needs := writes || reads && l.seen.read(r.URL.Path, l.awake, time.Now())
-		if !l.awake && !needs {
-			var err error
-			if needs, err = m.hub.Held(l.Port); err != nil {
-				log.Printf("%s: %v", l.ID, err)
-			}
-		}
-		if !l.awake && !needs {
-			l.mu.Unlock()
-			// No answer at all is what the other side gets from a computer that sleeps.
-			panic(http.ErrAbortHandler)
-		}
-		if needs {
-			if err := m.wake(r.Context(), l, r.Method+" "+r.URL.Path); err != nil {
-				l.mu.Unlock()
-				log.Printf("%s does not wake: %v", l.ID, err)
+		if !m.lets(r, l, port) {
+			if m.placeOf(l) == asleep {
+				// No answer at all is what the other side gets from a computer that sleeps.
 				panic(http.ErrAbortHandler)
 			}
+			// It can be read, and has no place to work. The Inbox keeps the answer and brings it again.
+			http.Error(w, "the session waits for a place", http.StatusServiceUnavailable)
+			return
 		}
-		asleep := l.ctx
-		l.mu.Unlock()
+		m.mu.Lock()
+		awake, sleeps := l.place != asleep, l.ctx
+		m.mu.Unlock()
+		if !awake { // since a moment ago
+			panic(http.ErrAbortHandler)
+		}
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
-		defer context.AfterFunc(asleep, cancel)()
+		defer context.AfterFunc(sleeps, cancel)()
 		pass.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// lets says whether a request may go to the session, and wakes the session for it when a person needs it.
+func (m *Manager) lets(r *http.Request, l *live, port int) bool {
+	what := r.Method + " " + r.URL.Path
+	writes := r.Method != http.MethodGet && r.Method != http.MethodHead
+	if writes && !light(r.URL.Path) {
+		// The Inbox tries again at once, so it is held here for a moment.
+		for end := time.Now().Add(m.Hold); ; time.Sleep(100 * time.Millisecond) {
+			if m.answer(r.Context(), l, time.Now()) {
+				return true
+			}
+			if time.Now().After(end) || r.Context().Err() != nil || m.placeOf(l) == asleep {
+				return false
+			}
+		}
+	}
+	m.mu.Lock()
+	awake := l.place != asleep
+	opens := !writes && oneThread.MatchString(r.URL.Path) && l.seen.read(r.URL.Path, awake, time.Now())
+	if opens || writes && !strings.HasSuffix(r.URL.Path, "/seen") {
+		l.quiet = time.Now()
+	}
+	m.mu.Unlock()
+	if awake {
+		return true
+	}
+	if !opens {
+		held, err := m.hub.Held(port)
+		if err != nil {
+			log.Printf("%s: %v", l.Name, err)
+		}
+		if !held.Answer.IsZero() && m.answer(r.Context(), l, held.Answer) {
+			return true
+		}
+		if !held.Light {
+			return false
+		}
+		what = "a choice was picked"
+	}
+	if err := m.read(r.Context(), l, what); err != nil {
+		log.Printf("%s does not wake: %v", l.Name, err)
+		return false
+	}
+	return true
 }
 
 type roundTrip func(*http.Request) (*http.Response, error)
