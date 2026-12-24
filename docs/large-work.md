@@ -43,3 +43,28 @@ A small program, the watcher, compares the list with what the agents do. When an
 After the end the agents, the watcher and the worktrees are gone. The branches and the thread folders stay. The main thread asks you once whether its conversation and those of the parts leave your list, unless [`archive`](configuration.md#the-end-of-a-thread-kind) says it already.
 
 `guides/towpath-guards/parts.py` does all of this for the agents. Called with nothing, it prints what it can do. To see how a work stands in a terminal: `parts.py --thread <main thread> look`.
+
+[`tests/parts.py`](../tests/parts.py) tries it with stand-ins for Plannotator, GitHub and a store, in about two minutes. [The experiment](../research/experiments/ways-to-work/README.md) shows the four ways to hold parts together that were compared with real agents.
+
+## Decided
+
+| Decision | Why |
+| --- | --- |
+| Small work is one thread, and large work a main thread with parts. Any project may use it, also without `[workspace]` | The person picks each time, so a switch would only add a step |
+| The agents talk through the Inbox of Plannotator, and not through Claude Code | Another agent can take a part later without a new design |
+| All parts are designed at once, and a part builds when what it needs is ready | The person can settle everything while they think about it. What parts give each other shows early |
+| The list stands in one place: a file, an issue or an entry of a store. Only the main agent writes it | In earlier work the same agreement stood in nine journals, and they drifted apart |
+| The overview in the Inbox is set by the program, never by an agent | An agent forgot it, or wrote one that said something else |
+| A part's own approval says that its result is right. It brings nothing out | The parts go out together, after they were checked together |
+| Only versions that were checked together go out. When one merge fails, the rest stops | Half of a change across repos can break what works today |
+| The program that prints the person's button cannot ship | Auto mode of Claude Code stops an agent that calls something that also ships |
+| A rule kept in the Inbox is no approval | In a trial an agent saved one that approved results in the person's name, and another agent used it |
+| The main thread asks once whether all conversations leave the list | Else each part asks for itself |
+
+## Open points
+
+- **Parts of hours or days** were never tried. Every trial had four parts of a few minutes.
+- **That a part waits for its turn, and that nobody saves a rule that approves,** is only said in the guides. No program checks it.
+- **A change by hand in an issue** can be lost when it falls into the same second as a write of the main agent. The history of the issue keeps it.
+- **An agent of a part has the rights that the person gave the agents of Plannotator.** Towpath cannot narrow them.
+- **The parts cannot decide by themselves yet,** and threads that exist already cannot become parts.
