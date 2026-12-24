@@ -207,3 +207,4 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | **The language of the programs** | `sh`, and Python where a file with structure is read or changed. The installer and the guards are made so | What the eval suite must do |
 | **`/goal` of Claude Code** keeps the agent going until something is true. A person has to type it | Try it for Build, where "done" can be stated | An experiment |
 | **How much one thread reads of the project knowledge** | Little: an index first, and the rest when it is needed | The recordings of the eval suite |
+| **Shall a second agent hold each guided review against the code before the person gets it?** All three trial reviews that were held against the code said something that was not so | Yes, but not with `helpers = "none"` | The answer of the person |

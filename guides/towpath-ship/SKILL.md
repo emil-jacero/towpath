@@ -59,7 +59,7 @@ What the person gets is said by `ship.review` in the settings:
   - At `autonomy = full`, the plan went to Plannotator before the work began. When it was only written in the chat, the person may not have seen it, and could stop nothing.
   - The work does not change `towpath.toml`, and `ship.shipped_by` is `agent`.
 
-[The message form](../towpath-forms/message.md) shows how each is sent. The yes holds for the result as it was shown, so write it into the journal with the exact version, such as the commit. With several guided reviews, write down each verdict when it comes, with the version that its review showed. The yes to the result is there with the last one.
+[The message form](../towpath-forms/message.md) shows how each is sent. The yes holds for the result as it was shown, so write it into the journal with the exact version, such as the commit. With several guided reviews, write down each verdict when it comes, with the version that its review showed. The yes to the result is there when all are approved.
 
 ### When they have remarks
 

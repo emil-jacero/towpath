@@ -138,6 +138,7 @@ Settings of git that somebody hands to Claude Code in the variables `GIT_CONFIG_
 
 ## Open points
 
+- **A repo with no remote, whose main branch is called neither `main` nor `master`,** has its `towpath.toml` not read, and no word says that something is wrong. A file with `autonomy = "phases"` then counts as `gates`.
 - **A forked session** has no guard at first. Claude Code would have to name the session that it came from.
 - **A project's own hook before a push** still runs after Towpath has refused, so slow tests run for nothing.
 - **`repo.py ship` was never used against the real GitHub.** One merge by an agent was tried there, in a private repo, before this program was written. The tests use a stand-in for `gh`.
