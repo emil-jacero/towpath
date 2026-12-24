@@ -221,6 +221,10 @@ def places(top):
     first, values, named = read(top / "plain")
     if values != DEFAULTS | IS_WORKSPACE | {"workspace.at_once": "3"} or "Only [workspace] counts" not in subprocess.run([PROGRAM, "settings"], cwd=top / "plain", capture_output=True, text=True).stdout:
         wrong.append(f"a workspace that is no git repo: {first} {values} {named}")
+    for words, says in ((["settings"], "This folder is no git repo"), (["settings", "--file", "towpath.toml"], "only its [workspace] would count")):
+        said = subprocess.run([PROGRAM, *words], cwd=top / "plain", capture_output=True, text=True).stdout
+        if says not in said or "could be read" in said:
+            wrong.append(f"a workspace that is no git repo, {words}: {said}")
     held = put(top / "held", "[workspace]\nat_once = 3\n")
     (held / "towpath.toml").write_text("[workspace]\nat_once = 9\n")
     if read(held)[1].get("workspace.at_once") != "3":

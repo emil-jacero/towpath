@@ -104,7 +104,7 @@ Large work across repos is led from there, and the table `[workspace]` says how.
 
 - **One question:** where the parts put their questions, `workspace.questions`. Walk one piece of work through both choices that two of these repos would share. The other three fields go into the list of what you would write without asking.
 - **When the folder is a git repo with a server,** all goes on as above.
-- **Else the file on the disk counts.** Send the whole file for approval all the same. After their yes write it there, with no branch, no pull request and no button. Then run `repo.py settings` in the folder and look that it prints what they approved.
+- **Else the file on the disk counts.** Send the whole file for approval all the same. After their yes write it there, with no branch, no pull request and no button. Then run `repo.py settings` in the folder and look that it prints what they approved. In a git repo without a server, only `[workspace]` counts from the disk: when the file holds more, it goes to the main branch too, as [above](#bring-it-out).
 
 ## A repo with an `i2c.yaml`
 

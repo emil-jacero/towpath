@@ -722,6 +722,10 @@ def may_merge(folder, number):
 
 # ---- what is typed
 
+def in_git(folder):
+    return any((above / ".git").exists() for above in (Path(folder).resolve(), *Path(folder).resolve().parents))
+
+
 def read(folder, kind):
     """The file, the values of the repo for a kind of work, and the lines that say where they come from"""
     where, place, old, failed = None, None, None, None
@@ -735,14 +739,14 @@ def read(folder, kind):
     except Stop as e:
         values, unknown = DEFAULTS | CAREFUL | SLOW, f"{e}. Until the kind is right, the person reviews and ships"
     # There may be a file that says `phases`, and it was not seen. A folder without git, and a repo with nothing in it, have none.
-    unseen = failed and any((above / ".git").exists() for above in (Path(folder).resolve(), *Path(folder).resolve().parents)) or not failed and not where and old != EMPTY and git(folder, "remote").strip()
+    unseen = failed and in_git(folder) or not failed and not where and old != EMPTY and git(folder, "remote").strip()
     if unseen:
         values = values | SLOW
         file.wrong.append(f"whether this repo has a {FILE}, because its main branch could not be read. Until it can, the person starts each phase")
     if unknown:
         file.wrong.append(unknown)
     place = place or ("this computer" if old else "this repo, which has no main branch yet")
-    head = [f"{FILE} on {place}" + (f", for work of the kind {kind}" if kind != "default" else "") if file.there else f"No {FILE} could be read here, so the defaults count: {failed}" if failed else f"No {FILE} on {place}, so the defaults count"]
+    head = [f"{FILE} on {place}" + (f", for work of the kind {kind}" if kind != "default" else "") if file.there else f"This folder is no git repo. So the defaults count here, and of a {FILE} in it only [workspace]" if failed and not in_git(folder) else f"No {FILE} could be read here, so the defaults count: {failed}" if failed else f"No {FILE} on {place}, so the defaults count"]
     if old:
         head.append(f"Not up to date, because the server did not answer. It counts as it was last fetched. The error: {old}")
     return file, values, head
@@ -754,7 +758,8 @@ def draft(path, kind):
         file = Settings(Path(path).read_bytes())
     except OSError as e:
         raise Stop(f"{path} cannot be read: {e.strerror}") from e
-    return file, values_of(file, kind), [f"What {path} would say on the main branch" + (f", for work of the kind {kind}" if kind != "default" else "") + ". Now it does not count"]
+    more = ["As the file of this folder, which is no git repo, only its [workspace] would count"] if not in_git(".") else []
+    return file, values_of(file, kind), [f"What {path} would say on the main branch" + (f", for work of the kind {kind}" if kind != "default" else "") + ". Now it does not count", *more]
 
 
 def show(folder, kind, thread=None, path=None):
