@@ -896,7 +896,7 @@ def by_themselves():
     t.ok("a part that the card does not name begins", "start", "3")
     if "own hand" not in (press("the agent presses by itself", said, good=False, hand=False) or "") or pressed():
         wrong.append(f"an agent pressed: {pressed()}")
-    newer = t.ok("other values", "alone", "2", "ask=security,decided", says=["Let part 2 decide by itself", "no longer irreversible, spending, breaking, dependency"], steps=False)
+    newer = t.ok("other values", "alone", "2", "ask=security", says=["Let part 2 decide by itself", "no longer irreversible, spending, decided, breaking, dependency"], steps=False)
     if "changed since" not in (press("the card from before, of which one part has changed", said, good=False) or "") or pressed():
         wrong.append(f"a press on an old card gave something: {pressed()}")
     said = t.ok("the card once more", "alone", "1,2", says=["Let part 1 and 2"], steps=False)
@@ -924,9 +924,9 @@ def by_themselves():
     t.no("a question that is its own", "tell", "main", "ASK: at the top or at the bottom?", says="you decide by yourself")
     t.ok("a critical decision", "tell", "main", "ASK: security: may the page keep the name of the visitor?")
     t.session = by["2"]["session"]
-    t.no("a decision that this part may take", "tell", "main", "ASK: spending: a paid service?", says="It can be: security, decided")
+    t.no("a decision that this part may take", "tell", "main", "ASK: decided: other words than the plan?", says="It can be: security. ")
     t.session = "s-main"
-    t.ok("a smaller step needs no new press", "alone", "2", "autonomy=design", "ask=security", says=["may decide by itself already"], steps=False)
+    t.ok("a smaller step needs no new press", "alone", "2", "autonomy=design", says=["may decide by itself already"], steps=False)
     t.session = by["2"]["session"]
     t.ok("at design the plan of the whole stays the person's", "tell", "main", "ASK: decided: the page has no place for the greeting")
     t.session = "s-main"
