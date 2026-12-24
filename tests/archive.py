@@ -124,6 +124,23 @@ class Home:
 YES = ("--archive", "yes")
 
 
+def of_a_part(h):
+    """A part that asks in the main thread never writes in its own conversation. The head of its journal names it"""
+    h.inbox(name="1. greeter: greets", messages=[{"id": "m1", "author": {"kind": "agent", "name": "An agent"}, "body": "Your part is out"}])
+    journal = h.thread / "journal.md"
+    head = "# x\n\n**Project:** x · **Messages:** Plannotator Inbox, {}\n{}**Next:** x\n\n## Idea\nmsg_1\n"
+    part = "**Part of:** part 1 of the main thread /x. What is different\n"
+    for wrong_one in (head.format("msg_12", part), head.format("msg_1", "")):
+        journal.write_text(wrong_one)
+        code, out = h.end()
+        assert code and "Nothing was done" in out and not h.saved.exists(), out
+    journal.write_text(head.format("msg_1", part))
+    code, out = h.end()
+    assert not code and h.all_there() and h.state() == "quiet", out
+    code, out = h.end(*YES)
+    assert not code and h.state() == "archived", out
+
+
 def commands(out):
     """What the program offers to run, without its own name"""
     return [line.split()[1:] for line in out.splitlines() if "--answer" in line]
@@ -489,7 +506,7 @@ def two_folders(h):
     assert not code and {p.read_text() for p in h.saved.glob("*.jsonl")} == {"one\ntwo\n", "in a worktree\n"}, out
 
 
-CHECKS = [without, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
+CHECKS = [without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
 
 
 def judge(check, top):

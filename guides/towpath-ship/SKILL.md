@@ -92,4 +92,4 @@ Then look at the real place to see that the result arrived and works there, and 
 - **When they agree to the archiving,** in words or on the card, run it again with `--archive yes --answer <id of their last message>`. Send no further message there: it would be unread, and the conversation would stay.
 - **Each line that begins with `NOT COPIED`:** tell the person, and run it again when that is put right.
 
-**Done** when the result was seen to work in its real place and the last line of the journal says that the thread is closed.
+**Done** when the result was seen to work in its real place and the last line of the journal says that the thread is closed, in this word.

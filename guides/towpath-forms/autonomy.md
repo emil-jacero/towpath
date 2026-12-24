@@ -20,6 +20,8 @@
 | **The plan turns out wrong** | ask, when the person gets something else than they approved | the same | ask, when the outline changes. Else decide, correct the plan, and say so | decide, correct the plan, and say so |
 | **Choices that somebody would notice** | the person made them | the same | yours, and named in the summary | yours, and named in the summary |
 
+In [a part of a larger work](parts.md) the plan waits for a yes at each of the four.
+
 ## Critical decisions
 
 `ask` in the settings names those that go to the person at every step, also at `full`. This is stronger than the table above.

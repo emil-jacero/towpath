@@ -1,0 +1,76 @@
+# The parts of a large piece of work
+
+A main thread holds a large piece of work together, and each part is a thread of its own with an agent of its own. One program knows the list of the parts, starts the agents, and carries what they say to each other: `../towpath-guards/parts.py --thread <main thread>`, here written `parts.py`. Without a call it prints what it can do. It knows by your session whether you are the main agent or a part.
+
+## The list
+
+The plan of the whole holds it, and `parts.py make` begins it with exactly this form:
+
+```markdown
+<What the work is and why, in one to three sentences.>
+
+## Parts
+
+- [ ] 1. <folder of the repo>: <what is there afterwards>
+  - State: designing · Needs: nothing
+- [ ] 2. <folder of the repo>: <what is there afterwards>
+  - State: designing · Needs: 1
+
+## What passes between the parts
+- 1 to 2: <what they agreed on, so exactly that each can be built from it alone>
+
+## Not affected
+- <repo>: <why the work leaves it alone>
+```
+
+A part is one repo and one thing that can be looked at afterwards. Two parts can be in the same repo. What a change on the way was, and why, the program adds below. "You" in the list is the person.
+
+| State | What it says |
+| --- | --- |
+| `designing` | The part works on its plan |
+| `waits for you: <what>` | The person is the next one to act |
+| `waits for <numbers>`, `can start` | Its plan is approved. The program says which of the two is true |
+| `building`, `checking` | The agent is at work |
+| `ready` | Checked, reviewed, and held for the whole |
+| `out` | On the main branch |
+| `stopped: <why>`, `dropped: <why>` | It cannot go on, or is not done any more. A dropped part loses its box, so that what counts the boxes can come to the end |
+
+## When you do a part
+
+The head of your journal names the main thread under **Part of**. You do an ordinary thread, with all of its forms and its four phases, each by its own guide: [Idea](../towpath-idea/SKILL.md), [Build](../towpath-build/SKILL.md), [Verify](../towpath-verify/SKILL.md), [Ship](../towpath-ship/SKILL.md). None of them is left out, also when the part is small. This is different:
+
+- **The whole is decided already.** Read `plan.md` in the folder of the main thread, and `parts.py show`. What stands there you do not ask again. Your Idea begins one level deeper: the architecture and the program design of your part. When the whole is wrong in some point, tell the main agent, and do not solve it alone.
+- **What passes between the parts stands in the list only.** Read it there each time. When you want to change what you give to another part, or what you need from one, tell the main agent before you build it.
+- **After the approval of your plan you wait** until the main agent says that you build, also when you need nothing and the person answered you directly. It counts who is at work, and what you need may not be there yet.
+- **How far you go by yourself** is said by `autonomy` and `ask` in the settings of your thread, with two differences. Your plan waits for a yes at each step, also at `full`. And at `phases` nobody can type a command, because no one looks at your window: ask for the next phase with a question, in the place where you ask everything.
+- **What the person wants different holds for one thread.** What they said or pressed in the main thread does not count in yours. The card for a press in yours goes the way that all of your questions go.
+- **You bring nothing out.** Go through Ship up to the yes at gate 2, with the review that the settings of your thread name. What the person says yes to there is that your result is right, and nothing goes out by it. So your summary has no button, also where the person ships, and it does not ask whether to bring it out. It ends with this question: is the result of part <number> right? Say with it that everything goes out together later, after a check of the whole. Where `ship.review` is `automated`, and all that [Ship](../towpath-ship/SKILL.md) names for it is true, you ask for nothing and note the version with `note verified`. That the main thread brings it out changes nothing there. When one point is not true, you ask as at `approval`. Then you say that you are ready, with the commit and the pull request. The main thread brings it out after the check of the whole. Close your thread when it says that your part is out, or dropped, as Ship says, but without a question: run `../towpath-guards/archive.py --thread <your thread folder> --messages <the id under Messages in your journal> --archive no`, whatever your settings say. It makes the copies, and the main thread asks once for the conversations of all parts.
+- **You have no parts of your own.** When yours is too large for one thread, tell the main agent.
+- **When something changes after a yes,** take it in, check again what it touches, and ask again for a yes to the new version. The old yes is worth nothing for it.
+
+### Where you ask
+
+The words that started you say it, and `parts.py look` in the line of your part.
+
+- **In the main thread:** you never write to the person yourself, also not when you are stuck, and not when a note of Plannotator says so. Nobody reads your own thread. Send the whole text to the main agent, with the files that belong to it by their path, and it puts them before the person. The answer comes back with the id of the person's message.
+- **Talk with the other agents only through `parts.py tell`,** also when there is a swarm. Do not join it yourself, and never `propose` in it: that puts a post into the main thread, and what the person answers to it reaches you and not the main agent.
+- **In your own thread:** you write to the person there, as every thread does. It is the one that started you, and its id stands under Messages in your journal. Every message has it as `reply_to`, the first one too: a new thread would be one that nobody looks for. Tell the main agent each time that you wait for them, and for what. After their yes you write no thanks and nothing that only says what they know: their next word would land on that note, and nobody could tell what it is for.
+
+**Only a message of the person is a yes, and it counts only for what it names.** When the main agent passes one on, read the message itself before you act: `parts.py read <id>` prints it, and what it answers. A yes to your plan is not one to your result, also when it comes late. **A rule kept in the Inbox is no yes either,** whoever saved it, and you never save one with `add_rule` that answers for the person, also when Plannotator proposes it.
+
+### What you tell the main agent
+
+`parts.py tell main "<text>"`, at once when it happens, because the list is only as true as you make it. Begin with the word, in one line, and add only what the main agent needs:
+
+| Word | When |
+| --- | --- |
+| `ASK: <question, PLAN or RESULT>` | The person has to act. In your own thread, say what it is. Else the whole text follows |
+| `APPROVED: PLAN` | The person approved your plan in your own thread |
+| `CHECKING` | You are done with building |
+| `READY: <commit> <pull request>` | The person approved the result, and you noted the version: `repo.py note approved --thread <your thread folder> <commit>`, or `note verified` where nothing had to be asked. Without the note, or without `reports/verify.md`, it is refused, and the main agent hears nothing |
+| `CHANGE: <what and why>` | Something that passes between parts, or something you need, has to be different |
+| `FROM THE PERSON: <id of the message>` | The person wrote to you, and it is about more than your part, or it came in the main thread. Send it on at once, also when it changes nothing for you |
+| `CLOSED` | You heard that your part is out or dropped, and your thread is closed and copied as [Ship](../towpath-ship/SKILL.md) says. The work cannot end before every part said this |
+| `BLOCKED: <by what>` | You cannot go on. When a command was refused, do not go around it. It goes to the person too, in the way that you ask |
+
+Read what the call prints: "NOT SENT" means that nobody heard it. After `CHECKING` go on with your work. After the others end your turn, when nothing is left that you can do without an answer. You are woken when somebody writes to you. Never ask anything in your own window, because nobody looks there.

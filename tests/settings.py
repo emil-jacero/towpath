@@ -59,6 +59,7 @@ review = "automated"
 decisions = "docs/adr/"
 words = "GLOSSARY.md"
 """
+IS_WORKSPACE = {"workspace.questions": "main", "workspace.at_once": "2", "workspace.list": "file"}
 IS_EVERY = {"autonomy": "design", "ask": "dependency, spending", "helpers": "build", "build.model": "sonnet", "build.effort": "high", "verify.model": "opus", "verify.effort": "max", "ship.review": "approval", "ship.shipped_by": "agent", "ship.way": "push",
             "ship.release.dedicated": "agent", "ship.release.unified": "person", "ship.release.branches": "release-please--*", "ship.release.titles": "feat*, fix*", "design.decisions": "docs/adr/", "design.words": "GLOSSARY.md"}
 
@@ -92,6 +93,13 @@ CASES = [
     ("a model that does not exist loosens and tightens nothing", LOOSE + '[default.build]\nmodel = "gpt"\neffort = "low"\n', "default", IS_LOOSE | {"build.effort": "low"}, ["default.build.model"]),
     ("a path out of the repo", '[design]\nwords = "../words.md"\ndecisions = "/etc"\nplans = "x"\n', "default", {}, ["design.words", "design.decisions", "design.plans"]),
     ("a kind with signs in its name", LOOSE + '["ui/ux v.2"]\nwhen = "the page changes"\n["ui/ux v.2".ship]\nway = "pull-request"\n', "ui/ux v.2", IS_LOOSE | {"ship.way": "pull-request"}, []),
+    ("a workspace with nothing in it", "[workspace]\n", "default", IS_WORKSPACE, []),
+    ("every field of a workspace", LOOSE + '[workspace]\nquestions = "parts"\nat_once = 5\nlist = "issue"\nplace = "house/plans"\n', "default", IS_LOOSE | {"workspace.questions": "parts", "workspace.at_once": "5", "workspace.list": "issue", "workspace.place": "house/plans"}, []),
+    ("mistakes in a workspace, and autonomy in the wrong place", LOOSE + '[workspace]\nquestions = "both"\nat_once = 0\nlist = "jira"\nautonomy = "full"\n', "default", IS_LOOSE | SLOW | IS_WORKSPACE, ["workspace.questions", "workspace.at_once", "workspace.list", "workspace.autonomy"]),
+    ("true is no number", "[workspace]\nat_once = true\n", "default", IS_WORKSPACE, ["workspace.at_once"]),
+    ("an issue without a place", '[workspace]\nlist = "issue"\n', "default", IS_WORKSPACE, ['"issue" needs `place`']),
+    ("a store in the form of a repo", '[workspace]\nlist = "store"\nplace = "house/plans"\n', "default", IS_WORKSPACE | {"workspace.place": "house/plans"}, ['"store" needs `place`']),
+    ("workspace is no table", "workspace = 1\n" + LOOSE, "default", IS_LOOSE | SLOW | IS_WORKSPACE, ["workspace: it has to be a table"]),
     ("a kind that does not exist", LOOSE + DOCS, "dcos", CAREFUL | SLOW | {"ship.way": "pull-request"}, ['names no kind of work "dcos"']),
     *((f"autonomy = {v}", f'[default]\nautonomy = "{v}"\n' + LOOSE, "default", IS_LOOSE | {"autonomy": v}, []) for v in ("phases", "gates", "design", "full")),
     ("a kind takes autonomy from the default", '[default]\nautonomy = "full"\n' + DOCS, "docs", {"autonomy": "full"}, []),
@@ -209,6 +217,19 @@ def places(top):
     goes("the same", "phases", project)
     (top / "plain").mkdir()
     expect("a folder without git", "person", folder=top / "plain")
+    (top / "plain/towpath.toml").write_text(LOOSE + '[workspace]\nat_once = 3\n')
+    first, values, named = read(top / "plain")
+    if values != DEFAULTS | IS_WORKSPACE | {"workspace.at_once": "3"} or "Only [workspace] counts" not in subprocess.run([PROGRAM, "settings"], cwd=top / "plain", capture_output=True, text=True).stdout:
+        wrong.append(f"a workspace that is no git repo: {first} {values} {named}")
+    held = put(top / "held", "[workspace]\nat_once = 3\n")
+    (held / "towpath.toml").write_text("[workspace]\nat_once = 9\n")
+    if read(held)[1].get("workspace.at_once") != "3":
+        wrong.append("a workspace in a git repo is read from the disk and not from the server")
+    alone = top / "no-server"
+    alone.mkdir()
+    sh(alone, "git init -q -b main; printf '[workspace]\\nat_once = 3\\n' > towpath.toml; git add .; git commit -qm a; printf '[workspace]\\nat_once = 9\\n' > towpath.toml")
+    if read(alone)[1].get("workspace.at_once") != "9":
+        wrong.append("a workspace in a git repo without a server is not read from the disk")
     goes("a folder without git", "gates", top / "plain")
     lost = put(top / "lost", LOOSE)
     sh(lost, "f=$(git rev-parse origin/trunk:towpath.toml); rm -f .git/objects/${f:0:2}/${f:2}")
@@ -277,16 +298,17 @@ def reference(top):
                     defaults[f"{table}.{field}"] = default.replace("`", "").strip('"').replace("[]", "none")
                 elif default == "yes":
                     defaults[f"{table}.{field}"] = values.strip('`"')
-    kinds = {"a list of texts": "list of patterns", "a path in the repo": "path in the repo"}
+    kinds = {"a list of texts": "list of patterns", "a path in the repo": "path in the repo", "a number from 1 on": "number from 1 on", "a place": "text"}
     program = {table: {f: list(v) if isinstance(v, (tuple, list)) else [kinds[v]] for f, v in fields.items()} for table, fields in repo.FIELDS.items()}
     program["<kind>"]["when"] = ["text"]
     if named != program:
         wrong.append(f"the reference names {named}, and the program {program}")
     if defaults.get("<kind>.ask") == "all six":
         defaults["<kind>.ask"] = SIX
-    if defaults.pop("<kind>.when", None) != "required" or {name.removeprefix("<kind>."): v for name, v in defaults.items()} != DEFAULTS:
-        wrong.append(f"the defaults of the reference: {dict(set(defaults.items()) ^ set(DEFAULTS.items()))}")
-    if set(re.findall(r"`(\w+)`", re.search(r"\*\*Names:\*\* not possible: (.*?)\. ", text)[1])) != {"default", "design", *repo.NOT_A_KIND}:
+    of_workspace = {f"workspace.{name}": str(value) for name, value in (repo.WORKSPACE | {"place": "none"}).items()}
+    if defaults.pop("<kind>.when", None) != "required" or {name.removeprefix("<kind>."): v for name, v in defaults.items()} != DEFAULTS | of_workspace:
+        wrong.append(f"the defaults of the reference: {dict(set(defaults.items()) ^ set((DEFAULTS | of_workspace).items()))}")
+    if set(re.findall(r"`(\w+)`", re.search(r"\*\*Names:\*\* not possible: (.*?)\. ", text)[1])) != {"default", "design", "workspace", *repo.NOT_A_KIND}:
         wrong.append("the reference names other words that cannot be a kind")
     # what is looser for a thread, held against the program: the rows name each field that has a loose side, and no other
     part = text.split("## For one thread", 1)[1].split("\n## ", 1)[0]
@@ -318,9 +340,9 @@ def reference(top):
     whole, example = re.findall(r"```toml\n(.*?)```", text, re.S)
     shown = repo.Settings(whole.encode())
     fields = {f"{table}.{field}".removeprefix("<kind>.") for table in repo.FIELDS for field in repo.FIELDS[table]}
-    if shown.wrong or {*shown.kinds["default"], *(f"design.{f}" for f in shown.design)} != fields or len(shown.kinds) != 2:
+    if shown.wrong or {*shown.kinds["default"], *(f"design.{f}" for f in shown.design), *(f"workspace.{f}" for f in shown.workspace)} != fields or len(shown.kinds) != 2:
         wrong.append(f"the list of every setting: {shown.wrong} {fields ^ {*shown.kinds['default'], *(f'design.{f}' for f in shown.design)}}")
-    if any(shown.kinds["default"].get(name) != value for name, value in repo.DEFAULTS.items()):
+    if any(shown.kinds["default"].get(name) != value for name, value in repo.DEFAULTS.items()) or any(shown.workspace.get(name) != value for name, value in repo.WORKSPACE.items()):
         wrong.append("the list of every setting shows a default that the program does not have")
     _, values, mistakes = read(put(top / "example", example), "--kind", "docs")
     if mistakes or values["ship.review"] != "automated" or values["ship.release.titles"] != "feat*, fix*":

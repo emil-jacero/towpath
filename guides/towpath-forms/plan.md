@@ -41,4 +41,5 @@ Two people read it: the person, who approves it in a few minutes, and a session 
 - The reasons for the decisions stand in the journal. The plan names the number of the entry where a reason matters.
 - **Kind of work** stands there only when the settings of the repo list kinds. Take the one whose sentence fits all of the work, else `default`. No program can check it, so the person approves it here. At `autonomy = full` nobody does, so the message with the plan names it.
 - At `autonomy = design` the plan is short. After "Least sure of" stands **Left to the agent:** the choices that somebody would notice and that you made or will make, a line each.
+- **Large work in parts:** in place of the pieces stands the list of [the parts](parts.md), each with its proof in one more line below it, then how the whole is checked once all parts are there. The program design stays with the parts, but for what passes between them.
 - A small piece of work gets a small plan: a heading that has nothing to say goes away.

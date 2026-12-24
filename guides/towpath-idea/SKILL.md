@@ -32,6 +32,12 @@ Read what the project already knows: its decisions, its words, its standards, ho
 
 Where the settings say `helpers = pieces`, give each larger search, such as reading through many files or a topic on the web, to a helper of the type `towpath-worker`, and keep what it found with its places.
 
+## One thread, or a main thread with parts
+
+Most work is one thread with one agent, also a small change that touches two repos. When it is too large for one plan that a person reads in a few minutes, or when several repos each get work of their own, propose **a main thread with parts**: each part is one repo and one thing to look at, with a thread and an agent of its own. Say which of the two you propose and why. The person picks.
+
+With parts, settle here only what holds for all of them: the product design, which parts there are, what each one needs from another, and what passes between them. The design inside a part belongs to its own thread, where the person talks about it later. A question that only one part has to answer is not asked here.
+
 ## Ask from wide to narrow
 
 Settle each level before the next, because a new answer above makes the ones below worthless.
@@ -57,8 +63,10 @@ A new project leaves most of this open, so ask a lot, and ask early. A known pro
 
 ## The plan
 
-Write `plan.md` in [the plan form](../towpath-forms/plan.md). Then read it as the session that will build from it and knows nothing else. Two sentences that cannot both be true are the worst thing to leave in it: the next phases will each follow another one.
+Write `plan.md` in [the plan form](../towpath-forms/plan.md). With parts, it holds the list of [their form](../towpath-forms/parts.md). Then read it as the session that will build from it and knows nothing else. Two sentences that cannot both be true are the worst thing to leave in it: the next phases will each follow another one.
 
 Send it to the person for **gate 1**, with what you are least sure of on top, and the choices of yours that somebody would notice. Nothing is built before they approve it. Write their yes into the journal with the plan's date, because it holds for the plan as they saw it. At `autonomy = full` you send it too, and only do not wait: send [the message](../towpath-forms/message.md) first, then write into the journal that it went out, and whether to Plannotator or only to the chat.
 
 Then go on without being asked: open the guide `towpath-build` with the Skill tool, with the name of the thread. Where the settings say `autonomy = phases`, the person starts it: tell them to type `/towpath-build <thread>`, and stop.
+
+**With parts,** the message at gate 1 also asks where they put their questions: all into this thread, or each part into its own. Recommend what `workspace.questions` in the settings says. When the list is to stand in an issue or a store, show the text that `parts.py make <file>` prints, and who can read it there. After the yes open the guide `towpath-lead` in the same way, and not `towpath-build`. At `autonomy = phases` the person types `/towpath-lead <thread>`.

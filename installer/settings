@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 
 # Without these rules Claude Code asks the person each time that the agent goes on to the next phase.
-NEXT = [f"Skill(towpath-{phase})" for phase in ("build", "verify", "ship")]
+NEXT = [f"Skill(towpath-{phase})" for phase in ("build", "verify", "ship", "lead")]
 
 path, does, *rest = sys.argv[1:]
 path = Path(path).resolve()  # a link stays a link
