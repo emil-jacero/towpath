@@ -35,10 +35,10 @@ Name them in your idea, such as `/towpath-idea Lead the threads step-files and g
 
 - **Their journals and plans stay as they are.** That a thread is a part stands in a file of its own beside them, `part-of.md`. What you approved in it still holds, as far as the plan of the whole changes nothing in it.
 - **The branch and the worktree stay too,** also at the end. Only what Towpath made for the large work is taken away.
-- **Close the sessions that work on them first.** The program refuses a thread on which a session is at work, as far as the Inbox knows that session, and looks again before the agent starts.
-- **A thread needs a branch of its own.** One on the main branch, or on the branch that is open in your own checkout, is refused, so that no agent works where you do.
+- **Close the sessions that work on them first.** The program refuses a thread on which a session is at work, as far as the Inbox knows that session, and looks again before each agent starts. The session of the main agent does not count.
+- **A thread needs a branch of its own.** One on the main branch, or on the branch that is open in your own checkout, is refused, so that no agent works where you do. A thread in which nothing is built yet gets one.
 - **A closed thread** can stand in the list as a part that is out. It gets no agent. The program goes by the last line of the journal and by its `Next`, and names the line.
-- **A thread that is dropped from the large work** goes on alone at once, without the freedom that it had as a part.
+- **A thread that is dropped from the large work** goes on alone at once, without the freedom that it had as a part. Where Towpath made its worktree, that stays until the end of the large work, and longer when somebody works in it.
 - **All parts go to the main branch of their repo.** A thread whose work goes to another branch can be a part, but the main thread cannot bring it out.
 
 ## When an agent stops

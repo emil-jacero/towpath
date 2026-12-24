@@ -84,7 +84,7 @@ Then look at the real place to see that the result arrived and works there, and 
 ## Close the thread
 
 1. In `findings.md`, mark what is about Towpath itself, such as a guide that got in the way, with `Towpath:`, so that it can be found among many threads.
-2. Write into the last line of the journal that the thread is closed.
+2. Write as the last line of the journal: `The thread is closed.` Programs look for this sentence.
 3. Send your last message. Where the settings of this thread say `archive = ask`, and Plannotator runs, it ends with the question whether the conversation leaves their list. Say that everything stays in the thread folder, and that they can open it again.
 4. Run `../towpath-guards/archive.py --thread <name> --messages <id of the conversation> --archive <ask, yes or no, as the settings say>`. It copies the messages and the sessions into `saved/`, because Claude Code deletes its own after some time, and it ends what the person allowed this thread. With no Plannotator, `--thread <name>` is enough.
 

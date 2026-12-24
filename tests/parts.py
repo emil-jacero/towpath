@@ -50,7 +50,8 @@ if a[:2] == ["call", "steps"]:
     steps = json.loads(a[2])
     assert steps["thread_id"] == "msg_1" and len(steps["steps"]) <= 12, steps
     assert all(len(s["step"]) <= 80 and len(s.get("note", "")) <= 80 and s["status"] in ("todo", "doing", "done", "waiting", "dropped") for s in steps["steps"]), steps
-    (home / "steps.json").write_text(json.dumps(steps["steps"]))
+    (home / "steps.new").write_text(json.dumps(steps["steps"]))   # in one act, because the bench reads it meanwhile
+    (home / "steps.new").replace(home / "steps.json")
 elif a[:2] == ["call", "read_thread"]:
     answer({"thread": {"messages": [{"id": "msg_plan", "author": {"kind": "agent"}, "body": "The plan of the whole, for your yes"}, {"id": "msg_yes", "author": {"kind": "person"}, "body": "Approved.", "reply_to": "msg_plan", "created_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}, {"id": "msg_early", "author": {"kind": "person"}, "body": "Approved.", "reply_to": "msg_plan", "created_at": "2026-01-01T10:00:00.000Z"}, *(json.loads((home / "more").read_text()) if (home / "more").exists() else [])]}})
 elif a[:2] == ["call", "send_message"]:
@@ -1030,8 +1031,12 @@ def freedom():
     note("docs")
     t.ok("its own kind", "tell", "main", "READY: x")
     t.session = "s-main"
-    # more than what was pressed ends it, and the main agent is told so
-    t.ok("more than before", "alone", "2", "ask=none", says=["Until then part 2 asks again", "Part 2 is at work already: tell it when the press has come", "**You are still asked about:** nothing."], steps=False)
+    # more than what was pressed: the program says what counts until the press
+    if "asks again" in t.ok("fewer questions", "alone", "2", "ask=none", says=["Part 2 is at work already: tell it when the press has come", "**You are still asked about:** nothing."], steps=False):
+        wrong.append("a part goes on by itself, and the main agent is told that it asks again")
+    said = t.ok("the smaller step", "alone", "3", "autonomy=design")
+    t.press("the press", said)
+    t.ok("the larger step", "alone", "3", "autonomy=full", says=["Until then part 3 asks again"])
 
     # A part that goes out before the rest: the yes is for the version that was ready
     t = ready({"greeter": '[default]\nautonomy = "full"\n' + MINE}, verified=(1,))
@@ -1058,13 +1063,18 @@ def edges():
         (at / "journal.md").write_text(f"# {name}\n\n**Project:** {t.space / repo} · **Branch:** {branch or name} · **Messages:** x\n**Next:** {then}\n\n## Idea\nx\n\n{last}\n")
         sh(t.space / repo, f"git branch {name}; {how}")
         return at
-    for name, last, then in (("about-closed", "It builds on the thread closed-engine.", "Build."), ("issue", "- x", "Build. Issue #12 is closed, and nothing waits."), ("not-yet", "The thread is closed when the last piece is out.", "Build.")):
+    for name, last, then in (("about-closed", "It builds on the thread closed-engine.", "Build."), ("issue", "- x", "Build. Issue #12 is closed, and nothing waits."), ("not-yet", "The thread is closed when the last piece is out.", "Build."),
+                             ("other", "The engine thread is closed, so piece 2 can begin.", "Build."), ("parser", "Closed the gap in the parser.", "Build.")):
         there("greeter", name, last, then=then)
         t.ok(name, "take", "1", name, says=["its worktree"])
         t.no("twice", "take", "1", name, says="To give it back: take 1 not")
         t.ok("given back", "take", "1", "not", says=["is as it was"])
         if (old / "greeter" / name / "part-of.md").exists() or (t.space / ".towpath/greetings/1").exists() or name not in sh(t.space / "greeter", "git branch"):
             wrong.append(f"{name} was not given back as it was")
+    for name, last in (("by-name", "The thread by-name is closed."), ("by-date", "2026-12-23: closed."), ("has-been", "The thread has been closed."), ("after-drop", "The thread is closed after its part was dropped.")):
+        there("greeter", name, last)
+        t.ok(name, "take", "1", name, says=["It is closed, by its line"])
+        t.ok("given back", "take", "1", "not")
     mine = there("greeter", "ended", "**The thread is closed.** 2026-12-23")
     t.ok("a closed one", "take", "1", "greeter/ended", says=["It is closed, by its line"])
     t.no("it gets no agent", "start", "1", says="is a thread that is closed")
@@ -1076,17 +1086,30 @@ def edges():
     (t.home / ".towpath/sessions/s-old").write_text(f"{mine}\t{t.space / 'greeter'}\n")
     t.agent("lch_old", id="lch_old", session="s-old", state="working", run=None, thread={"id": "msg_before"}, blocked=None, name="old", last_seen_at=None)
     t.no("a session works on it again", "start", "1", says="a session is at work on ended")
-    t.agent("lch_old", state="idle")
-    said = t.ok("it waits for the press", "alone", "1")
+    (t.home / ".towpath/sessions/s-old").write_text(f"{mine}\t{t.space / 'greeter'}\n{old / 'greeter/other'}\t{t.space / 'greeter'}\n")
+    t.ok("a wish that nobody pressed for", "alone", "1", "autonomy=design")
+    t.ok("taken back", "alone", "1", "not")
+    (mine / "thread.toml").write_text('autonomy = "design"\n')
+    said = t.ok("that session is at another thread now, and the part waits for the press", "alone", "1", "autonomy=full")
     t.press("the press", said)
+    t.ok("start", "start", "1")
+    (t.home / ".towpath/sessions/s-old").write_text(f"{mine}\t{t.space / 'greeter'}\n")
     # dropped, it is free at once, and as a part it is one again
     t.ok("dropped", "set", "1", "state=dropped: later")
     if (mine / "part-of.md").exists() or any(json.loads(f.read_text())["values"].get("default") for f in t.home.glob(".towpath/allowed/greeter/*")):
         wrong.append("a dropped thread is a part still, or keeps the freedom of one")
+    if (mine / "thread.toml").read_text().count('autonomy = "design"') != 1:
+        wrong.append("a dropped thread does not want what it wanted before")
     t.ok("it comes back", "set", "1", "state=designing")
     if not (mine / "part-of.md").exists():
         wrong.append("a thread that came back does not know that it is a part")
-    t.ok("dropped", "set", "1", "state=dropped: later")
+    agent = next(id for id, a in t.inbox()["agents"].items() if id != "lch_old")
+    t.agent(agent, state="ended")
+    t.no("the person went on in it meanwhile", "start", "1", says="a session is at work on ended")
+    t.list.write_text(t.list.read_text().replace("- [ ] 1. ", "- 1. ", 1).replace("State: designing", "State: dropped: by hand", 1))
+    t.ok("the person drops it by hand", "show")
+    if (mine / "part-of.md").exists():
+        wrong.append("a thread that the person dropped by hand is a part still")
     # places where no agent works
     t.no("the list names a thread that nobody took", "alone", "3", says="Take it first: take 3 on-main")
     t.no("the list names a thread that nobody took", "start", "3", says="Take it first: take 3 on-main")
@@ -1099,10 +1122,27 @@ def edges():
     at = there("bot", "in-idea", branch="none yet", how="git branch -q -D in-idea")
     t.ok("nothing is built yet", "take", "3", "in-idea", says=["its branch in-idea", "no plan yet"])
     t.ok("given back", "take", "3", "not")
+    if "in-idea" in sh(t.space / "bot", "git branch"):
+        wrong.append("the branch that `take` made stays behind")
+    (at / "reports").mkdir()
+    (at / "reports/build.md").write_text("x\n")
+    t.no("something is built, and nobody says where", "take", "3", "in-idea", says="Say which one holds the work: branch=...")
+    (t.home / ".towpath/sessions/s-main").write_text(f"{at}\t{t.space / 'bot'}\n")
+    t.agent("lch_main", id="lch_main", session="s-main", state="working", run=None, thread={"id": "msg_1"}, blocked=None, name="main", last_seen_at=None)
+    sh(t.space / "bot", "git branch in-idea")
+    t.ok("the main agent did that thread itself once", "take", "3", "in-idea", "branch=in-idea")
+    t.ok("given back", "take", "3", "not")
     (t.home / ".towpath/sessions/s-idea").write_text(f"{at}\t{t.space / 'bot'}\n")
     (t.home / "down").touch()
     t.no("the Inbox is off", "take", "3", "in-idea", "branch=in-idea", says="the Inbox does not answer")
     (t.home / "down").unlink()
+    # at the end, a thread that goes on alone keeps the worktree that somebody works in
+    for n in "234":
+        t.ok("dropped", "set", n, "state=dropped: later")
+    tree = t.space / ".towpath/greetings/1/greeter"
+    said = t.ok("end", "end", says=["The worktree of part 1, which was dropped, stays"])
+    if not tree.exists() or "archive.py" in said:
+        wrong.append(f"the end took the worktree of somebody who works in it, or takes their conversation off the list: {said}")
 
 
 def existing():
@@ -1176,8 +1216,9 @@ def existing():
     (mine / "journal.md").write_text((mine / "journal.md").read_text() + "\nThe thread is closed.\n")
     (mine / "saved").mkdir()
     (mine / "saved/messages.json").write_text("[]")
+    (t.tree[2] / "later").write_text("not committed\n")
     t.ok("end", "end", says=["1 worktrees are removed"])
-    if not (t.space / "elsewhere/shows-it/open").exists() or (t.space / ".towpath").exists() or (plain / "part-of.md").exists() or not (mine / "part-of.md").exists():
+    if not (t.space / "elsewhere/shows-it/later").exists() or (t.space / ".towpath").exists() or (plain / "part-of.md").exists() or not (mine / "part-of.md").exists():
         wrong.append("the end took away what was there before, or left what it made")
     if not all(unchanged(at) for at in before if at != mine):
         wrong.append("the end changed a thread that was there before")
