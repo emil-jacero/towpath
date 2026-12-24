@@ -13,6 +13,7 @@ A thread is one piece of work from the idea to the finished result, and it is it
 | `saved/` | the messages, their files and the sessions. `archive.py` copies them at the end |
 
 **To open a thread:** read `journal.md` from the top, then `plan.md`, then go on at `Next`. With no name given, list the threads of this project that are not closed. One: open it. Several: ask which.
+**When the head of the journal says `Part of`,** the thread is one part of a larger piece of work. Read [the form for the parts](parts.md) before you go on: it says what is different in each phase.
 **With no thread at all,** Build, Verify and Ship have nothing to do. Say so in one line, name `/towpath-idea` as the way to start one, and make no folder and no change. Only Idea starts a thread.
 **To start one:** make the folder and write the head of the journal, before you look anything up. Then run [`archive.py --waiting`](../towpath-guards/archive.py) once: it archives the conversations of finished threads that the person has read by now. When it prints what they wrote there, read all of it. It says which command to run when that agrees, or needs nothing from anybody. Anything else you tell them in your first message, with the name of that thread, and leave it alone.
 **Either way,** run `towpath check --short` once, when this computer has that command. When it prints a line, a tool has moved away from the version that Towpath was tried with: tell the person that line in your next words to them, and go on with the work.
@@ -23,7 +24,8 @@ A thread is one piece of work from the idea to the finished result, and it is it
 ```markdown
 # <what the person will have at the end, in one line>
 
-**Project:** <folder> · **Branch:** <name> · **Pull request:** <its number, once there is one> · **Messages:** <where the thread talks with the person>
+**Project:** <folder, with its whole path> · **Branch:** <name> · **Pull request:** <its number, once there is one> · **Messages:** <where the thread talks with the person>
+**Part of:** <only in a part, and `parts.py` writes it: its number, and the folder of the main thread>
 **Not understood in `towpath.toml`:** <each such line, else leave this out>
 **Next:** <the phase, and the very next act, so that a session that knows nothing can start>
 

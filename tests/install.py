@@ -133,7 +133,7 @@ class Home:
         calls = json.loads(self.settings.read_text())["hooks"]["PreToolUse"][-1]["hooks"][0]["command"]
         assert os.access(shlex.split(calls)[-1], os.X_OK) and calls.endswith("/leave-to-person.py"), calls
         rules = json.loads(self.settings.read_text())["permissions"]["allow"]
-        assert [r for r in rules if "towpath" in r] == ["Skill(towpath-build)", "Skill(towpath-verify)", "Skill(towpath-ship)"], rules
+        assert [r for r in rules if "towpath" in r] == ["Skill(towpath-build)", "Skill(towpath-verify)", "Skill(towpath-ship)", "Skill(towpath-lead)"], rules
         assert self.run("gh", "config", "get", "telemetry")[1].strip() == "disabled"
         seen = json.loads((self.at / ".plannotator/config.json").read_text())
         assert seen["starAsk"]["answer"] == "not-now" and seen["inboxReveals"]["personal_agents"]["shownAt"], seen  # what it is for: `pictures` in container.py

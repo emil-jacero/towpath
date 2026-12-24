@@ -36,7 +36,7 @@ from urllib.parse import quote, unquote
 
 FILE, NOTES = "towpath.toml", "refs/towpath/notes"
 # Where the values of a field stand in a row, they go from the careful one to the loose one: `looser` relies on that.
-WHO, LIST, PLACE = ("person", "agent"), "a list of texts", "a path in the repo"
+WHO, LIST, PLACE, NUMBER, WHERE = ("person", "agent"), "a list of texts", "a path in the repo", "a number from 1 on", "a place"
 ASK = ["irreversible", "spending", "decided", "security", "breaking", "dependency"]   # a list: any of them, or none
 MODEL = {"model": ("opus", "sonnet", "haiku", "fable", "session"), "effort": ("low", "medium", "high", "xhigh", "max", "session")}   # "session" names none, and takes the place of one that is named further out
 FIELDS = {
@@ -46,8 +46,12 @@ FIELDS = {
     "ship": {"review": ("guided", "approval", "automated"), "shipped_by": WHO, "way": ("pull-request", "push")},
     "ship.release": {"dedicated": WHO, "unified": WHO, "branches": LIST, "titles": LIST},
     "design": {"decisions": PLACE, "words": PLACE},
+    "workspace": {"questions": ("main", "parts"), "at_once": NUMBER, "list": ("file", "issue", "store"), "place": WHERE},
 }
-ALL = {("" if table == "<kind>" else table + ".") + field: good for table, fields in FIELDS.items() for field, good in fields.items()}
+# What a thread can have different from the file. [workspace] is not among it: it belongs to the folder that holds the repos.
+ALL = {("" if table == "<kind>" else table + ".") + field: good for table, fields in FIELDS.items() if table != "workspace" for field, good in fields.items()}
+WORKSPACE = {"questions": "main", "at_once": 2, "list": "file"}
+PLACES = {"issue": (r"[\w.-]+/[\w.-]+", "owner/repo"), "store": (r"\w[\w.-]*", "the name of a store")}
 CAREFUL = {"ship.review": "guided", "ship.shipped_by": "person", "ship.release.dedicated": "person", "ship.release.unified": "person"}
 DEFAULTS = {"autonomy": "gates", "ask": ASK, "helpers": "checks", "archive": "ask"} | CAREFUL | {"ship.way": "pull-request", "ship.release.branches": [], "ship.release.titles": []}
 SLOW = {"autonomy": "phases", "ask": ASK}   # counts when one of the two, or what may have been meant as it, was not understood
@@ -78,6 +82,10 @@ def fits(good, value):
         return isinstance(value, list) and all(isinstance(v, str) and v in good for v in value)
     if good is LIST:
         return isinstance(value, list) and all(isinstance(v, str) and v.strip() for v in value)
+    if good is NUMBER:
+        return type(value) is int and value > 0
+    if good is WHERE:
+        return isinstance(value, str) and bool(value.strip())
     return isinstance(value, str) and bool(value.strip()) and not value.startswith(("/", "~")) and ".." not in value.split("/")
 
 
@@ -91,7 +99,7 @@ class Settings:
     """The file as it was understood. A line that was not counts as not written, and stands in `wrong`"""
 
     def __init__(self, text):
-        self.wrong, self.careful, self.kinds, self.design, self.there = [], set(), {"default": {}}, {}, text is not None
+        self.wrong, self.careful, self.kinds, self.design, self.workspace, self.there = [], set(), {"default": {}}, {}, None, text is not None
         try:
             data = tomllib.loads((text or b"").decode("utf-8-sig"))
         except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
@@ -101,6 +109,8 @@ class Settings:
         for name, table in data.items():
             if name == "design":
                 self.design = self.fields("design", "design", table)
+            elif name == "workspace":
+                self.workspace = self.of_workspace(table)
             elif name in NOT_A_KIND or not isinstance(table, dict):
                 self.mistake(name, "it does not belong at the top. Settings for all work stand under [default] or [default.…]", "default")
             else:
@@ -132,6 +142,14 @@ class Settings:
             else:
                 self.mistake(name, "a kind of work needs `when`, one sentence that says which work belongs to it", name)
         return slow | out
+
+    def of_workspace(self, table):
+        out = self.fields("workspace", "workspace", table)
+        sort, place = out.get("list"), out.get("place")
+        if sort in PLACES and not (place and re.fullmatch(PLACES[sort][0], place)):
+            self.mistake("workspace.list", f'"{sort}" needs `place`, {PLACES[sort][1]}. Until then the list is a file')
+            del out["list"]
+        return out
 
     def fields(self, where, table, values, careful=None):
         """The fields of one table. A mistake in it makes the kind `careful`"""
@@ -256,6 +274,24 @@ def newest(folder):
         why = " ".join(str(e).split())
     known = last_known(folder)
     return known, known and known.split("/", 2)[2], why
+
+
+def workspace(folder):
+    """What the folder that holds the repos says about work across them: its values, or None, and what to tell the person.
+
+    Such a folder is often no git repo. Then the file on the disk counts, and nothing in it but this table."""
+    code, top = run(["git", "rev-parse", "--show-toplevel"], folder, good=(0, 128))
+    if code == 0 and os.path.samefile(top, folder) and the_remote(folder):
+        where, _, old = newest(folder)
+        file = settings_in(folder, where) if where else Settings(None)
+        tell = [f"Not up to date, because the server did not answer: {old}"] if old else []
+    else:
+        path = os.path.join(folder, FILE)
+        text = open(path, "rb").read() if os.path.isfile(path) else None
+        file, tell = Settings(text), []
+        if code and (file.design or file.careful or len(file.kinds) > 1 or file.kinds["default"]):
+            tell.append(f"Only [workspace] counts in {path}, because the folder is no git repo. The rest belongs into each repo")
+    return file.workspace, tell + [f"Not understood: {line}" for line in file.wrong if line.startswith(("workspace", "the whole file"))]
 
 
 # ---- what one thread wants to be different
@@ -731,6 +767,13 @@ def show(folder, kind, thread=None):
         print(f"Waits for the person's press: {name} = {in_words(now)}. Until then {in_words(values.get(name))} counts")
     for line in [*file.wrong, *(thread.wrong if thread else [])]:
         print(f"Not understood: {line}")
+    try:
+        across, tell = (file.workspace, []) if file.there and the_remote(folder) else workspace(folder)   # without a server it is read from the disk
+    except Stop:   # git is damaged, and that stands in the first line already
+        across, tell = None, []
+    if across is not None:
+        print("\n".join(f"workspace.{name} = {value}" for name, value in (WORKSPACE | across).items()))
+    print("".join(line + "\n" for line in tell), end="")
     if {"default", kind} & file.careful and all(values[name] == value for name, value in CAREFUL.items()):   # the person can allow a thread more all the same
         print("Because of that the person reviews and ships this work")
     if waits:

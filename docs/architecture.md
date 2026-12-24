@@ -50,6 +50,7 @@ The question to ask is: *if the agent gets this wrong once, can you take it back
 | **Forms** | One short pattern each for the journal, a question, a message, a plan, a report and the text of a pull request. One more says how far the agent goes by itself | Text |
 | **Guards** | Stop an act that cannot be taken back | Small programs that Claude Code and git call before an act |
 | **Settings** | Say how Towpath behaves in one repo: how far the agent goes by itself, how many helpers it uses, who reviews and ships, which model builds and verifies, where decisions are kept. Every field is in [the reference](configuration.md) | The file `towpath.toml` in the repo, and one program that reads it |
+| **Parts** | Hold large work together: the list of its parts, their agents, the watcher, the check of the whole and the way out. [Large work](large-work.md) says how it is used | One program, `parts.py`, one guide and one form |
 | **Helper type** | `towpath-worker`: does one job of a phase, such as the whole of Build or one piece of it, with the model that the settings name. It talks with the agent that started it, never with the person | Text, with the guards and the keeper in its head |
 | **Keepers** | Save what must not be lost, such as the state of the thread before a conversation is shortened | Small programs. Claude Code or a guide calls them at fixed moments |
 | **Thread folder** | Everything about one piece of work | Files |
@@ -68,6 +69,7 @@ These limits keep a change in one place from spreading. The first one answers th
 - **The form of `autonomy` says what each step means.** A guide names a step only where the agent does something else at that very place, such as the command to type at `phases`. So a new step changes the form, and the places that `grep -rn autonomy guides` shows.
 - **Only the form for a pull request knows how GitHub is told about it.** A guide says when it is opened and what it shows.
 - **One program reads the settings,** `repo.py`, for the guides and for the guards. So the two cannot understand the file differently.
+- **Only `parts.py` knows how the agents of [large work](large-work.md) are started and reached,** where their list is kept and how the overview is set. A guide says "tell part 3", and never how.
 - **Only `repo.py` brings work out for the agent.** A guide never writes a push to the main branch or a merge itself.
 - **The settings of a repo know nothing of a thread.** Which kind of work a thread is stands in its plan. That a version was approved stands in a note in git.
 - **Only the installer knows versions.** The journal form knows one command of it, `towpath check --short`, and passes on what it says.

@@ -47,6 +47,12 @@ review = "approval"         # example. Only what differs from [default.ship]
 [design]
 decisions = "docs/adr/"      # example. Not set: the place in use, else docs/decisions.md
 words = "GLOSSARY.md"        # example. Not set: the place in use, else docs/words.md
+
+[workspace]                 # only in the folder that holds several repos
+questions = "main"
+at_once = 2
+list = "file"
+place = "house/laundry"     # example. Counts only with list = "issue" or "store"
 ```
 
 ## Structure
@@ -58,6 +64,7 @@ words = "GLOSSARY.md"        # example. Not set: the place in use, else docs/wor
 | `[<kind>]` | chosen by the repo | A kind of work, such as `[docs]` or `[infra]`, with the same fields as `[default]` |
 | `[<kind>.build]`, `[<kind>.verify]`, `[<kind>.ship]`, `[<kind>.ship.release]` | as the kind | Settings that differ for that kind |
 | `[design]` | fixed | Where the project keeps its decisions and words, for all kinds |
+| `[workspace]` | fixed | How work across several repos is held together |
 
 `idea` has no settings.
 
@@ -73,7 +80,7 @@ words = "GLOSSARY.md"        # example. Not set: the place in use, else docs/wor
 - **No match:** work that fits no kind is `default`. `[default]` has no `when`.
 - **Inheritance:** a field that a kind does not set comes from `default`, else from the defaults below.
 - **Number:** a repo can have any number of kinds, also none. A thread has one.
-- **Names:** not possible: `default`, `design`, `idea`, `build`, `verify`, `ship`, `release`. A name with other signs than letters, digits, `-` and `_` stands in quotes: `["ui/ux"]`.
+- **Names:** not possible: `default`, `design`, `workspace`, `idea`, `build`, `verify`, `ship`, `release`. A name with other signs than letters, digits, `-` and `_` stands in quotes: `["ui/ux"]`.
 
 | Example | Effect |
 | --- | --- |
@@ -189,6 +196,7 @@ With one of them set to anything but `"session"`, helpers do that phase, whateve
 - **Nothing leaves your list unread.** While something in the conversation is unread, a question is open, or you pinned it or put it off, it stays. Read means that you marked it as read: only opening it is not enough for the Inbox. After that it leaves the list when a later thread starts or ends.
 - **Your words are never archived unseen.** When you write there, also while the agent writes its last message, an agent reads all of it first. That can be the agent of a later thread. A yes or a "thanks" lets the conversation go. Anything else keeps it in your list, for good when you ask for that, and you hear of it.
 - **When a copy fails,** the conversation stays, and the agent tells you.
+- **A main thread with parts asks once,** for its own conversation and those of its parts. The value of the main thread counts for all of them.
 - **Archived is not deleted.** You find the conversation in the Inbox under the archived ones, and can open it again there.
 - **The copies hold all that was said and read in these sessions,** also what a program printed. They stay on this computer, and only your account can read them.
 
@@ -200,6 +208,24 @@ With one of them set to anything but `"session"`, helpers do that phase, whateve
 | `words` | path in the repo | the place in use, else `docs/words.md` | File for words with a fixed meaning |
 
 A path counts from the top folder of the repo. Not possible: a path that begins with `/` or `~`, or that holds `..`.
+
+## `[workspace]`
+
+For [large work](large-work.md), a main thread starts an agent for each part and keeps a list of the parts. This table stands in the `towpath.toml` of the folder that holds the repos.
+
+| Field | Values | Default | Description |
+| --- | --- | --- | --- |
+| `questions` | `"main"` | yes | The questions of all parts come into the main thread |
+| | `"parts"` | | Each part asks in a thread of its own. The main thread shows which part waits, and links to it |
+| `at_once` | number from 1 on | `2` | How many parts build and check at the same time. Parts that are designed or wait for you do not count |
+| `list` | `"file"` | yes | The list of the parts stands in the folder of the main thread |
+| | `"issue"` | | It stands in an issue on GitHub |
+| | `"store"` | | It stands in an entry of an OpenSpec store |
+| `place` | text | none | For `"issue"` the repo, `"owner/repo"`. For `"store"` the name of the store |
+
+- **Read from:** a folder that is a git repo with a server: its default branch, as everywhere. Any other folder: the file on the disk, and only this table of it.
+- `questions` can be another one for one piece of work or for a single part. Tell the main thread.
+- The table never changes what a repo says about review and shipping.
 
 ## For one thread
 
@@ -250,7 +276,8 @@ The agent names each one to the person.
 | Anything in `ask` that is not one of the six names, or no list | All six for that kind |
 | A value of `helpers` that is not known | `"checks"` for that kind |
 | A value of `archive` that is not known | `"ask"` for that kind |
-| A field or value under `build`, `verify` or `design` that is not known | The default of that field |
+| A field or value under `build`, `verify`, `design` or `workspace` that is not known | The default of that field |
+| `list = "issue"` or `"store"` without a fitting `place` | `list = "file"` |
 | A field or value under `ship` that is not known | For that kind, the person reviews and ships |
 | A kind without `when` | For that kind, the person reviews and ships |
 | A field that is not known, right under a kind | The same, and `"phases"` and all six where the kind does not say them, because the field may have been meant as one of the two |
