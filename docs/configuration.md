@@ -168,8 +168,8 @@ With one of them set to anything but `"session"`, helpers do that phase, whateve
 
 - The agent merges in the way that GitHub has as the default of the repo, and only when no check failed, was cancelled or is still running. A cancelled check counts as passed when the same check passed in another run.
 - A change to `towpath.toml` always needs the approval of the person, also with `review = "automated"`.
-- After a comment, a guided review shows only what changed. With several, only those come again in which a file changed, and the approval of the others goes on holding. An approval with a comment that asks for a change brings nothing out: the change comes first.
-- `"guided"` needs "Code review" switched on in the settings of the Plannotator Inbox. Without it, the guides are shown without a verdict, and a question or the button follows with the last one. Without Plannotator, the summary goes to the chat.
+- After a comment, a guided review shows only what the work changed since then, and not what others brought onto the main branch. With several, the change is made when all verdicts are there, and only those come again in which a file changed, and the approval of the others goes on holding. An approval with a comment that asks for a change brings nothing out: the change comes first.
+- `"guided"` needs "Code review" switched on in the settings of the Plannotator Inbox. Without it, the guides are shown without a verdict, and a question or the button follows with the last one. Without Plannotator, the summary goes to the chat. With "Chapter diagrams" switched off there, the maps of the chapters stay folded.
 - Always stopped, with every setting: a forced push to the default branch.
 
 ## `[<kind>.ship.release]`

@@ -18,11 +18,21 @@ A file that fits two kinds goes to the first of them, and one that fits none to 
 
 ## The patch
 
-`git diff <main branch>...<version> -- <the files of the kind>`, with the main branch as the server has it, and never the files as they lie on the disk. Each changed file stands in one chapter of one review. Before you send, compare the files of all your patches with `git diff --name-only <main branch>...<version>`: none is missing, and none is there twice. A file that was renamed or deleted, or that is not text, counts too.
+`git diff <main branch>...<version> -- <the files of the kind>`, with the main branch as the server has it, and never the files as they lie on the disk. Each changed file stands in one chapter of one review. Before you send, compare the files of all your patches with `git diff --name-only --no-renames <main branch>...<version>`: none is missing, and none is there twice. A file that was deleted, or that is not text, counts too. **A file that was moved stands in that list with both names. Put both into the same cut,** with the kind of the new one. Else git shows it as wholly new, and nobody sees that the old one is gone.
 
 **For the whole of a large work** the limit counts for all repos of the patch together, and a kind goes over all of them. Cut it in the folders in which `parts.py check` laid the versions, one after the other: `git diff --src-prefix=a/<repo>/ --dst-prefix=b/<repo>/ <main branch, at the commit that check named> HEAD -- <the files of the kind>`. Together the pieces hold what `evidence/whole.patch` holds. After remarks, the two versions to compare are those of the part that changed, because `check` makes the folders anew.
 
-**After remarks,** a review shows only what changed: `git diff <version before> <version now>` for the files of its kind. A kind in which nothing changed gets no new review.
+**After remarks,** a review shows only what this work changed since the last round. What others brought onto the main branch meanwhile is not in it, also when you took it in:
+
+```sh
+main=$(git merge-base <main branch> <version now>)
+before=$(git merge-tree --write-tree --no-messages <version before> $main | head -1)
+git diff $before <version now> -- <the files of the kind>
+```
+
+A kind in which nothing changed there gets no new review. One that has files for the first time comes whole.
+
+When Plannotator refuses a guide, nothing was sent. Mend what it names and send it again.
 
 ## What it says
 
@@ -42,7 +52,7 @@ The field `overview.text`. For the code review, and for a single one:
 ## Where the risk is
 
 - **<What could go wrong, for whom.>** <What the change does about it.> Code: chapter "<name>". Proof: <chapter "<name>", or test review, chapter "<name>", or: no test>.
-- **<The next one, when its code and its proof are both those of the line above.>** <...> Same chapters.
+- **<The next one, when its code and its proof are both those of the line above.>** <...> Same chapters. <When there is no test, say here too: Proof: no test.>
 
 > [!WARNING]
 > <One box, and only when a risk has no test or a hole in it: what is not covered, and how it was tried instead.>
@@ -67,7 +77,7 @@ The top of a test review says what is **not** proven, then how the tests run, th
 - **One subject each, the most important first.** A subject is something that the change does, not a folder and not a piece of the plan. Ten chapters at most, and in a single review five are mostly enough. Small leftovers of one kind share its last chapter.
 - **Code, tests and docs never share a chapter.** In a single review the code comes first, then the tests, then the docs.
 - The name has 45 characters at most. A chapter of code with a risk says so in it: `Closing a thread (critical: lost words)`.
-- The text says in one to three sentences what is true now, then in up to three bullets what to read slowly and what is easy to miss. When nothing is, it has no bullets.
+- The text says in one to three sentences what is true now, then in up to three bullets what to read slowly and what is easy to miss. When nothing is, it has no bullets. In a chapter of tests, up to seven short bullets may say instead which checks prove what.
 - Each file has one line that says what changed in it. A note on lines stands where a decision, a risk or a guess lies, and says what the line does not. It lies within one hunk. Eight in a chapter are many.
 - A file stands in one chapter only, also a long one that holds several subjects. There the chapter has the name of the most important one, and the notes lead through it.
 

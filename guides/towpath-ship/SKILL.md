@@ -66,7 +66,7 @@ What the person gets is said by `ship.review` in the settings:
 Answer what is a question. Sort the rest, each remark by itself, and tell them which way you propose for it and why:
 
 - **Back to Idea,** when it changes a point of "What must hold" or a decision. Go there only when they agree. Then the plan is changed and approved again.
-- **A repair,** for everything else. Do it at once, as Verify does its repairs, unless a remark that goes back to Idea could undo it.
+- **A repair,** for everything else. Do it at once, as Verify does its repairs, unless a remark that goes back to Idea could undo it. While other guided reviews of the same version are open, it waits for them, as [the message form](../towpath-forms/message.md#a-guided-review) says.
 
 **After any change they review again, in the same form,** however small the change is. An earlier yes does not count for the new version. Only with several guided reviews does the approval of one go on holding, as long as none of its files changed, as [the message form](../towpath-forms/message.md#a-guided-review) says.
 
