@@ -5,7 +5,7 @@
 - **Format:** TOML.
 - **Read from:** the default branch, as the server has it when work goes out. A change on another branch has no effect.
 - **Show what counts:** `~/.claude/skills/towpath-guards/repo.py settings [--thread <name>] [--kind <name>]`, in the repo. It asks the server. Without an answer, it shows what was last fetched and says so.
-- **Set it up:** type `/towpath-setup` in the repo. It looks at the repo, asks you up to four questions, and brings the file as a pull request. In a repo that has a file, it names what is not understood and what is new since the last time.
+- **Set it up:** type `/towpath-setup` in the repo, or in the folder that holds several repos. It looks at the repo, asks you up to four questions, and brings the file as a pull request. In a repo that has a file, it names what is not understood and what is new since the last time.
 - **Try a file before it is on the main branch:** `repo.py settings --file <path>` prints what would count.
 - **For one thread:** each field but `when` can be different, as [the part on threads](#for-one-thread) says.
 

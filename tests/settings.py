@@ -329,12 +329,13 @@ def reference(top):
     # the list of the setup guide: each field with its values, its default in bold, and the day on which it came
     rows = re.findall(r"^\| ((?:`[a-z._]+`(?:, )?)+) \| (.*?) \| .* \| (\d{4}-\d\d-\d\d)(?:, `\w+` \d{4}-\d\d-\d\d)? \|$", (REPO / "guides/towpath-setup/settings.md").read_text(), re.M)
     listed = {name: values for names, values, _ in rows for name in re.findall(r"`([a-z._]+)`", names)}
-    if set(listed) != set(repo.ALL):
-        wrong.append(f"the list of the setup guide names other fields: {set(listed) ^ set(repo.ALL)}")
+    every = repo.ALL | {f"workspace.{name}": good for name, good in repo.FIELDS["workspace"].items()}
+    if set(listed) != set(every):
+        wrong.append(f"the list of the setup guide names other fields: {set(listed) ^ set(every)}")
     if any(not "2026-12-22" <= day <= time.strftime("%Y-%m-%d") for *_, day in rows) or "**All six**" not in listed.get("ask", ""):
         wrong.append("the list of the setup guide has a day that cannot be, or another default of ask")
-    for name, good in repo.ALL.items():
-        says, default = listed.get(name, ""), repo.DEFAULTS.get(name)
+    for name, good in every.items():
+        says, default = listed.get(name, ""), (repo.DEFAULTS | {f"workspace.{field}": str(value) for field, value in repo.WORKSPACE.items()}).get(name)
         if isinstance(good, (tuple, list)) and set(re.findall(r"`([^`]+)`", says)) != set(good) or isinstance(default, str) and re.findall(r"\*\*`(.*?)`\*\*", says) != [default]:
             wrong.append(f"the list of the setup guide is wrong about {name}: {says}")
     whole, example = re.findall(r"```toml\n(.*?)```", text, re.S)

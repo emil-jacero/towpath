@@ -2,7 +2,9 @@
 
 Each field with its values, the default in bold, and the day on which it came to the main branch of Towpath. One that is added gets a later day than all others here, because the setup knows by it what is new. What a wrong value does is said by `repo.py settings --file <path>`. The whole reference: https://github.com/emil-jacero/towpath/blob/main/docs/configuration.md
 
-A field stands under `[default]` for all work, such as `[default.ship]` for `ship.review`. It can also stand under a kind of work that the repo names itself, such as `[docs]` with `when = "only documents change"`, and `[docs.ship]`. Only `design` has a table of its own, `[design]`, for all work.
+A field stands under `[default]` for all work, such as `[default.ship]` for `ship.review`. It can also stand under a kind of work that the repo names itself, such as `[docs]` with `when = "only documents change"`, and `[docs.ship]`. Only `design` and `workspace` have a table of their own, `[design]` and `[workspace]`, for all work.
+
+**`[workspace]` counts only in the folder that holds several repos,** and says how [large work across them](https://github.com/emil-jacero/towpath/blob/main/docs/large-work.md) is held together. In any other repo its fields are neither suggested nor named as new.
 
 | Field | Values | What it changes for the person | Since |
 | --- | --- | --- | --- |
@@ -20,3 +22,7 @@ A field stands under `[default]` for all work, such as `[default.ship]` for `shi
 | `ship.release.branches` | patterns, such as `release-please--*`. **None** | Branch names by which a release is known | 2026-12-22 |
 | `ship.release.titles` | patterns, such as `feat*`. **None** | Titles by which work is known that makes a release. Without both lists, only tags and releases on GitHub are | 2026-12-22 |
 | `design.decisions`, `design.words` | a path in the repo. **Not set** | Where decisions and words with a fixed meaning are kept. Not set, it is the place in use, so it is only needed when there are two, or an unusual one | 2026-12-22 |
+| `workspace.questions` | **`main`**, `parts` | Where the agents of the parts put their questions. `main`: all in one conversation, with the number of the part in front. `parts`: each part has a conversation of its own, and the main one shows which part waits | 2026-12-24 |
+| `workspace.at_once` | a number from 1 on. **`2`** | How many parts build and check at the same time. More is quicker, costs more at once and brings more to look at on one day | 2026-12-24 |
+| `workspace.list` | **`file`**, `issue`, `store` | Where the list of the parts stands: in the thread folder on this computer, in an issue on GitHub that others can read too, or in an entry of an OpenSpec store | 2026-12-24 |
+| `workspace.place` | text. **None** | Only for the last two, and they need it: the repo as `owner/repo`, or the name of the store | 2026-12-24 |

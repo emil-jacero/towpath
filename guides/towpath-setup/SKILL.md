@@ -24,7 +24,7 @@ hooks:
 
 What they typed, if anything: $ARGUMENTS
 
-This is not a thread: make no thread folder and no journal. Where a form names one, the conversation with the person takes its place. Look first whether a setup of this repo was left half way: a conversation, a branch or an open pull request. Then go on with that one. It is about the one repo in which you stand. Change nothing in it but `towpath.toml`. All fields stand in [the list of settings](settings.md).
+This is not a thread: make no thread folder and no journal. Where a form names one, the conversation with the person takes its place. Look first whether a setup of this repo was left half way: a conversation, a branch or an open pull request. Then go on with that one. It is about the one repo in which you stand, or about [the folder that holds several repos](#a-folder-that-holds-several-repos). Change nothing in it but `towpath.toml`. All fields stand in [the list of settings](settings.md).
 
 ## Look before you ask
 
@@ -97,6 +97,14 @@ Tell the person in one message:
 Ask only what they have to decide, in one round of at most four questions. **Everything else in the file stays as it is,** letter by letter: its values, its order and its comments, also where you would write it differently. When you see something there that surprises you, say it and leave it.
 
 When nothing is wrong, nothing is new and they typed nothing, say so, say in a few lines what counts now in this repo, and that `/towpath-setup` with a wish behind it changes it, such as `/towpath-setup ask me less`. Then stop. Else go on as with a new file: the check, the whole file for approval, with what changed in it, and the button. The line with the day is brought up to date, and a file without one gets it.
+
+## A folder that holds several repos
+
+Large work across repos is led from there, and the table `[workspace]` says how. What each repo says about its own work stays in that repo, so here nothing else is asked or written, unless the folder is itself a repo with work of its own.
+
+- **One question:** where the parts put their questions, `workspace.questions`. Walk one piece of work through both choices that two of these repos would share. The other three fields go into the list of what you would write without asking.
+- **When the folder is a git repo with a server,** all goes on as above.
+- **Else the file on the disk counts.** Send the whole file for approval all the same. After their yes write it there, with no branch, no pull request and no button. Then run `repo.py settings` in the folder and look that it prints what they approved.
 
 ## A repo with an `i2c.yaml`
 
