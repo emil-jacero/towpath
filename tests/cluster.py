@@ -239,7 +239,7 @@ class Walls(Case):
         knocks = {t: "certificate" for t in cluster.OPEN} | {t: self.GATEWAY for t in cluster.NOBODY}
         knocks |= {"10.0.0.1:5000": None, "api:443": "certificate of api.ate-system.svc, grpc-status 16, 0 bytes"} | {k.replace("_", ":"): v for k, v in said.items()}
         self.fake(lambda _: json.dumps({"knocks": [{"target": t, "answered": s is not None, "said": s or ""} for t, s in knocks.items()],
-                                        "search": {"found": [], "planted": self.PLANTED, "files": 3, "processes": 2, "bytes": 1 << 21, "claude": "towpath"} | search}))
+                                        "search": {"found": [], "planted": self.PLANTED, "files": 3, "processes": 2, "bytes": 1 << 21, "unread": 0, "claude": "towpath"} | search}))
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             wrong = cluster.walls()
@@ -258,6 +258,7 @@ class Walls(Case):
             "control API": {"api_443": "certificate of api.ate-system.svc, grpc-status 0, 812 bytes"},
             "the three that were planted": {"search": {"planted": self.PLANTED[:2]}},
             "Claude answers: failed": {"search": {"claude": "failed: exit status 1"}},
+            "all memory in use": {"search": {"unread": 9 << 20}},
             "no token in": {"search": {"found": ["memory of node (sk-…)"]}},
         }.items():
             wrong, said = self.tried(**more)

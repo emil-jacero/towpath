@@ -30,7 +30,11 @@ func box(t *testing.T, fail string) (*server, *httptest.Server, func() []string)
 		run: func(_ context.Context, _ string, argv ...string) (string, error) {
 			mu.Lock()
 			defer mu.Unlock()
-			ran = append(ran, strings.Join(argv, " "))
+			line := strings.Join(argv, " ")
+			if strings.HasPrefix(line, "git config --global user.") { // TestAuthor
+				return "", nil
+			}
+			ran = append(ran, line)
 			if fail != "" && strings.Contains(ran[len(ran)-1], fail) {
 				return "", errors.New("no luck")
 			}
@@ -109,6 +113,28 @@ func TestStartRunsOnce(t *testing.T) {
 	data, _ := os.ReadFile(filepath.Join(s.home, ".claude.json"))
 	if !strings.Contains(string(data), filepath.Join(s.home, "work", "house", "r")) {
 		t.Error("the folder is not trusted:", string(data))
+	}
+}
+
+func TestAuthor(t *testing.T) {
+	said := `{"id":7,"login":"ann","name":"Ann Other","email":"ann@home.example"}`
+	gitHub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if said == "" || r.URL.Path != "/user" || r.Header.Get("Authorization") != "Bearer placeholder" {
+			w.WriteHeader(401)
+		}
+		_, _ = io.WriteString(w, said)
+	}))
+	defer gitHub.Close()
+	for _, want := range []string{"Ann Other, 7+ann@users.noreply.github.com", "Towpath, towpath@localhost"} {
+		var got []string
+		s := &server{api: gitHub.URL, run: func(_ context.Context, _ string, argv ...string) (string, error) {
+			got = append(got, argv[len(argv)-1])
+			return "", nil
+		}}
+		if err := s.author(context.Background()); err != nil || strings.Join(got, ", ") != want {
+			t.Errorf("%q %v, wanted %q", got, err, want)
+		}
+		said = "" // no account
 	}
 }
 

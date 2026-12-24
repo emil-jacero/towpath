@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -168,7 +169,7 @@ func (s *server) begin(in Start) {
 		name string
 		do   func(ctx context.Context) error
 	}
-	var steps []step
+	steps := []step{{"author", s.author}}
 	for _, r := range in.Repos {
 		steps = append(steps, step{"clone " + r.Folder, func(ctx context.Context) error {
 			_, err := s.run(ctx, s.home, "git", "clone", "--quiet", "--", r.URL, filepath.Join(top, r.Folder))
@@ -221,6 +222,24 @@ func (s *server) begin(in Start) {
 		}
 		log.Printf("step %s took %s", step.name, time.Since(began).Round(time.Millisecond))
 	}
+}
+
+// author tells git who commits here: the account that pushes. GitHub knows it by an address that is not the person's own.
+// Without an account nothing leaves the sandbox, and a commit only needs some name.
+func (s *server) author(ctx context.Context) error {
+	name, mail := "Towpath", "towpath@localhost"
+	var me struct {
+		ID          int64
+		Login, Name string
+	}
+	if _, err := s.get(ctx, s.api+"/user", true, &me); err == nil && me.Login != "" {
+		name, mail = cmp.Or(me.Name, me.Login), fmt.Sprintf("%d+%s@users.noreply.github.com", me.ID, me.Login)
+	}
+	if _, err := s.run(ctx, s.home, "git", "config", "--global", "user.name", name); err != nil {
+		return err
+	}
+	_, err := s.run(ctx, s.home, "git", "config", "--global", "user.email", mail)
+	return err
 }
 
 // setUp runs the command with which a repo wants to be prepared. When it fails, the session starts all the same, and is

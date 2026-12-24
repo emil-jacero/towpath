@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net"
@@ -61,11 +62,49 @@ func (c *chunks) Read(p []byte) (int, error) {
 	return n, nil
 }
 
+// sparse is a region of which some pieces are in use. Reading another one makes it so too.
+type sparse struct {
+	used map[int64]bool
+	read int64
+}
+
+func (s *sparse) ReadAt(p []byte, at int64) (int, error) {
+	n := copy(p, bytes.Repeat([]byte{0}, len(p)))
+	for piece := at / step; piece <= (at+int64(n)-1)/step; piece++ {
+		s.used[piece] = true
+	}
+	s.read += int64(n)
+	return n, nil
+}
+func (s *sparse) now() int64 { return int64(len(s.used)) * step }
+
+func TestOnlyMemoryInUseIsRead(t *testing.T) {
+	plenty := func() int64 { return 1 << 40 }
+	try := func(spare func() int64, used ...int64) (left, read int64) {
+		s := &sparse{used: map[int64]bool{}}
+		for _, piece := range used {
+			s.used[piece] = true
+		}
+		r := region{0, 1000 * step, s.now()}
+		left = r.read(s, s.now, spare, func(int64, []string) {})
+		return left, s.read / step
+	}
+	if left, read := try(plenty, 0, 1, 2); left != 0 || read > 5 {
+		t.Errorf("at the start: %d left, %d pieces read", left, read)
+	}
+	if left, read := try(plenty, 0, 40); left != 0 || read < 41 || read > 45 {
+		t.Errorf("scattered: %d left, %d pieces read", left, read)
+	}
+	if left, read := try(func() int64 { return keepFree - 1 }, 0); left != step || read != 0 {
+		t.Errorf("with no memory left: %d left, %d pieces read", left, read)
+	}
+}
+
 func TestTokensIn(t *testing.T) {
 	random := "Zk3vQ9xLw2Tn8RbYc5Hd7JmPf4GsAe6UoXiV" // 36 characters that mean nothing
 	real := []string{"ghp_" + random, "github" + "_pat_" + random + random, "sk-ant" + "-oat01-" + random + random}
 	for _, size := range []int{4000, 1 << 20} {
-		text := strings.Repeat(".", 1<<20-20) + strings.Join(real, " ") + " ghp_abcdefghijklmnopqrstuvwxyz0123456789 ghp_short"
+		text := strings.Repeat(".", 1<<20-20) + strings.Join(real, " ") + " ghp_abcdefghijklmnopqrstuvwxyz0123456789 ghp_short gho_brewPATHNoneallgallprootitabsbrkidledeadracelogs"
 		n, hits := tokensIn(&chunks{text, size})
 		if n != int64(len(text)) {
 			t.Errorf("read %d of %d", n, len(text))
@@ -75,7 +114,9 @@ func TestTokensIn(t *testing.T) {
 				t.Errorf("in pieces of %d: %s… was not found", size, want[:8])
 			}
 		}
-		if slices.ContainsFunc(hits, func(h string) bool { return strings.Contains(h, "abcdef") || strings.Contains(h, "short") }) {
+		if slices.ContainsFunc(hits, func(h string) bool {
+			return strings.Contains(h, "abcdef") || strings.Contains(h, "brew") || strings.Contains(h, "short")
+		}) {
 			t.Error("an example counts as a token")
 		}
 	}

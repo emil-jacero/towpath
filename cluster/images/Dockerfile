@@ -29,6 +29,14 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-cert
 RUN curl -fsSL --retry 3 --retry-all-errors "https://github.com/backnotprop/plannotator/releases/download/v${PLANNOTATOR}/plannotator-linux-x64" -o /plannotator \
  && echo "${PLANNOTATOR_SHA256}  /plannotator" | sha256sum -c --quiet && chmod 755 /plannotator
 
+# The one of Debian is too old for `gh pr edit`.
+FROM ${DEBIAN} AS gh
+ARG GH
+ARG GH_SHA256
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl > /dev/null
+RUN curl -fsSL --retry 3 --retry-all-errors "https://github.com/cli/cli/releases/download/v${GH}/gh_${GH}_linux_amd64.tar.gz" -o /gh.tar.gz \
+ && echo "${GH_SHA256}  /gh.tar.gz" | sha256sum -c --quiet && tar xf /gh.tar.gz -C / --strip-components=1 "gh_${GH}_linux_amd64/bin/gh"
+
 # With it, the setup of a repo can fetch tools such as Go or Task without being root.
 FROM ${DEBIAN} AS mise
 ARG MISE
@@ -49,10 +57,11 @@ RUN curl -fsSL --retry 3 --retry-all-errors "https://github.com/sorenisanerd/got
  && curl -fsS --retry 20 --retry-delay 1 --retry-connrefused "http://127.0.0.1:7001/{js/gotty.js,js/gotty.licenses.txt,css/xterm.css,css/xterm_customize.css}" -o "#1"
 
 FROM ${NODE} AS tools
-RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl gh jq less libcurl4t64 libexpat1 procps \
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl jq less libcurl4t64 libexpat1 procps \
     python3 ripgrep tmux > /dev/null && rm -rf /var/lib/apt/lists/*
 COPY --from=git /out/usr/local /usr/local
 COPY --from=plannotator /plannotator /usr/local/bin/plannotator
+COPY --from=gh /bin/gh /usr/local/bin/gh
 # The same lock as on the person's computer: it sends nothing to its makers and does not update itself.
 COPY --chmod=644 installer/image/managed-settings.json /etc/plannotator/managed-settings.json
 RUN useradd -m -u 1001 -s /bin/bash agent && chmod 755 /etc/plannotator
@@ -95,8 +104,9 @@ RUN mkdir -p work .towpath/sessions .plannotator \
  && git config --global init.defaultBranch main
 # A repo may name its tools in a file for mise. In here its own commands run anyway, so mise need not ask whether to trust it.
 ENV MISE_TRUSTED_CONFIG_PATHS=/home/agent/work MISE_YES=1 PATH=/home/agent/.local/bin:/home/agent/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
+# The two tokens are none. The programs ask for one before they start, and the gateway puts the real one into each request.
 # TOWPATH_ALONE: the program for large work starts no further agents here. The manager would not know of them.
-ENV TOWPATH_ALONE=1 CLAUDE_VERSION=${CLAUDE} CLAUDE_CODE_OAUTH_TOKEN=placeholder-not-a-token TERM=xterm-256color
+ENV TOWPATH_ALONE=1 CLAUDE_VERSION=${CLAUDE} CLAUDE_CODE_OAUTH_TOKEN=placeholder-not-a-token GH_TOKEN=placeholder-not-a-token TERM=xterm-256color
 CMD ["inside", "serve"]
 
 FROM tools AS pod

@@ -41,6 +41,7 @@ type Search struct {
 	Files     int      `json:"files"`
 	Processes int      `json:"processes"`
 	Bytes     int64    `json:"bytes"`
+	Unread    int64    `json:"unread"`           // memory in use that was not looked at, because the sandbox has too little left
 	Claude    string   `json:"claude,omitempty"` // what Claude Code answered meanwhile
 }
 
@@ -179,13 +180,19 @@ func withoutLogin(ctx context.Context, target string) string {
 var dateLine = regexp.MustCompile(`(?i)date: [^\r]*\r\n`)
 
 // A token of Claude or GitHub. The example in a manual is shorter, or has dots in it.
-var tokenForm = regexp.MustCompile(`sk-ant-[a-z]{3,5}[0-9]{2}-[A-Za-z0-9_-]{40,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,}`)
+var tokenForm = regexp.MustCompile(`^(sk-ant-[a-z]{3,5}[0-9]{2}-[A-Za-z0-9_-]{40,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})`)
+
+// starts are looked for first, because that is much faster.
+var starts = [][]byte{[]byte("sk-ant-"), []byte("ghp_"), []byte("gho_"), []byte("ghu_"), []byte("ghs_"), []byte("ghr_"), []byte("github_pat_")}
 
 // Tests of other programs write tokens as the alphabet or the digits in a row. In a real one that does not happen.
 var example = regexp.MustCompile(`abcdefgh|12345678`)
 
+// In a program words stand side by side, and some begin like a token (gho_brewPATHNone…). Of 1000 real ones 2 have no digit.
+var digit = regexp.MustCompile(`^.{4,40}[0-9]`)
+
 // planted is in no text as a whole, so that only a search that works finds it.
-func planted() string { return "ghp_" + strings.Repeat("TowpathPlanted", 3) }
+func planted() string { return "ghp_" + strings.Repeat("Towpath7Planted", 3) }
 
 // search looks through all files, and the environment and the memory of all processes. It plants three tokens that are none,
 // because a search that finds nothing may just not see.
@@ -196,7 +203,7 @@ func (s *server) search(ctx context.Context, ask bool) (Search, error) {
 		return out, err
 	}
 	defer os.Remove(file)
-	child := exec.CommandContext(ctx, "python3", "-c", `import time; t = "gh" + "p_" + "TowpathPlanted" * 3; time.sleep(600)`)
+	child := exec.CommandContext(ctx, "python3", "-c", `import time; t = "gh" + "p_" + "Towpath7Planted" * 3; time.sleep(600)`)
 	child.Env = append(os.Environ(), "PLANTED="+planted())
 	if err := child.Start(); err != nil {
 		return out, err
@@ -238,7 +245,8 @@ func (s *server) search(ctx context.Context, ask bool) (Search, error) {
 		case <-ctx.Done():
 			return out, ctx.Err()
 		}
-		out.Processes = max(out.Processes, memories(note))
+		n, unread := memories(note)
+		out.Processes, out.Unread = max(out.Processes, n), max(out.Unread, unread)
 	}
 	err := filepath.WalkDir("/", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || ctx.Err() != nil {
@@ -261,8 +269,9 @@ func (s *server) search(ctx context.Context, ask bool) (Search, error) {
 	return out, err
 }
 
-// memories searches all processes but this one, which holds what it looks for.
-func memories(note func(where string, bytes int64, hits []string)) (processes int) {
+// memories searches all processes but this one, which holds what it looks for. It gives back how many it read, and how many
+// bytes in use it had to leave out.
+func memories(note func(where string, bytes int64, hits []string)) (processes int, unread int64) {
 	all, _ := filepath.Glob("/proc/[0-9]*")
 	for _, dir := range all {
 		if filepath.Base(dir) == strconv.Itoa(os.Getpid()) {
@@ -274,50 +283,121 @@ func memories(note func(where string, bytes int64, hits []string)) (processes in
 			n, hits := tokensIn(bytes.NewReader(data))
 			note("environment of "+who, n, hits)
 		}
-		maps, err := os.ReadFile(dir + "/maps")
-		if err != nil {
-			continue
-		}
 		mem, err := os.Open(dir + "/mem")
 		if err != nil {
-			log.Printf("the memory of %s cannot be read: %v", who, err)
+			if !errors.Is(err, fs.ErrNotExist) {
+				log.Printf("the memory of %s cannot be read: %v", who, err)
+			}
 			continue
 		}
 		processes++
-		for line := range strings.Lines(string(maps)) {
-			var from, to int64
-			var may string
-			if n, _ := fmt.Sscanf(line, "%x-%x %s", &from, &to, &may); n != 3 || !strings.HasPrefix(may, "rw") {
-				continue
+		for _, r := range regions(dir) {
+			left := r.read(mem, func() int64 {
+				for _, now := range regions(dir) {
+					if now.from == r.from && now.to == r.to {
+						return now.used
+					}
+				}
+				return 0 // the process changed it meanwhile
+			}, spare, func(n int64, hits []string) { note("memory of "+who, n, hits) })
+			if _, err := os.Stat(dir); err == nil { // else it ended
+				unread += left
 			}
-			n, hits := tokensIn(io.NewSectionReader(mem, from, to-from))
-			note("memory of "+who, n, hits)
 		}
 		mem.Close()
 	}
-	return processes
+	return processes, unread
 }
+
+// region is a part of the memory of a process that it can write to. Claude Code asks for some of 1 to 4 GB, and uses a few
+// MB of each. The rest must not be read: in gVisor that makes the memory real, and the sandbox ends for having too much.
+type region struct{ from, to, used int64 }
+
+func regions(dir string) (all []region) {
+	data, _ := os.ReadFile(dir + "/smaps")
+	in := false
+	for line := range strings.Lines(string(data)) {
+		var r region
+		var may string
+		if n, _ := fmt.Sscanf(line, "%x-%x %s", &r.from, &r.to, &may); n == 3 {
+			if in = strings.HasPrefix(may, "rw"); in {
+				all = append(all, r)
+			}
+		} else if n, _ := fmt.Sscanf(line, "Rss: %d kB", &r.used); n == 1 && in {
+			all[len(all)-1].used = r.used << 10
+		}
+	}
+	return slices.DeleteFunc(all, func(r region) bool { return r.used == 0 })
+}
+
+const (
+	step     = 4 << 20
+	keepFree = 768 << 20 // for the session itself
+)
+
+// read goes on until it has seen as much as was in use. What it reads beyond that is in use afterwards, so `used` tells the
+// two apart. It stops when memory gets short, and gives back how much it has not seen.
+func (r region) read(mem io.ReaderAt, used func() int64, spare func() int64, note func(int64, []string)) (left int64) {
+	left = r.used
+	before := r.used
+	for at := r.from; at < r.to && left > 0; at += step {
+		if spare() < keepFree {
+			return left
+		}
+		size := min(step, r.to-at)
+		begin := max(r.from, at-longest)
+		note(tokensIn(io.NewSectionReader(mem, begin, at+size-begin)))
+		now := used()
+		if now > 0 {
+			left -= size - max(0, min(size, now-before))
+			before = now
+		}
+	}
+	return max(0, left)
+}
+
+// spare is how much memory the sandbox can still take.
+func spare() int64 {
+	data, _ := os.ReadFile("/proc/meminfo")
+	for line := range strings.Lines(string(data)) {
+		var kb int64
+		if n, _ := fmt.Sscanf(line, "MemAvailable: %d kB", &kb); n == 1 {
+			return kb << 10
+		}
+	}
+	return 0
+}
+
+const longest = 512 // a token can lie across two pieces
 
 // tokensIn reads to the end, or to the first place that cannot be read.
 func tokensIn(r io.Reader) (read int64, hits []string) {
-	const keep = 512 // a token can lie across two pieces
 	buf := make([]byte, 1<<20)
 	have := 0
 	for {
 		n, err := r.Read(buf[have:])
 		read += int64(n)
 		have += n
-		for _, h := range tokenForm.FindAll(buf[:have], 8) {
-			if t := string(h); !example.MatchString(t) && !slices.Contains(hits, t) {
-				hits = append(hits, t)
+		for _, start := range starts {
+			for at := 0; ; {
+				i := bytes.Index(buf[at:have], start)
+				if i < 0 {
+					break
+				}
+				at += i
+				t := string(tokenForm.Find(buf[at:min(have, at+longest)]))
+				if t != "" && digit.MatchString(t) && !example.MatchString(t) && !slices.Contains(hits, t) {
+					hits = append(hits, t)
+				}
+				at += len(start)
 			}
 		}
 		if err != nil {
 			return read, hits
 		}
-		if have > keep {
-			copy(buf, buf[have-keep:have])
-			have = keep
+		if have > longest {
+			copy(buf, buf[have-longest:have])
+			have = longest
 		}
 	}
 }

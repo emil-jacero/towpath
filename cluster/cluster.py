@@ -489,7 +489,7 @@ def walls():
     def line(fine, what, more=""):
         nonlocal wrong
         wrong += not fine
-        print(f"{'ok ' if fine else 'NO '} from a sandbox: {what}{': ' + more if more else ''}")
+        print(f"{'ok ' if fine else 'NO '} from a sandbox: {what}{': ' + more if more and not fine else ''}")
     for t in OPEN:
         line(answers(t), f"{t} answers", "" if answers(t) else knocks[t].get("said", ""))
     for what, some in doors.items():
@@ -500,6 +500,7 @@ def walls():
     where = " ".join(found["planted"])
     line(all(w in where for w in ("/.planted", "environment of", "memory of")), "the search for tokens finds the three that were planted", "" if where else "none")
     line(found["claude"].lower().startswith("towpath"), "Claude answers", found["claude"][:200])
+    line(found["unread"] < 1 << 20, "all memory in use was searched", f"{found['unread'] >> 20} MB were not, because the sandbox has too little left")
     line(not found["found"], f"no token in {found['files']} files, {found['processes']} processes and {found['bytes'] >> 20} MB", ", ".join(found["found"]))
     return wrong
 
