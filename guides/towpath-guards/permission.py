@@ -57,8 +57,14 @@ def seen(text):
     """The text as a person reads it. The card does not break a line, and hides what is too far to the right. So it is broken here, and a long gap says how long it is"""
     out = []
     for line in GAP.sub(lambda c: f"⟨{len(c[0])} {'tabs' if set(c[0]) == {chr(9)} else 'spaces'}⟩", plain(text)).split("\n"):
-        out.append(line[:WIDE])
-        out += [ON + line[i:i + WIDE - len(ON)] for i in range(WIDE, len(line), WIDE - len(ON))]
+        before = ""
+        while len(before + line) > WIDE:
+            cut = WIDE - len(before)
+            while line[cut - 1] == " " and cut > 1:   # the Inbox drops a space at the end of a line, and then the card would not be as meant
+                cut -= 1
+            out.append(before + line[:cut])
+            before, line = ON, line[cut:]
+        out.append(before + line)
     return "\n".join(out)
 
 
@@ -95,7 +101,7 @@ def card(n, number, event, file):
     if file:
         file.parent.mkdir(exist_ok=True)
         file.write_text(shown)
-        what = f"It does not fit into this card. All of it stands in the file, {len(shown.splitlines())} lines.\n\nShows: [everything that would run]({file})"
+        what = f"This card cannot show it as it is. All of it stands in the file, {len(shown.splitlines())} lines.\n\nShows: [everything that would run]({file})"
     else:
         what = f"```\n{shown}\n```"
     body = "\n".join([":::question", prompt, "", f"In the folder {in_line(event.get('cwd') or 'not known', 400)}", "", what, "",
@@ -151,7 +157,7 @@ def take_back(thread, message, why):
 
 class Hook:
     def __init__(self, folder, n):
-        self.folder, self.n, self.parent, self.open = Path(folder), int(n), os.getppid(), None
+        self.folder, self.n, self.parent, self.open, self.stopped = Path(folder), int(n), os.getppid(), None, False
         self.thread = re.findall(r"\*\*Messages:\*\*.*?\b(msg_\w+)", (self.folder / "journal.md").read_text())[0]
 
     def number(self, tool):
@@ -164,9 +170,18 @@ class Hook:
         return number
 
     def lives(self):
-        if os.getppid() != self.parent:
+        if self.stopped or os.getppid() != self.parent:
             raise Gone
         return True
+
+    def stop(self, *_):
+        """Only a note, which is read between two calls. A sending that was broken off would leave a card that nobody takes back"""
+        self.stopped = True
+
+    def rest(self):
+        for _ in range(int(EVERY * 2) or 1):
+            self.lives()
+            time.sleep(min(EVERY, 0.5))
 
     def patient(self, act):
         """What the Inbox answers, however long it is away"""
@@ -176,7 +191,7 @@ class Hook:
             except (Stop, subprocess.TimeoutExpired, ValueError) as e:
                 if re.search(r"\b(validation_error|message_not_found|thread_not_found|not_found)\b", str(e)):
                     raise
-                time.sleep(EVERY)
+                self.rest()
 
     def ask(self, event):
         for in_file in ([False, True] if fits(seen(request(event)[1])) else [True]):
@@ -203,9 +218,7 @@ class Hook:
             if (said := verdict(message["questions"][0], found)) is not None:
                 self.open = None
                 return said
-            for _ in range(int(EVERY * 2) or 1):
-                self.lives()
-                time.sleep(min(EVERY, 0.5))
+            self.rest()
 
 
 def main():
@@ -219,7 +232,7 @@ def main():
         else:
             hook = Hook(*sys.argv[1:3])
             for one in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-                signal.signal(one, lambda *_: (_ for _ in ()).throw(Gone()))
+                signal.signal(one, hook.stop)
             allowed, words = hook.ask(event)
     except Gone:
         if hook and hook.open:

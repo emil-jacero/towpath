@@ -38,6 +38,7 @@ elif words[:2] == ["threads", "show"]:
     if d.get("shape"):
         print(json.dumps({"waiting_for": "laptop"})); sys.exit()
     seen = [m for m in d["messages"] if not m.get("hidden")]
+    seen = [m | {"author": {"kind": "person"}} if m.get("by_program") else m for m in seen]   # so the window shows it
     print(json.dumps({"thread": {"id": "msg_1", "name": d["name"], "project": d.get("project", "laundry"), "state": d["state"], "unread": d["unread"], "questions": d["questions"], "action_items": d.get("tasks", 0), "picked": 0, "pinned": d.get("pinned", False), "snoozed_until": d.get("snoozed")}, "messages": seen, "total": len(seen), "next": None}))
 elif words[:2] == ["threads", "archive"]:
     d["state"] = "archived"; at.write_text(json.dumps(d)); print('{"ok": true}')
@@ -146,6 +147,29 @@ def of_a_part(h):
     beside.write_text(f"# This thread is a part\n\n{part}**Messages:** Plannotator Inbox, msg_1. x\n")
     code, out = h.end(*YES)
     assert not code and h.state() == "archived", out
+
+
+def in_the_main_thread(h):
+    """A part that Towpath started itself has no conversation. It never archives the one of the whole work, also when it wrote there"""
+    line = "**Part of:** part 1 of the main thread /x. What is different\n"
+    for name in ("journal.md", "part-of.md"):
+        (h.thread / "journal.md").write_text("# x\n\n**Messages:** Plannotator Inbox, msg_9\n")
+        (h.thread / name).write_text(f"# x\n\n**Project:** x · **Messages:** in the main thread, msg_1, which is not yours: never archive it\n{line}")
+        code, out = h.end(*YES)
+        assert code and "Run this without --messages" in out and h.state() == "quiet" and not h.saved.exists(), out
+    code, out = h.end(messages=None)
+    assert not code and h.all_there() and h.state() == "quiet", out
+
+
+def of_an_agent(h):
+    """What another agent wrote into it needs no answer, although the window shows it as words of the person. Theirs does"""
+    h.writes({"kind": "agent"}, "Your part is out. Close it.", {}, {"by_program": True})
+    code, out = h.end(*YES)
+    assert not code and h.state() == "archived" and "The person wrote" not in out, out
+    h.inbox(state="quiet")
+    h.says("and one more thing")
+    code, out = h.end(*YES)
+    assert h.state() == "quiet" and "and one more thing" in out and "Close it" not in out, out
 
 
 def commands(out):
@@ -513,7 +537,7 @@ def two_folders(h):
     assert not code and {p.read_text() for p in h.saved.glob("*.jsonl")} == {"one\ntwo\n", "in a worktree\n"}, out
 
 
-CHECKS = [without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
+CHECKS = [in_the_main_thread, of_an_agent, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
 
 
 def judge(check, top):

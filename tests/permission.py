@@ -22,7 +22,7 @@ sys.path.insert(0, str(PROGRAM.parent))
 import permission as program  # noqa: E402
 
 STAND_IN = r"""#!/usr/bin/env python3
-import hashlib, json, os, re, sys
+import hashlib, json, os, re, sys, time
 from pathlib import Path
 home = Path(os.environ["HOME"])
 how = json.loads((home / "how.json").read_text())
@@ -40,6 +40,7 @@ if tool == "send_message" and given.get("supersedes"):
         if m["id"] in given["supersedes"]:
             m["questions"][0]["state"] = "superseded"
 elif tool == "send_message":
+    time.sleep(how.get("slow", 0))
     assert given["reply_to"] == "msg_1", given
     same = [m for m in messages if m["key"] == given["idempotency_key"]]
     if how.get("refuses"):
@@ -177,6 +178,9 @@ def tricks():
     t.ask(bash("echo a" + " " * 500 + "; rm -r /; echo " + "x" * 200))
     frame = t.calls()[0]["body"].split("```")[1]
     assert "echo a⟨500 spaces⟩; rm -r /" in frame and max(map(len, frame.split("\n"))) <= 66 and frame.replace("\n↪ ", "").count("x") == 200, frame
+    for words in ("a" * 65 + " " + "b" * 90, "a" * 60 + "   " + "b" * 80, "ab " * 60 + "c", "a " * 200 + "c"):   # the Inbox drops a space at the end of a line
+        shown = program.seen(words).split("\n")
+        assert not any(line.endswith(" ") for line in shown) and max(map(len, shown)) <= 66 and "".join(line.removeprefix("↪ ") for line in shown) == words, shown
     t = Try(answer=NO)
     t.ask({"tool_name": "Write", "tool_input": {"file_path": "/etc/x", "content": "a\nfile_path: /home"}, "cwd": "/house"})
     assert "use Write?" in t.calls()[0]["body"] and "\n    file_path: /home" in t.calls()[0]["body"], t.calls()
@@ -216,6 +220,13 @@ def stopped():
     time.sleep(0.3)
     p.send_signal(signal.SIGTERM)
     p.wait(10)
+    assert p.stdout.read() == "" and t.calls()[-1].get("supersedes") == ["msg_2"], t.calls()
+    t = Try(slow=1)   # stopped while the card is on its way
+    p = t.begin(bash())
+    while not (t.home / "calls.jsonl").exists():
+        time.sleep(0.05)
+    p.send_signal(signal.SIGTERM)
+    p.wait(20)
     assert p.stdout.read() == "" and t.calls()[-1].get("supersedes") == ["msg_2"], t.calls()
     t = Try()
     env = os.environ | {"HOME": str(t.home), "PATH": f"{t.home}/bin:{os.environ['PATH']}", "TOWPATH_ASKS": "0.05"}

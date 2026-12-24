@@ -176,7 +176,9 @@ class Conversation:
     def words(self, told=None):
         """What the person wrote after the message `told`, and no agent has answered it, or none has got it"""
         after = self.ids.index(told) if told in self.ids else -1
-        return [m for i, m in enumerate(self.messages) if i > after and m["author"]["kind"] == "person"
+        # The window shows what another agent wrote into a thread as words of the person. The whole record knows better.
+        by_agent = {id for id, m in self.records.items() if (m.get("author") or {}).get("kind") == "agent"}
+        return [m for i, m in enumerate(self.messages) if i > after and m["author"]["kind"] == "person" and m["id"] not in by_agent
                 and (i > self.closing or self.records and m["id"] not in self.reached)]
 
     def holds(self, told=None):
@@ -286,6 +288,15 @@ def of_a_part(thread):
         return named and "\n**Part of:**" in head and named[1]
 
 
+def in_the_main_thread(thread):
+    """Whether this is a part that Towpath started itself. All that it said stands in the main thread, and it must not archive that"""
+    for name in ("journal.md", "part-of.md"):
+        with contextlib.suppress(OSError):
+            if re.search(r"^.*\*\*Messages:\*\* in the main thread, msg_\w+, which is not yours", (thread.at / name).read_text(errors="replace").partition("\n## ")[0], re.M):
+                return True
+    return False
+
+
 def mark(there, thread, wants):
     """Notes that a conversation waits: for the person to read it, or for their answer. `told` is the last message that an agent knows"""
     repo.replace(WAITING / f"{there.id}.json", json.dumps({"conversation": there.id, "thread": str(thread.at), "archive": wants, "told": there.ids[-1]}, indent=1) + "\n")
@@ -340,6 +351,8 @@ def end(name, conversation, wants, answer):
             there = Conversation(conversation)
         except Stop as e:
             wrong.append(f"the messages: {e}")
+    if there and in_the_main_thread(thread):
+        raise Stop(f"{thread.at.name} is a part, and it has no conversation of its own: {there.id} is the one of the whole work. Run this without --messages. Nothing was done")
     if there and not belongs(thread, there):
         raise Stop(f"No session of the thread {thread.at.name} wrote in the conversation {there.id}, which is called {there.about.get('name')!r}. Nothing was done")
     words = there.words() if there and there.state != "archived" else []
