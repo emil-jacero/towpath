@@ -894,13 +894,16 @@ def by_themselves():
         return done.stdout + done.stderr
     pressed = lambda: sorted(f"{f.parent.name}/{f.stem}" for f in t.home.glob(".towpath/allowed/*/*.json"))
 
-    said = t.ok("one card for two parts", "alone", "1,2", says=["Part 1 and 2 waits for the person's press", "- **1.** greeter: gives the greeting", "- **2.** page: shows the greeting", "| | Their repos | These parts, after your press |", "Let part 1 and 2 decide by themselves", "`gates`", "`full`", "No other part gets this"], steps=False)
+    said = t.ok("one card for two parts", "alone", "1,2", says=["Part 1 and 2 wait for the person's press", "- **1.** greeter: gives the greeting", "- **2.** page: shows the greeting", "| | Their repos | These parts, after your press |", "Let part 1 and 2 decide by themselves", "`gates`", "`full`", "No other part gets this"], steps=False)
     if "3.** bot" in said or said.count("`gates`") != 1 or said.count(":::run") != 1 or "|" in said[said.index(":::run"):]:
         wrong.append(f"the card: {said}")
+    if not said.endswith((file := (t.folder / "card.md").read_text())) or not file.startswith("- **1.** greeter") or str(t.folder / "card.md") not in said:
+        wrong.append(f"the file of the card: {file}")
     t.no("nobody has pressed yet", "start", "1", says="the person has not pressed the card")
     t.ok("a part that the card does not name begins", "start", "3")
     if "own hand" not in (press("the agent presses by itself", said, good=False, hand=False) or "") or pressed():
         wrong.append(f"an agent pressed: {pressed()}")
+    t.ok("the smaller step says what it means for a part", "alone", "2", "autonomy=design", says=["`design`: the plan of the whole stays yours"], steps=False)
     newer = t.ok("other values", "alone", "2", "ask=security", says=["Let part 2 decide by itself", "no longer irreversible, spending, decided, breaking, dependency"], steps=False)
     if "changed since" not in (press("the card from before, of which one part has changed", said, good=False) or "") or pressed():
         wrong.append(f"a press on an old card gave something: {pressed()}")

@@ -947,7 +947,10 @@ def alone(thread, which, back=False, autonomy="full", ask=None, kind=None):
     if free := [n for n in ns if n not in waits]:
         print(f"Part {said(free)} may decide by itself already, by the file of its repo or by an earlier press. Tell it, when it is at work already")
     if waits:
-        print(f"Part {said(waits)} waits for the person's press. Send the card as it stands, the table too, and start {'it' if len(waits) == 1 else 'them'} after the press:\n\n{card(thread, parts, waits)}")
+        file, text = thread.folder / "card.md", card(thread, parts, waits)
+        file.write_text(text + "\n")   # agents cut the card out of what is printed here, and lost the parts or the button
+        print(f"Part {said(waits)} wait{'s' if len(waits) == 1 else ''} for the person's press. The card stands in {file}. Put your own words above it in that file and send the whole file, with every part, the table and the button. "
+              f"Start {'it' if len(waits) == 1 else 'them'} after the press. The card:\n\n{text}")
 
 
 def card(thread, parts, waits):
@@ -955,7 +958,8 @@ def card(thread, parts, waits):
     same = {}   # parts that get the same stand together: with ten of them the card would else be as long as ten
     for n, fields in waits.items():
         same.setdefault(json.dumps(fields), []).append(n)
-    tables = [line for ns in same.values() for line in (*(f"- **{n}.** {parts.parts[n].name}" for n in ns), "", repo.table(waits[ns[0]]).replace("| The repo | This thread,", f"| {'Its repo' if len(ns) == 1 else 'Their repos'} | {'This part' if len(ns) == 1 else 'These parts'},"), "")]
+    shown = lambda fields: repo.table(fields).replace(repo.SAYS["autonomy", "design"], "the plan of the whole stays yours, the agent decides the rest of its part")   # its own plan waits for no yes
+    tables = [line for ns in same.values() for line in (*(f"- **{n}.** {parts.parts[n].name}" for n in ns), "", shown(waits[ns[0]]).replace("| The repo | This thread,", f"| {'Its repo' if len(ns) == 1 else 'Their repos'} | {'This part' if len(ns) == 1 else 'These parts'},"), "")]
     kinds = {n: thread.of(n)["kind"] for n in waits if thread.of(n)["kind"] != "default"}
     words = [str(Path(__file__).resolve()), "--thread", str(thread.folder), "allow", ",".join(map(str, waits)), print_for(thread, waits)]
     return "\n".join([
