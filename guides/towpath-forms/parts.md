@@ -23,6 +23,8 @@ The plan of the whole holds it, and `parts.py make` begins it with exactly this 
 - <repo>: <why the work leaves it alone>
 ```
 
+**A thread that exists already** can be a part. The plan of the whole names it after what is there afterwards: `(the thread <name>)`.
+
 A part is one repo and one thing that can be looked at afterwards. Two parts can be in the same repo. What a change on the way was, and why, the program adds below. "You" in the list is the person.
 
 | State | What it says |
@@ -37,7 +39,7 @@ A part is one repo and one thing that can be looked at afterwards. Two parts can
 
 ## When you do a part
 
-The head of your journal names the main thread under **Part of**. You do an ordinary thread, with all of its forms and its four phases, each by its own guide: [Idea](../towpath-idea/SKILL.md), [Build](../towpath-build/SKILL.md), [Verify](../towpath-verify/SKILL.md), [Ship](../towpath-ship/SKILL.md). None of them is left out, also when the part is small. This is different:
+The head of your journal, or `part-of.md` beside it, names the main thread under **Part of**. You do an ordinary thread, with all of its forms and its four phases, each by its own guide: [Idea](../towpath-idea/SKILL.md), [Build](../towpath-build/SKILL.md), [Verify](../towpath-verify/SKILL.md), [Ship](../towpath-ship/SKILL.md). None of them is left out, also when the part is small. This is different:
 
 - **The whole is decided already.** Read `plan.md` in the folder of the main thread, and `parts.py show`. What stands there you do not ask again. Your Idea begins one level deeper: the architecture and the program design of your part. When the whole is wrong in some point, tell the main agent, and do not solve it alone.
 - **What passes between the parts stands in the list only.** Read it there each time. When you want to change what you give to another part, or what you need from one, tell the main agent before you build it.
@@ -47,6 +49,15 @@ The head of your journal names the main thread under **Part of**. You do an ordi
 - **You bring nothing out.** Go through Ship up to the yes at gate 2, with the review that the settings of your thread name. What the person says yes to there is that your result is right, and nothing goes out by it. So your summary has no button, also where the person ships, and it does not ask whether to bring it out. It ends with this question: is the result of part <number> right? Say with it that everything goes out together later, after a check of the whole. Where `ship.review` is `automated`, and all that [Ship](../towpath-ship/SKILL.md) names for it is true, you ask for nothing and note the version with `note verified`. That the main thread brings it out changes nothing there. When one point is not true, you ask as at `approval`. Then you say that you are ready, with the commit and the pull request. The main thread brings it out after the check of the whole. Close your thread when it says that your part is out, or dropped, as Ship says, but without a question: run `../towpath-guards/archive.py --thread <your thread folder> --messages <the id under Messages in your journal> --archive no`, whatever your settings say. It makes the copies, and the main thread asks once for the conversations of all parts.
 - **You have no parts of your own.** When yours is too large for one thread, tell the main agent.
 - **When something changes after a yes,** take it in, check again what it touches, and ask again for a yes to the new version. The old yes is worth nothing for it.
+
+### When your thread was there before
+
+`part-of.md` stands in its folder then. The thread goes on where it was, and is a part from now on:
+
+- **The journal and the plan stay as they are.** Add your entries and keep `Next` true. Rewrite nothing else, and leave the head as it is: your conversation, your branch and your worktree stand in `part-of.md`.
+- **What the person said in it holds,** such as an approval of the plan, for what it named. Hold the plan against the plan of the whole first. Where the two contradict each other, or something is missing that another part uses, say so with `CHANGE` before you build, and ask for a new yes to what changes.
+- **What the journal says about other threads can be old:** what it waits for, and what passes between them. The list counts.
+- **When the part is dropped,** write into the journal how far it is, set `Next`, and say `CLOSED`. Do not close the thread. It goes on alone, when the person wants that.
 
 ### When you decide by yourself
 

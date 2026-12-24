@@ -29,6 +29,17 @@ You settle the high level, and see the work again when the whole is ready.
 - **For less freedom,** say which decisions should still come to you, or `design` in place of `full`: then also what changes the plan of the whole.
 - **To take it back,** tell the main agent. That needs no press, and the part asks you from then on.
 
+## When the threads are there already
+
+Name them in your idea, such as `/towpath-idea Lead the threads step-files and gateway to one release`. The agent reads them, and proposes which one becomes which part.
+
+- **Their journals and plans stay as they are.** That a thread is a part stands in a file of its own beside them, `part-of.md`. What you approved in it still holds, as far as the plan of the whole changes nothing in it.
+- **The branch and the worktree stay too,** also at the end. Only what Towpath made for the large work is taken away.
+- **Close the sessions that work on them first.** The program refuses a thread on which a session is at work.
+- **A closed thread** can stand in the list as a part that is out. It gets no agent.
+- **A thread that is dropped from the large work** goes on alone.
+- **All parts go to the main branch of their repo.** A thread whose work goes to another branch can be a part, but the main thread cannot bring it out.
+
 ## When an agent stops
 
 A small program, the watcher, compares the list with what the agents do. When an agent stands still while its part is at work by the list, it tells the main agent within two minutes. An agent whose helper is at work does not count as standing still. The watcher does the same when a part waits for you and nothing is open for you any more, and when only the main agent can go on and does not. The part goes on from its files, with the same agent or a new one. When the main agent does not help either, the watcher writes to you, once.
@@ -80,4 +91,4 @@ After the end the agents, the watcher and the worktrees are gone. The branches a
 - **A change by hand in an issue** can be lost when it falls into the same second as a write of the main agent. The history of the issue keeps it.
 - **An agent of a part has the rights that the person gave the agents of Plannotator.** Towpath cannot narrow them.
 - **What a part takes for a critical decision** is its own judgement. The program only holds back a question that names none.
-- **Threads that exist already** cannot become parts yet.
+- **Work that goes to another branch than the main one,** such as `next`, cannot be brought out by the main thread.

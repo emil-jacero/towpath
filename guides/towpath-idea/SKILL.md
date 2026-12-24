@@ -36,6 +36,8 @@ Where the settings say `helpers = pieces`, give each larger search, such as read
 
 Most work is one thread with one agent, also a small change that touches two repos. When it is too large for one plan that a person reads in a few minutes, or when several repos each get work of their own, propose **a main thread with parts**: each part is one repo and one thing to look at, with a thread and an agent of its own. Say which of the two you propose and why. The person picks.
 
+**Threads that exist already** can become parts, open ones and closed ones. When the idea names some, or you see that open threads of these repos belong to it, read their journals and plans, and propose which of them become which part. Look above all for what they say about each other: where two of them do not agree, that is a question for the person. Write nothing into their folders. Ask the person to close the sessions that still work on them, because two agents must not share a thread.
+
 With parts, settle here only what holds for all of them: the product design, which parts there are, what each one needs from another, and what passes between them. The design inside a part belongs to its own thread, where the person talks about it later. A question that only one part has to answer is not asked here.
 
 ## Ask from wide to narrow

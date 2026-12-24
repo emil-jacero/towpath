@@ -137,6 +137,13 @@ def of_a_part(h):
     journal.write_text(head.format("msg_1", part))
     code, out = h.end()
     assert not code and h.all_there() and h.state() == "quiet", out
+    # a thread that was there before: its journal names the conversation from before, and part-of.md the one of the part
+    journal.write_text(head.format("msg_12", ""))
+    beside = h.thread / "part-of.md"
+    beside.write_text(f"# This thread is a part\n\n{part}**Messages:** Plannotator Inbox, msg_12. x\n")
+    code, out = h.end()
+    assert code and "Nothing was done" in out, out
+    beside.write_text(f"# This thread is a part\n\n{part}**Messages:** Plannotator Inbox, msg_1. x\n")
     code, out = h.end(*YES)
     assert not code and h.state() == "archived", out
 

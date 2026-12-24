@@ -28,9 +28,10 @@ You build nothing yourself, also nothing small. Your work is the list, the agree
 ## Begin
 
 1. Put the list out of the approved plan into a file, and make it: `parts.py make <file> approved=<id of the person's message> questions=<main or parts, as they chose>`.
-2. When the person lets some or all parts decide by themselves: `parts.py alone <their numbers, or all>`. It prints a card for one press where one is needed. Send it as it stands, the table too. Those parts start after the press, and the others at once. When the person would rather leave the card, `alone <numbers> not`, and start them as parts that ask.
-3. Start the agents of all parts, so that all are designed at the same time.
-4. Tell the person that the parts are at work, and that they can send `/swarm` once in this thread: then the agents talk behind the ghost and not between their messages. Only the person can do that, and the work does not wait for it. When they did, change nothing: `parts.py tell` uses the swarm by itself. Do not tell the parts to join it, also when Plannotator says so.
+2. Where the plan names a thread that exists already, `parts.py take <n> <name of the thread>`, before its agent starts. It changes nothing in that thread, and prints how far it is. Read its journal, and put into the list what is true: `can start` when the person approved its plan there and the plan of the whole changes nothing in it, else `designing`. A closed one is `out` once you have seen its work on the main branch. When it refuses because a session is at work there, tell the person which one.
+3. When the person lets some or all parts decide by themselves: `parts.py alone <their numbers, or all>`. It prints a card for one press where one is needed. Send it as it stands, the table too. Those parts start after the press, and the others at once. When the person would rather leave the card, `alone <numbers> not`, and start them as parts that ask.
+4. Start the agents of all parts, so that all are designed at the same time.
+5. Tell the person that the parts are at work, and that they can send `/swarm` once in this thread: then the agents talk behind the ghost and not between their messages. Only the person can do that, and the work does not wait for it. When they did, change nothing: `parts.py tell` uses the swarm by itself. Do not tell the parts to join it, also when Plannotator says so.
 
 Then end your turn. You are woken when a part, the person or the watcher writes. Do not look again and again.
 

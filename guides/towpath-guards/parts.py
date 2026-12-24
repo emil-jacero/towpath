@@ -11,6 +11,9 @@
                                                        changes one part, in the list and in the overview
   parts.py --thread <main thread> add "<repo>: <what is there afterwards>" [needs=...] why="..."
                                                        a part that comes on the way
+  parts.py --thread <main thread> take <n> <thread> [branch=...]
+                                                       a thread that exists already becomes this part, with its journal, plan
+                                                       and branch as they are. Before its agent is started
   parts.py --thread <main thread> agree <from> <to> "<text>" [why="..."]
                                                        writes what passes between parts, and says who has to be told
   parts.py --thread <main thread> start <n> [agent=...] [model=...] [effort=...]
@@ -68,6 +71,8 @@ WORKS, THERE, APPROVED = ("building", "checking"), ("ready", "out"), r"can start
 BETWEEN, CHANGED = "## What passes between the parts", "## Changed on the way"
 ALONE = ("design", "full")   # the steps of `autonomy` at which a part can decide by itself
 LINES, LETTERS = 12, 80   # what a checklist of the Inbox holds
+NOT_YET = re.compile(r"\bnot (yet )?closed\b|\bbe closed\b|\bclosed yet\b|\b(when|until|before|once)\b.*\bclosed\b", re.I)
+PART_OF = "part-of.md"   # in the folder of a thread that was there before it became a part
 FORM = Path(__file__).resolve().parent.parent / "towpath-forms/parts.md"
 EVERY, QUIET, WAKES = [float(x) for x in os.environ.get("TOWPATH_WATCH", "10 60 40").split()]   # seconds: the watcher looks, calls an agent quiet, and how long a stopped agent has to come back
 
@@ -731,7 +736,7 @@ def change(thread, n, **new):
             print(f"Part {m} can start now")
     if p.state.startswith("dropped"):
         if thread.of(n).get("agents") and not old.startswith("dropped"):
-            print(f"Tell part {n} that it is dropped: it stops its work, closes its thread and says CLOSED")
+            print(f"Tell part {n} that it is dropped: it stops its work, " + ("writes into its journal how far it is, and says CLOSED. Its thread was there before, so it stays open for the person" if thread.of(n).get("taken") else "closes its thread and says CLOSED"))
         for q in parts.parts.values():
             if n in q.needs and status(q.state) not in ("done", "dropped"):
                 print(f"Part {q.n} still needs it. Change that with needs=")
@@ -834,7 +839,9 @@ def git_folder(thread, p):
 def worktree(thread, parts, p):
     """The worktree of a part. It lies in the workspace folder, because an agent is refused in a repo that the person never opened"""
     mine, project = thread.of(p.n), git_folder(thread, p)
-    name = f"{thread.folder.name}-{p.n}"
+    if mine.get("theirs") and Path(mine["tree"]).exists():
+        return
+    name = mine["branch"] if mine.get("taken") else f"{thread.folder.name}-{p.n}"
     at = Path(thread.project).expanduser().resolve() / ".towpath" / thread.folder.name / str(p.n) / project.name
     if not at.exists():
         top = at.parents[2]
@@ -852,12 +859,14 @@ def worktree(thread, parts, p):
             if old:
                 print(f"The server of {project.name} did not answer, so part {p.n} begins from what was last fetched: {old}")
             repo.git(project, "worktree", "add", "--quiet", "--no-track", "-b", name, str(at), before[-1] if before else commit)
-    mine |= {"repo": str(project), "branch": name, "tree": str(at)}
+    mine |= {"repo": str(project), "branch": name, "tree": str(at), "theirs": False}
 
 
 def part_folder(thread, p):
     """The thread folder of a part, as every thread has one. Its journal says of what it is a part"""
     mine = thread.of(p.n)
+    if mine.get("taken"):
+        return
     folder = THREADS / Path(mine["repo"]).name / f"{thread.folder.name}-{p.n}"
     if not (folder / "journal.md").exists():
         folder.mkdir(parents=True, exist_ok=True)
@@ -897,6 +906,15 @@ def how_far(thread, n):
             "When the plan stands, tell the main agent PLANNED, end your turn, and build when it says so, because it counts who is at work.")
 
 
+def ask_again(thread, n):
+    """Takes back that a part decides by itself, and what was pressed for it"""
+    mine = thread.of(n)
+    if mine.pop("alone", None):
+        with repo.alone(Path(mine["repo"]), mine["folder"]) as own:
+            if drops := [field for field in ("autonomy", "ask") if field in own.wants]:
+                repo.change(own, [], drops)
+
+
 def alone(thread, which, back=False, autonomy="full", ask=None, kind=None):
     parts = thread.read()
     live = [n for n in parts.order() or parts.parts if status(parts.parts[n].state) not in ("done", "dropped")]
@@ -906,11 +924,8 @@ def alone(thread, which, back=False, autonomy="full", ask=None, kind=None):
     if gone := [n for n in ns if parts.part(n).n not in live]:
         raise Stop(f"part {said(gone)} is out or dropped already")
     if back:
-        for n in [n for n in ns if thread.of(n).pop("alone", None)]:
-            mine = thread.of(n)
-            with repo.alone(Path(mine["repo"]), mine["folder"]) as own:
-                if drops := [field for field in ("autonomy", "ask") if field in own.wants]:
-                    repo.change(own, [], drops)
+        for n in ns:
+            ask_again(thread, n)
         thread.keep()
         print(f"Part {said(ns)} asks the person again, about its plan and its result too. Tell it, when it is at work already")
         return
@@ -937,12 +952,14 @@ def alone(thread, which, back=False, autonomy="full", ask=None, kind=None):
 
 def card(thread, parts, waits):
     """One press for several parts. It names each of them, and what each may do then"""
-    rows = [f"| {f'{n}. {parts.parts[n].name}' if i == 0 else ''} | {repo.SAYS[field]} | {repo.cell(field, before)} | {repo.cell(field, now, before)} |".replace("\n", " ")
-            for n, fields in waits.items() for i, (field, (before, now)) in enumerate(fields.items())]
+    same = {}   # parts that get the same stand together: with ten of them the card would else be as long as ten
+    for n, fields in waits.items():
+        same.setdefault(json.dumps(fields), []).append(n)
+    tables = [line for ns in same.values() for line in (*(f"- **{n}.** {parts.parts[n].name}" for n in ns), "", repo.table(waits[ns[0]]).replace("| The repo | This thread,", f"| {'Its repo' if len(ns) == 1 else 'Their repos'} | {'This part' if len(ns) == 1 else 'These parts'},"), "")]
     kinds = {n: thread.of(n)["kind"] for n in waits if thread.of(n)["kind"] != "default"}
     words = [str(Path(__file__).resolve()), "--thread", str(thread.folder), "allow", ",".join(map(str, waits)), print_for(thread, waits)]
     return "\n".join([
-        "| Part | | Its repo | This part, after your press |", "| --- | --- | --- | --- |", *rows, "", ":::run",
+        *tables, ":::run",
         f"Let part {said(waits)} decide by {'itself' if len(waits) == 1 else 'themselves'}",
         f"{'It asks' if len(waits) == 1 else 'They ask'} you only what the table leaves to you. You see the result{'' if len(waits) == 1 else 's'} at the end, when all parts are checked together, and nothing goes out before your yes to that."
         + "".join(f" For part {n} it holds for work of the kind {kind}." for n, kind in kinds.items())
@@ -964,11 +981,90 @@ def allow(thread, which, seen):
     repo.allow([(thread.of(n)["repo"], thread.of(n)["folder"], thread.of(n)["kind"]) for n in ns], seen)
 
 
+# ---- threads that exist already
+
+def closed(text):
+    """Whether a journal says that its thread is at its end"""
+    lines = text.strip().splitlines()
+    said = [lines[-1], *re.findall(r"^\*\*Next:\*\*.*", text.split("\n## ")[0], re.M)]
+    return any(re.search(r"\bclosed\b", line, re.I) and not NOT_YET.search(line) for line in said)
+
+
+def at_work(folder):
+    """What the sessions that worked on a thread do now, as the Inbox knows it: (session, state) of each that has not ended"""
+    out = []
+    for note in sorted((Path(os.environ.get("TOWPATH_SESSIONS") or repo.ROOT / "sessions")).glob("*")):
+        if any(os.path.realpath(line.partition("\t")[0]) == str(folder) for line in note.read_text().splitlines() if "\t" in line):
+            try:
+                state = json.loads(inbox("agents", "show", note.name, "--json"))["agent"]["state"]
+            except (Stop, subprocess.TimeoutExpired, ValueError, KeyError):
+                continue   # the Inbox does not know it, or not any more
+            if state != "ended":
+                out.append((note.name, state))
+    return out
+
+
+def take(thread, n, name, branch=None):
+    """Nothing is written into the journal and the plan. That it is a part stands in a file beside them"""
+    parts = thread.read()
+    p, mine, project = parts.part(n), thread.of(n), git_folder(thread, parts.part(n))
+    if mine.get("folder"):
+        raise Stop(f"part {n} has a thread already: {mine['folder']}")
+    folder = Path(name).expanduser() if "/" in name else THREADS / project.name / name
+    folder = Path(os.path.realpath(folder))
+    if not (folder / "journal.md").is_file():
+        raise Stop(f"there is no thread in {folder}")
+    text = (folder / "journal.md").read_text()
+    head = text.split("\n## ")[0]
+    if (folder / "parts.json").exists():
+        raise Stop(f"{folder.name} is a main thread itself, and a part has no parts of its own")
+    if "**Part of:**" in head or (folder / PART_OF).exists() or any(q.get("folder") == str(folder) for q in thread.kept["parts"].values()):
+        raise Stop(f"{folder.name} is a part of a larger work already")
+    there = re.search(r"\*\*Project:\*\* `?([~/][^`·\n]*)", head)
+    if there and os.path.realpath(repo.main_folder(Path(there[1].strip()).expanduser())) != os.path.realpath(repo.main_folder(project)) or not there and folder.parent.name != project.name:
+        raise Stop(f"{folder.name} is a thread of {there[1].strip() if there else folder.parent.name}, and part {n} is in {project}")
+    named = branch or (re.findall(r"\*\*Branch:\*\* `?([\w./-]*\w)", head) or [""])[0]
+    if not named or repo.run(["git", "show-ref", "--verify", "--quiet", f"refs/heads/{named}"], project, good=(0, 1))[0]:
+        raise Stop(f"the repo has no branch {named or 'that the head of its journal names'}. Say which one holds the work: branch=...")
+    if other := [int(m) for m, q in thread.kept["parts"].items() if q.get("branch") == named and q.get("repo") == str(project)]:
+        raise Stop(f"part {said(other)} is on the branch {named} already")
+    over, busy = closed(text), at_work(folder)
+    if not over and (now := [state for _, state in busy if state in ("working", "waiting")]):
+        raise Stop(f"a session is at work on {folder.name} (it is {now[0]}), and two agents must not share a thread. When it is done, the person closes it. Then take the thread")
+    trees = {b.partition("branch refs/heads/")[2].split("\n")[0]: b.split("\n")[0].removeprefix("worktree ") for b in repo.git(project, "worktree", "list", "--porcelain").split("\n\n") if "branch refs/heads/" in b}
+    mine |= {"taken": True, "folder": str(folder), "repo": str(project), "branch": named} | ({"tree": trees[named], "theirs": True} if named in trees and not over else {}) | ({"closed": True} if over else {})
+    if not over:
+        worktree(thread, parts, p)
+        write_part_of(thread, n)
+    thread.keep()
+    print(f"The thread {folder.name} is part {n} now. Its folder is {folder}, its branch {named}" + ("" if over else f", its worktree {mine['tree']}" + (", which was there before and stays at the end" if mine["theirs"] else "")))
+    head_of = repo.git(project, "rev-parse", f"refs/heads/{named}")
+    begins, place, _ = repo.newest(project)
+    if over:
+        print(f"It is closed, so it gets no agent. {'Its work is on ' + place if repo.contains(project, begins, head_of) else 'Its branch is not on ' + str(place) + ' as it stands: a squash looks like that, and work that went elsewhere or never went out too. Look at its pull request'}. When it is out, say so: set {n} state=out")
+        return
+    if repo.git(Path(mine["tree"]), "status", "--porcelain"):
+        print("Its worktree holds work that is not committed. The agent that comes finds it there")
+    if busy:
+        print("A session of it is still open, and does nothing now. The person closes it before you start this part, so that not two agents work on the same files")
+    there = [f for f in ("plan.md", "reports/build.md", "reports/verify.md") if (folder / f).exists()]
+    print(f"It has {', '.join(there) or 'no plan yet'}. {len(repo.git(project, 'rev-list', f'{begins}..{head_of}').split())} commits are not on {place}, and the newest is {'noted as ' + repo.notes(project, head_of)[0][1] if repo.notes(project, head_of) else 'not noted as approved'}. "
+          f"Read its journal, and say in the list how far it is: `can start` when the person approved its plan there and the plan of the whole changes nothing in it, else `designing`")
+
+
+def write_part_of(thread, n):
+    mine = thread.of(n)
+    (Path(mine["folder"]) / PART_OF).write_text(
+        f"# This thread is a part of a larger work\n\n**Part of:** part {n} of the main thread {thread.folder}. What is different for a part stands in {FORM}\n"
+        f"**Messages:** Plannotator Inbox, {mine.get('inbox') or 'not known yet'}. The conversation that the journal names is the one from before\n"
+        f"**Branch:** {mine['branch']}, in the worktree {mine['tree']}\n\nWritten by parts.py. The journal and the plan stand as they were, and the work goes on in them.\n")
+
+
 def where_to_ask(thread, n):
     """Plannotator tells each agent that it starts to ask the person in that thread. So a part hears it plainly when that does not hold"""
     call = f"{Path(__file__).resolve()} --thread {thread.folder} tell main"
     if thread.questions(n) == "parts":
-        return f'Where you ask: write to the person in your own thread, the one that this message stands in. Its id stands under Messages in your journal: give it as reply_to with every message, the first one too, and give no name for a thread. Tell the main agent each time that you wait for them: {call} "ASK: ..."'
+        return f'Where you ask: write to the person in your own thread, the one that this message stands in. Its id stands under Messages in {PART_OF if thread.of(n).get('taken') else 'your journal'}: give it as reply_to with every message, the first one too, and give no name for a thread. Tell the main agent each time that you wait for them: {call} "ASK: ..."'
     return (f'Where you ask: only through the main agent, with {call} "ASK: <the whole text>". The person does not read your own thread, so never write to them with the Inbox, '
             "and set no checklist there. The note of Plannotator says that questions go to the person in this thread. For this work that does not hold, whatever a later note says.")
 
@@ -994,6 +1090,9 @@ def start(thread, n, **how):
     if not known:
         raise Stop(f"the Inbox does not know {space} as a project. Send the messages of the main thread with project_path set to it")
     again = " Another agent worked on it before you. Go on from what the journal says, and do nothing twice." if mine.get("agents") else ""
+    if mine.get("taken"):
+        again += (f" This thread was there before the large work, and {PART_OF} in its folder says that it is a part now. Its journal and its plan stay: go on in them, and rewrite nothing that stands there. A yes of the person in it holds for what it named, "
+                  f"as far as the plan of the whole changes nothing in that. The list says of your part now: {p.state}.")
     words = (f"You do part {n} of a large piece of work: {p.name}. Your thread folder is {mine['folder']}. Read its journal.md first, then {FORM}, and go on at Next.{again} "
              f"Do all work in {mine['tree']}, and read the rules of that repo there first, such as AGENTS.md and CLAUDE.md. It is a worktree of your own already: go there with cd, and use no tool that makes or enters one, because that asks the person for a permission. Call parts.py from there too: it can know you by that place. {how_far(thread, n)}\n\n{where_to_ask(thread, n)}")
     # An open thread holds its name in the Inbox, so the one of the agent before is archived, and the new one gets a number.
@@ -1009,7 +1108,10 @@ def start(thread, n, **how):
                            "--name", name, "--key", f"{thread.folder}-{n}-{count}-{print_of(str(mine.get('agents')))[:8]}", "--json"))
     mine["agents"], mine["inbox"] = [*mine.get("agents", []), out["launch"]["id"]], out["thread"]["id"]
     journal = Path(mine["folder"]) / "journal.md"
-    journal.write_text(re.sub(r"(\*\*Messages:\*\* Plannotator Inbox, )(not known yet|msg_\w+)", lambda m: m[1] + mine["inbox"], journal.read_text(), count=1))
+    if mine.get("taken"):
+        write_part_of(thread, n)
+    else:
+        journal.write_text(re.sub(r"(\*\*Messages:\*\* Plannotator Inbox, )(not known yet|msg_\w+)", lambda m: m[1] + mine["inbox"], journal.read_text(), count=1))
     thread.kept.pop("ended", None)
     thread.kept.get("names", {}).pop(str(n), None)   # the agent before it had that name in the swarm
     thread.keep()
@@ -1111,7 +1213,7 @@ def look(thread):
 def not_closed(folder):
     """What a thread lacks at its end, or nothing"""
     last = (folder / "journal.md").read_text().strip().splitlines()[-1]
-    if not re.search(r"\bclosed\b", last, re.I) or re.search(r"\bnot (yet )?closed\b|\bbe closed\b|\bclosed yet\b|\b(when|until|before|once)\b.*\bclosed\b", last, re.I):
+    if not re.search(r"\bclosed\b", last, re.I) or NOT_YET.search(last):
         return "the last line of its journal does not say that it is closed"
     if not any(f.is_file() for f in (folder / "saved").rglob("*")):
         return "its folder saved/ holds no copy of the messages and sessions"
@@ -1129,11 +1231,15 @@ def end(thread, approved=None):
     dirty = [n for n, at in trees.items() if repo.git(at, "status", "--porcelain")]
     if dirty:
         raise Stop(f"the worktree of part {said(dirty)} holds work that is not committed: {', '.join(str(trees[n]) for n in dirty)}")
-    open = {n: why for n in parts.parts if thread.of(n).get("folder") and (why := not_closed(Path(thread.of(n)["folder"])))}
+    for n in [n for n, p in parts.parts.items() if p.state.startswith("dropped") and thread.of(n).get("taken")]:   # it goes on alone, as before
+        (Path(thread.of(n)["folder"]) / PART_OF).unlink(missing_ok=True)
+        ask_again(thread, n)
+        thread.of(n)["closed"] = True
+    open = {n: why for n in parts.parts if thread.of(n).get("folder") and not thread.of(n).get("closed") and (why := not_closed(Path(thread.of(n)["folder"])))}
     if open:
         raise Stop("; ".join(f"part {said(n for n in open if open[n] == why)} has not closed its thread: {why}" for why in dict.fromkeys(open.values())) + f". {FORM.parent.parent}/towpath-ship/SKILL.md says how, under \"Close the thread\". Tell it that it is out, and when its agent is gone, close the thread yourself: {', '.join(thread.of(n)['folder'] for n in open)}")
     for n in parts.parts:   # what the person allowed a part ends with it, also when its agent did not come to that
-        own = thread.of(n).get("folder") and repo.Thread(thread.of(n)["repo"], thread.of(n)["folder"])
+        own = thread.of(n).get("folder") and not thread.of(n).get("closed") and repo.Thread(thread.of(n)["repo"], thread.of(n)["folder"])
         if own and (own.file.exists() or own.record.exists()):
             repo.close(thread.of(n)["repo"], thread.of(n)["folder"])
     thread.kept["ended"] = True
@@ -1149,6 +1255,7 @@ def end(thread, approved=None):
         time.sleep(EVERY / 5)
     else:
         print(f"These agents do not stop: {', '.join(alive)}")
+    trees = {n: at for n, at in trees.items() if not thread.of(n).get("theirs")}
     for n, at in trees.items():
         repo.git(Path(thread.of(n)["repo"]), "worktree", "remove", str(at))
         at.parent.rmdir()
@@ -1703,7 +1810,7 @@ def main(words):
     what, rest = words[2], words[3:]
     if what == "watch":
         return watch(Path(words[1]))
-    form = r"(state|needs|pull|why|questions|approved|agent|model|effort|autonomy|ask|kind)="
+    form = r"(state|needs|pull|why|questions|approved|agent|model|effort|autonomy|ask|kind|branch)="
     named, plain = dict(w.split("=", 1) for w in rest if re.match(form, w)), [w for w in rest if not re.match(form, w)]
     if what == "tell" and len(rest) == 2:   # its text can begin with such a word
         named, plain = {}, rest
@@ -1718,7 +1825,7 @@ def main(words):
         except (Stop, subprocess.TimeoutExpired):
             pass   # `tell` says why, when it matters
     number = len(plain) == 1 and plain[0].isdigit()
-    if what in ("make", "set", "add", "agree", "start", "alone", "check", "button", "out", "end"):
+    if what in ("make", "set", "add", "take", "agree", "start", "alone", "check", "button", "out", "end"):
         thread.only_main()
     if what == "show" and not rest:
         show(thread)
@@ -1728,6 +1835,8 @@ def main(words):
         change(thread, int(plain[0]), **named)
     elif what == "add" and len(plain) == 1 and set(named) <= {"needs", "why"}:
         add(thread, plain[0], **named)
+    elif what == "take" and len(plain) == 2 and plain[0].isdigit() and set(named) <= {"branch"}:
+        take(thread, int(plain[0]), plain[1], **named)
     elif what == "agree" and len(plain) == 3 and set(named) <= {"why"}:
         agree(thread, *plain, **named)
     elif what == "start" and number and set(named) <= {"agent", "model", "effort"}:
