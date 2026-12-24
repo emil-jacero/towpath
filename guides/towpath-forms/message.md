@@ -40,7 +40,7 @@ A push to the main branch, or of a tag, needs another form, because the button c
 
 What it printed comes back as a reply. An act that no command can do, such as sending a letter, is a `:::action` instead: what to do in the first line, then why. With no Plannotator, write the command in the chat for the person to run.
 
-**A guided review** goes with the summary in one message: `plannotator inbox call submit_guide` instead of `send_message`, with the summary as `body` and `review: true`. `plannotator inbox call get_guide_brief '{}'` says how the guide is written. Its `patch` is `git diff <main branch>...<version>`, with the main branch as the server has it, and never the files as they lie on the disk. The verdict and the comments come back as a reply.
+**A guided review** goes with the summary in one message: `plannotator inbox call submit_guide` instead of `send_message`, with the summary as `body` and `review: true`. [Its own form](guided-review.md) says how it is written and cut, and when a change comes as several reviews. The verdict and the comments come back as a reply.
 
 - **After a change** the second review may show only what changed since the first one. Its message names the new version, because the yes holds for all of it.
 - **When `review` is refused,** the person has "Code review" switched off in the settings of the Inbox. Send the guide without it, and end the message with the question or the button.
