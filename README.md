@@ -52,3 +52,5 @@ The words of the design are defined in [GLOSSARY.md](GLOSSARY.md).
 ## Licence
 
 Apache License 2.0. See [`LICENSE`](LICENSE).
+
+A trial from a sandbox. It goes away again.
