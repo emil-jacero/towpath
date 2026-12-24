@@ -158,17 +158,18 @@ With one of them set to anything but `"session"`, helpers do that phase, whateve
 
 | Field | Values | Default | Description |
 | --- | --- | --- | --- |
-| `review` | `"guided"` | yes | Summary of the result, and a guided review of the changes. The person approves or gives feedback. Work without changes in git gets the summary only |
+| `review` | `"guided"` | yes | Summary of the result, and a guided review of the changes, or up to three from 500 added lines on: code, tests and docs. The person approves each or gives feedback. Work without changes in git gets the summary only |
 | | `"approval"` | | Summary of the result: major changes, what breaks, risks, known faults, what was not checked. The person approves |
 | | `"automated"` | | No review. The summary comes afterwards. Falls back to `"approval"` when Verify left a fault that breaks the plan, when a point of the plan was not proved in the way that the plan names, or when the result differs from the approved plan in a way that changes what the person gets. With `autonomy = "design"`, what the plan leaves to the agent is no such difference. With `"full"`, the plan as it was sent takes the place of the approved one, and it must have gone to Plannotator before the work began. With `shipped_by = "person"`, the summary comes with the button |
-| `shipped_by` | `"person"` | yes | The person merges or pushes, with a button |
-| | `"agent"` | | The agent merges or pushes exactly the version that was approved, or verified with `review = "automated"` |
+| `shipped_by` | `"person"` | yes | The person merges or pushes, with a button. It stands beside the summary, also with one guided review, and the press is the approval. With several guided reviews it comes when all are approved |
+| | `"agent"` | | The agent merges or pushes exactly the version that was approved, with several guided reviews when all are approved, or verified with `review = "automated"` |
 | `way` | `"pull-request"` | yes | The work is merged through a pull request. Build opens it as a draft and adds each finished piece |
 | | `"push"` | | The work is pushed to the default branch. Nothing is merged, so a release tool that works with pull requests cannot be used |
 
 - The agent merges in the way that GitHub has as the default of the repo, and only when no check failed, was cancelled or is still running. A cancelled check counts as passed when the same check passed in another run.
 - A change to `towpath.toml` always needs the approval of the person, also with `review = "automated"`.
-- `"guided"` needs "Code review" switched on in the settings of the Plannotator Inbox. Without it, the guide is shown without a verdict, and a question follows. Without Plannotator, the summary goes to the chat.
+- After a comment, a guided review shows only what the work changed since then, and not what others brought onto the main branch. With several, the change is made when all verdicts are there, and only those come again in which the work changed a file, and the approval of the others goes on holding. An approval with a comment that asks for a change brings nothing out: the change comes first.
+- `"guided"` needs "Code review" switched on in the settings of the Plannotator Inbox. Without it, the guides are shown without a verdict, and a question or the button follows with the last one. Without Plannotator, the summary goes to the chat. With "Chapter diagrams" switched off there, the maps of the chapters stay folded.
 - Always stopped, with every setting: a forced push to the default branch.
 
 ## `[<kind>.ship.release]`

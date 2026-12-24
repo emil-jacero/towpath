@@ -34,6 +34,10 @@ _Avoid_: Checkpoint, approval step
 How far the agent goes by itself, from the idea to the checked result. It has four steps: `phases`, `gates`, `design` and `full`. Who reviews and who ships is not part of it.
 _Avoid_: Mode, level
 
+**Guided review**:
+The changes of a result, ordered into chapters that lead the person to the risk first. It asks for a verdict. A large change has up to three: the code review, the test review and the docs review.
+_Avoid_: Walkthrough, tour
+
 **Critical decision**:
 A decision that costs much when it is wrong, such as one that spends money or cannot be undone. There are six kinds. The setting `ask` says which of them go to the person at every step of autonomy.
 

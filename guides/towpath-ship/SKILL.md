@@ -51,7 +51,7 @@ When the thread has a pull request, push the final version to it, give it the su
 
 What the person gets is said by `ship.review` in the settings:
 
-- **`guided`:** the summary, and with it a guided review of exactly the version that would go out. Work without changes in git gets the summary only.
+- **`guided`:** the summary, and with it a guided review of exactly the version that would go out, or up to three of them when the change is large. Work without changes in git gets the summary only.
 - **`approval`:** the summary.
 - **`automated`:** nothing before it is out, and the summary afterwards. This holds only when all of these are true. Else it is as `approval`, and the first line says why.
   - Verify left no fault that breaks the plan, and saw every point of "What must hold" in the way that the plan wants it proved.
@@ -59,16 +59,16 @@ What the person gets is said by `ship.review` in the settings:
   - At `autonomy = full`, the plan went to Plannotator before the work began. When it was only written in the chat, the person may not have seen it, and could stop nothing.
   - The work does not change `towpath.toml`, and `ship.shipped_by` is `agent`.
 
-[The message form](../towpath-forms/message.md) shows how each is sent. The yes holds for the result as it was shown, so write it into the journal with the exact version, such as the commit.
+[The message form](../towpath-forms/message.md) shows how each is sent. The yes holds for the result as it was shown, so write it into the journal with the exact version, such as the commit. With several guided reviews, write down each verdict when it comes, with the version that its review showed. The yes to the result is there when all are approved and no comment is open.
 
 ### When they have remarks
 
 Answer what is a question. Sort the rest, each remark by itself, and tell them which way you propose for it and why:
 
 - **Back to Idea,** when it changes a point of "What must hold" or a decision. Go there only when they agree. Then the plan is changed and approved again.
-- **A repair,** for everything else. Do it at once, as Verify does its repairs, unless a remark that goes back to Idea could undo it.
+- **A repair,** for everything else. Do it at once, as Verify does its repairs, unless a remark that goes back to Idea could undo it. While other guided reviews of the same version are open, it waits for them, as [the message form](../towpath-forms/message.md#a-guided-review) says.
 
-**After any change they review again, in the same form.** An earlier yes does not count for the new version, however small the change is.
+**After any change they review again, in the same form,** however small the change is. An earlier yes does not count for the new version. Only with several guided reviews does the approval of one go on holding, as long as this work changed none of its files, as [the message form](../towpath-forms/message.md#a-guided-review) says.
 
 ## Bring it out
 

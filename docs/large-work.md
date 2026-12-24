@@ -25,7 +25,7 @@ You settle the high level, and see the work again when the whole is ready.
 
 - **One press starts it.** The main thread sends a card: each part, what its repo says today, what the part may do afterwards, and what you are still asked about. In a repo with several kinds of work it holds for the kind that the card names. The press covers the parts on that card and no other. A part that comes later needs its own. Where the file of a repo gives this freedom already, no press is needed.
 - **You hear from such a part only about [critical decisions](configuration.md#how-far-the-agent-goes-kind)** that `ask` names, such as security or money. Everything else it decides, and writes down.
-- **You review it with the whole.** The summary at the end names what the parts decided and a user would notice. Where the repo wants a guided review, there is one over all repos of these parts. Your yes or your press is the first one for them, and nothing goes out before it.
+- **You review it with the whole.** The summary at the end names what the parts decided and a user would notice. Where the repo wants a guided review, there is one over all repos of these parts, or one each for code, tests and docs when there is much to see. Your yes or your press is the first one for them, and nothing goes out before it.
 - **For less freedom,** say which decisions should still come to you, or `design` in place of `full`: then also what changes the plan of the whole.
 - **To take it back,** tell the main agent. That needs no press, and the part asks you from then on.
 
@@ -90,6 +90,8 @@ After the end the agents, the watcher and the worktrees are gone. The branches a
 
 ## Open points
 
+- **What the main thread names as the yes to the whole is not read.** `parts.py out approved=<id>` also takes a request for changes, or a verdict while other reviews are open. Only the guide says otherwise.
+- **A part that decides by itself can note its version as `approved` by mistake.** Then `parts.py check` no longer names it as unseen, and it can go out without the yes to the whole.
 - **Parts of hours or days** were never tried. Every trial had four parts of a few minutes.
 - **That a part waits for its turn, and that nobody saves a rule that approves,** is only said in the guides. No program checks it.
 - **A change by hand in an issue** can be lost when it falls into the same second as a write of the main agent. The history of the issue keeps it.
