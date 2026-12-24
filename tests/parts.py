@@ -713,6 +713,8 @@ def the_agents(swarm):
     t.no("to a part that is not there", "tell", "9", "go on", says="part 9 has no agent yet")
     if not {"s-main", "s-2"} <= {f.name for f in (t.home / ".towpath/sessions").iterdir()}:
         wrong.append("the guards do not know the sessions")
+    if "greetings-2\t" not in (t.home / ".towpath/sessions/s-2").read_text() or (t.home / ".towpath/sessions/s-main").read_text():
+        wrong.append("it is not noted which thread the session of a part works on, so nothing of it would be copied at the end")
 
     # one is gone, and a new one goes on in the same folder
     t.session = "s-1"

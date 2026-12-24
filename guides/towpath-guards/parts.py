@@ -1556,6 +1556,9 @@ def main(words):
         named, plain = {}, rest
     note_session()
     thread = Thread(words[1])
+    if mine := thread.me != "main" and thread.of(int(thread.me)):   # else nothing of its session would be copied at the end
+        if mine.get("folder") and mine.get("repo"):
+            repo.note_session(mine["repo"], repo.Thread(mine["repo"], mine["folder"]))
     if thread.me == "main" and thread.kept.get("names", {}).get("main"):   # a new session of the main agent: from now on the parts reach this one
         try:
             join(thread)

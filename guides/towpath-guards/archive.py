@@ -271,9 +271,17 @@ def gather(thread, there):
 def belongs(thread, there):
     """Whether the conversation is the one of the thread. A wrong id would archive another one"""
     wrote, noted = writers(there.messages), notes()
-    if wrote & noted_for(thread):
+    if wrote & noted_for(thread) or of_a_part(thread) == there.id:
         return True   # else the names have to do, as for a thread from before the notes
     return not any(noted.get(name) for name in wrote) and there.about.get("name") == thread.at.name and there.about.get("project") == thread.at.parent.name
+
+
+def of_a_part(thread):
+    """The conversation of a part of a larger work, as parts.py wrote it into the head of its journal. Such a part may never write there"""
+    with contextlib.suppress(OSError):
+        head = (thread.at / "journal.md").read_text(errors="replace").partition("\n## ")[0]
+        named = re.search(r"\*\*Messages:\*\* Plannotator Inbox, (msg_\w+)", head)
+        return named and "\n**Part of:**" in head and named[1]
 
 
 def mark(there, thread, wants):
