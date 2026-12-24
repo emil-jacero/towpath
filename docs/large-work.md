@@ -23,7 +23,7 @@ The checklist at the bottom of the main thread shows each part. You never have t
 
 You settle the high level, and see the work again when the whole is ready.
 
-- **One press starts it.** The main thread sends a card with a table: each part, what its repo says today, and what the part may do afterwards. The press covers the parts on that card and no other. A part that comes later needs its own. Where the file of a repo gives this freedom already, no press is needed.
+- **One press starts it.** The main thread sends a card: each part, what its repo says today, what the part may do afterwards, and what you are still asked about. In a repo with several kinds of work it holds for the kind that the card names. The press covers the parts on that card and no other. A part that comes later needs its own. Where the file of a repo gives this freedom already, no press is needed.
 - **You hear from such a part only about [critical decisions](configuration.md#how-far-the-agent-goes-kind)** that `ask` names, such as security or money. Everything else it decides, and writes down.
 - **You review it with the whole.** The summary at the end names what the parts decided and a user would notice. Where the repo wants a guided review, there is one over all repos of these parts. Your yes or your press is the first one for them, and nothing goes out before it.
 - **For less freedom,** say which decisions should still come to you, or `design` in place of `full`: then also what changes the plan of the whole.
@@ -35,9 +35,10 @@ Name them in your idea, such as `/towpath-idea Lead the threads step-files and g
 
 - **Their journals and plans stay as they are.** That a thread is a part stands in a file of its own beside them, `part-of.md`. What you approved in it still holds, as far as the plan of the whole changes nothing in it.
 - **The branch and the worktree stay too,** also at the end. Only what Towpath made for the large work is taken away.
-- **Close the sessions that work on them first.** The program refuses a thread on which a session is at work.
-- **A closed thread** can stand in the list as a part that is out. It gets no agent.
-- **A thread that is dropped from the large work** goes on alone.
+- **Close the sessions that work on them first.** The program refuses a thread on which a session is at work, as far as the Inbox knows that session, and looks again before the agent starts.
+- **A thread needs a branch of its own.** One on the main branch, or on the branch that is open in your own checkout, is refused, so that no agent works where you do.
+- **A closed thread** can stand in the list as a part that is out. It gets no agent. The program goes by the last line of the journal and by its `Next`, and names the line.
+- **A thread that is dropped from the large work** goes on alone at once, without the freedom that it had as a part.
 - **All parts go to the main branch of their repo.** A thread whose work goes to another branch can be a part, but the main thread cannot bring it out.
 
 ## When an agent stops
@@ -90,5 +91,5 @@ After the end the agents, the watcher and the worktrees are gone. The branches a
 - **That a part waits for its turn, and that nobody saves a rule that approves,** is only said in the guides. No program checks it.
 - **A change by hand in an issue** can be lost when it falls into the same second as a write of the main agent. The history of the issue keeps it.
 - **An agent of a part has the rights that the person gave the agents of Plannotator.** Towpath cannot narrow them.
-- **What a part takes for a critical decision** is its own judgement. The program only holds back a question that names none.
+- **What a part takes for a critical decision** is its own judgement. The program only holds back a question that names none, and only when it goes through the main agent.
 - **The main branch is the one that the server calls its default,** also when that is `next` and this computer does not know it yet. Work that goes to any other branch cannot be brought out by the main thread.

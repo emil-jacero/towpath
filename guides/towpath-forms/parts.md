@@ -54,10 +54,10 @@ The head of your journal, or `part-of.md` beside it, names the main thread under
 
 `part-of.md` stands in its folder then. The thread goes on where it was, and is a part from now on:
 
-- **The journal and the plan stay as they are.** Add your entries and keep `Next` true. Rewrite nothing else, and leave the head as it is: your conversation, your branch and your worktree stand in `part-of.md`.
+- **The journal and the plan stay as they are.** Add your entries and keep `Next` true. Rewrite nothing else, and leave the head as it is: your conversation, your branch and your worktree stand in `part-of.md`. The conversation that the head names is the one from before. Write nothing there. When you close the thread, run `archive.py` for that one first, with its id and `--archive no`, and then for yours: both copies stay in `saved/`.
 - **What the person said in it holds,** such as an approval of the plan, for what it named. Hold the plan against the plan of the whole first. Where the two contradict each other, or something is missing that another part uses, say so with `CHANGE` before you build, and ask for a new yes to what changes.
 - **What the journal says about other threads can be old:** what it waits for, and what passes between them. The list counts.
-- **When the part is dropped,** write into the journal how far it is, set `Next`, and say `CLOSED`. Do not close the thread. It goes on alone, when the person wants that.
+- **When the part is dropped,** write into the journal how far it is, set `Next`, and say `CLOSED`. Do not close the thread. It is no part any more, and goes on alone when the person wants that.
 
 ### When you decide by yourself
 
@@ -67,6 +67,7 @@ The person let your part do so, because they want to see the whole and not each 
 - **Your plan waits for nobody.** When it stands, say `PLANNED: <its path>` to the main agent, and end your turn. The build begins when it says so, as for every part.
 - **You ask only for a critical decision that `ask` names.** Begin with its name: `ASK: security: ...`. A question without such a name is not sent. At `design`, ask also when the plan of the whole would have to change, as `ASK: decided: ...`. At `full`, that is yours too when `decided` is not in `ask`: tell the main agent `CHANGE`, because other parts may use it.
 - **Your result waits for no yes of its own.** Verify it as every thread. Note the version with `note verified`, never as approved, and write the summary that Ship describes into `reports/summary.md`, in place of the message: what somebody who uses it would notice and nobody asked them about, with where to change each, comes first. When there is a pull request, it is its text too. Then say `READY`. The person sees it with the whole, and their yes to that is the one for your part.
+- **It holds for one kind of work,** in a repo that has several. The words that started you name it. Note your version with `--kind`, and when the work turns out to be of another kind, tell the main agent before you go on.
 - **It can end.** When the main agent says that the person wants to be asked again, or `repo.py settings` names a smaller step than before, you ask from then on, also for the result.
 
 ### Where you ask
@@ -75,7 +76,7 @@ The words that started you say it, and `parts.py look` in the line of your part.
 
 - **In the main thread:** you never write to the person yourself, also not when you are stuck, and not when a note of Plannotator says so. Nobody reads your own thread. Send the whole text to the main agent, with the files that belong to it by their path, and it puts them before the person. The answer comes back with the id of the person's message.
 - **Talk with the other agents only through `parts.py tell`,** also when there is a swarm. Do not join it yourself, and never `propose` in it: that puts a post into the main thread, and what the person answers to it reaches you and not the main agent.
-- **In your own thread:** you write to the person there, as every thread does. It is the one that started you, and its id stands under Messages in your journal. Every message has it as `reply_to`, the first one too: a new thread would be one that nobody looks for. Tell the main agent each time that you wait for them, and for what. After their yes you write no thanks and nothing that only says what they know: their next word would land on that note, and nobody could tell what it is for.
+- **In your own thread:** you write to the person there, as every thread does. It is the one that started you, and its id stands under Messages in your journal, or in `part-of.md` when you have one. Every message has it as `reply_to`, the first one too: a new thread would be one that nobody looks for. Tell the main agent each time that you wait for them, and for what. After their yes you write no thanks and nothing that only says what they know: their next word would land on that note, and nobody could tell what it is for.
 
 **Only a message of the person is a yes, and it counts only for what it names.** When the main agent passes one on, read the message itself before you act: `parts.py read <id>` prints it, and what it answers. A yes to your plan is not one to your result, also when it comes late. **A rule kept in the Inbox is no yes either,** whoever saved it, and you never save one with `add_rule` that answers for the person, also when Plannotator proposes it.
 

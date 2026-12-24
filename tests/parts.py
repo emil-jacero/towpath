@@ -276,6 +276,20 @@ class Try:
         if noted:
             self.note(n)
 
+    def press(self, name, said, good=True, hand=True):
+        """The command of the card, as the button runs it"""
+        global count
+        count += 1
+        found = re.findall(r"^(\S+/parts\.py --thread .+)$", said, re.M)
+        if len(found) != 1:
+            return wrong.append(f"{name}: no card in {said}")
+        words = sh(self.home, f"printf '%s\\n' {found[0]}").splitlines()[1:]
+        done = subprocess.run([sys.executable, "-c", HAND, *words] if hand else [PROGRAM, *words], cwd=self.home, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+                              env={"PATH": f"{self.home / 'bin'}:{os.environ['PATH']}", "HOME": str(self.home), "GIT_CONFIG_GLOBAL": str(self.home / "gitconfig")})
+        if bool(done.returncode) == good:
+            wrong.append(f"{name}: {done.returncode} {done.stdout[-300:]}{done.stderr[-600:]}")
+        return done.stdout + done.stderr
+
     def close(self):
         for journal in self.home.glob(".towpath/threads/*/greetings-?/journal.md"):
             journal.write_text(journal.read_text() + "\n**The thread is closed.**\n")
@@ -878,33 +892,20 @@ def by_themselves():
     t.no("a part that is not there", "alone", "7", says="there is no part 7")
     t.no("a step at which a part asks", "alone", "1", "autonomy=gates", says="At the other steps a part asks")
     t.no("a kind of work that the repo does not have", "alone", "1", "kind=docs", says="has no kind of work docs")
-
-    def press(name, said, good=True, hand=True):
-        """The command of the card, as the button runs it"""
-        global count
-        count += 1
-        found = re.findall(r"^(\S+/parts\.py --thread .+)$", said, re.M)
-        if len(found) != 1:
-            return wrong.append(f"{name}: no card in {said}")
-        words = sh(t.home, f"printf '%s\\n' {found[0]}").splitlines()[1:]
-        done = subprocess.run([sys.executable, "-c", HAND, *words] if hand else [PROGRAM, *words], cwd=t.home, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
-                              env={"PATH": f"{t.home / 'bin'}:{os.environ['PATH']}", "HOME": str(t.home), "GIT_CONFIG_GLOBAL": str(t.home / "gitconfig")})
-        if bool(done.returncode) == good:
-            wrong.append(f"{name}: {done.returncode} {done.stdout[-300:]}{done.stderr[-600:]}")
-        return done.stdout + done.stderr
+    press = t.press
     pressed = lambda: sorted(f"{f.parent.name}/{f.stem}" for f in t.home.glob(".towpath/allowed/*/*.json"))
 
     said = t.ok("one card for two parts", "alone", "1,2", says=["Part 1 and 2 wait for the person's press", "- **1.** greeter: gives the greeting", "- **2.** page: shows the greeting", "| | Their repos | These parts, after your press |", "Let part 1 and 2 decide by themselves", "`gates`", "`full`", "No other part gets this"], steps=False)
     if "3.** bot" in said or said.count("`gates`") != 1 or said.count(":::run") != 1 or "|" in said[said.index(":::run"):]:
         wrong.append(f"the card: {said}")
-    if not said.endswith((file := (t.folder / "card.md").read_text())) or not file.startswith("- **1.** greeter") or str(t.folder / "card.md") not in said:
+    if not said.endswith((file := (t.folder / "card-1-2.md").read_text())) or not file.startswith("- **1.** greeter") or str(t.folder / "card-1-2.md") not in said:
         wrong.append(f"the file of the card: {file}")
     t.no("nobody has pressed yet", "start", "1", says="the person has not pressed the card")
     t.ok("a part that the card does not name begins", "start", "3")
     if "own hand" not in (press("the agent presses by itself", said, good=False, hand=False) or "") or pressed():
         wrong.append(f"an agent pressed: {pressed()}")
     t.ok("the smaller step says what it means for a part", "alone", "2", "autonomy=design", says=["`design`: the plan of the whole stays yours"], steps=False)
-    newer = t.ok("other values", "alone", "2", "ask=security", says=["Let part 2 decide by itself", "no longer irreversible, spending, decided, breaking, dependency"], steps=False)
+    newer = t.ok("other values", "alone", "2", "autonomy=full", "ask=security", says=["Let part 2 decide by itself", "no longer irreversible, spending, decided, breaking, dependency"], steps=False)
     if "changed since" not in (press("the card from before, of which one part has changed", said, good=False) or "") or pressed():
         wrong.append(f"a press on an old card gave something: {pressed()}")
     said = t.ok("the card once more", "alone", "1,2", says=["Let part 1 and 2", "| | Its repo | This part, after your press |"], steps=False)
@@ -986,6 +987,124 @@ def by_themselves():
     t.ok("the press of the person is their yes", "button", says=["The person brings out part 1, 2, 3 and 4"])
 
 
+def freedom():
+    """What a part may do is never more than what the person was told, and holds for the kind of work that they were told"""
+    t = Try(TEXT)
+    t.repos("greeter", "page", "bot")
+    for name, text in (("greeter", '[default]\nautonomy = "full"\n'), ("page", '[default]\nautonomy = "full"\n[docs]\nautonomy = "gates"\n'), ("bot", '[default]\nask = ["security"]\n')):
+        sh(t.space / name, f"git pull -q origin main; printf '%s' '{text}' > towpath.toml; git add .; git commit -qm settings; git push -q origin main")
+    t.ok("make", "make", str(t.home / "text.md"))
+    state = lambda n: json.loads((t.folder / "parts.json").read_text())["states"][str(n)]
+    # what nobody names stays as it was
+    t.ok("less than the file allows", "alone", "1", "autonomy=design", says=["may decide by itself already (design)"], steps=False)
+    t.ok("one more question", "alone", "1", "ask=irreversible,spending,decided,security,breaking,dependency", says=["(design)"], steps=False)
+    t.no("a decision that does not exist", "alone", "1", "ask=colour", says="there is no colour")
+    # kinds of work
+    t.no("a repo with several kinds", "alone", "1,2,3", says="Say of which kind part 2 is")
+    t.no("not one of its kinds", "alone", "2", "kind=shop", says="has no kind of work shop")
+    if (t.home / ".towpath/threads/page/greetings-2").exists() or (t.home / ".towpath/threads/bot/greetings-3").exists():
+        wrong.append("a call that was refused left something behind")
+    said = t.ok("its kind", "alone", "2,3", "kind=docs", says=["For part 2 it holds for work of the kind docs", "**You are still asked about:** access and what is stored about people.\n", "**You are still asked about:** what cannot be undone or what others see; money;"])
+    if [state(n) for n in (2, 3)] != ["waits for you: your press on the card"] * 2:
+        wrong.append(f"the list while the parts wait for the press: {[state(n) for n in (2, 3)]}")
+    t.press("the press", said)
+    t.ok("start", "start", "2")
+    if state(2) != "designing" or state(3) == "designing":
+        wrong.append(f"the list after one of them was started: {state(2)}, {state(3)}")
+    if "of the kind docs only" not in [a for a in t.inbox()["agents"].values()][-1]["words"]:
+        wrong.append("a part does not hear for which kind of work it is free")
+    t.ok("the others ask again", "alone", "3", "not")
+    if state(3) != "designing":
+        wrong.append(f"the list after the card was left: {state(3)}")
+    t.tree = {2: t.space / ".towpath/greetings/2/page"}
+    t.build(2, "part 2", noted=False)
+    note = lambda kind: sh(t.tree[2], f"HOME={t.home} GIT_CONFIG_GLOBAL={t.home}/gitconfig {PROGRAM.parent}/repo.py note verified --thread greetings-2 --kind {kind} HEAD")
+    at = t.home / ".towpath/threads/page/greetings-2/reports"
+    at.mkdir()
+    (at / "verify.md").write_text("Good.\n")
+    (at / "summary.md").write_text("x\n")
+    note("default")
+    t.session = [a for a in t.inbox()["agents"].values()][-1]["session"]
+    t.no("another kind than the press was for", "tell", "main", "READY: x", says="is noted for the kind of work default")
+    sh(t.tree[2], "git for-each-ref --format='%(refname)' refs/towpath/verified refs/towpath | grep default | xargs -n1 git update-ref -d")
+    note("docs")
+    t.ok("its own kind", "tell", "main", "READY: x")
+    t.session = "s-main"
+    # more than what was pressed ends it, and the main agent is told so
+    t.ok("more than before", "alone", "2", "ask=none", says=["Until then part 2 asks again", "Part 2 is at work already: tell it when the press has come", "**You are still asked about:** nothing."], steps=False)
+
+    # A part that goes out before the rest: the yes is for the version that was ready
+    t = ready({"greeter": '[default]\nautonomy = "full"\n' + MINE}, verified=(1,))
+    t.ok("the file allows it", "alone", "1", steps=False)
+    t.build(1, "towpath", noted=False)
+    sh(t.tree[1], "printf '%s' '[default]' >> towpath.toml; git commit -qam rules")
+    sh(t.tree[1], f"GIT_CONFIG_GLOBAL={t.home}/gitconfig git push -q origin HEAD:greetings-1; git -C {t.home}/greeter.git update-ref refs/pull/1/head refs/heads/greetings-1; HOME={t.home} GIT_CONFIG_GLOBAL={t.home}/gitconfig {PROGRAM.parent}/repo.py note verified --thread greetings-1 HEAD")
+    t.no("another version than the one that was ready", "out", "1", "why=the plan says so", "approved=msg_yes", says="has another version than the one that was ready")
+    t.ok("check", "check", says=["PART 1 CHANGES towpath.toml"])
+    t.ok("ready again", "set", "1", "state=ready")
+    t.no("the yes from before", "out", "1", "why=the plan says so", "approved=msg_early", says="is older")
+
+
+def edges():
+    """Threads that were there: what is taken for closed, how it is given back, and that never two agents work in one place"""
+    t = Try(TEXT.replace("bot: answers with the greeting", "bot: answers with the greeting (the thread on-main)"))
+    t.repos("greeter", "page", "bot")
+    t.ok("make", "make", str(t.home / "text.md"))
+    old = t.home / ".towpath/threads"
+
+    def there(repo, name, last="- x", branch=None, how="true", then="Build."):
+        at = old / repo / name
+        at.mkdir(parents=True)
+        (at / "journal.md").write_text(f"# {name}\n\n**Project:** {t.space / repo} · **Branch:** {branch or name} · **Messages:** x\n**Next:** {then}\n\n## Idea\nx\n\n{last}\n")
+        sh(t.space / repo, f"git branch {name}; {how}")
+        return at
+    for name, last, then in (("about-closed", "It builds on the thread closed-engine.", "Build."), ("issue", "- x", "Build. Issue #12 is closed, and nothing waits."), ("not-yet", "The thread is closed when the last piece is out.", "Build.")):
+        there("greeter", name, last, then=then)
+        t.ok(name, "take", "1", name, says=["its worktree"])
+        t.no("twice", "take", "1", name, says="To give it back: take 1 not")
+        t.ok("given back", "take", "1", "not", says=["is as it was"])
+        if (old / "greeter" / name / "part-of.md").exists() or (t.space / ".towpath/greetings/1").exists() or name not in sh(t.space / "greeter", "git branch"):
+            wrong.append(f"{name} was not given back as it was")
+    mine = there("greeter", "ended", "**The thread is closed.** 2026-12-23")
+    t.ok("a closed one", "take", "1", "greeter/ended", says=["It is closed, by its line"])
+    t.no("it gets no agent", "start", "1", says="is a thread that is closed")
+    t.no("and decides nothing", "alone", "1", says="a closed thread")
+    t.ok("given back", "take", "1", "not")
+    t.ok("it goes on", "take", "1", "ended", "closed=no", says=["its worktree"])
+    # an agent and a session never share a thread
+    (t.home / ".towpath/sessions").mkdir(exist_ok=True)
+    (t.home / ".towpath/sessions/s-old").write_text(f"{mine}\t{t.space / 'greeter'}\n")
+    t.agent("lch_old", id="lch_old", session="s-old", state="working", run=None, thread={"id": "msg_before"}, blocked=None, name="old", last_seen_at=None)
+    t.no("a session works on it again", "start", "1", says="a session is at work on ended")
+    t.agent("lch_old", state="idle")
+    said = t.ok("it waits for the press", "alone", "1")
+    t.press("the press", said)
+    # dropped, it is free at once, and as a part it is one again
+    t.ok("dropped", "set", "1", "state=dropped: later")
+    if (mine / "part-of.md").exists() or any(json.loads(f.read_text())["values"].get("default") for f in t.home.glob(".towpath/allowed/greeter/*")):
+        wrong.append("a dropped thread is a part still, or keeps the freedom of one")
+    t.ok("it comes back", "set", "1", "state=designing")
+    if not (mine / "part-of.md").exists():
+        wrong.append("a thread that came back does not know that it is a part")
+    t.ok("dropped", "set", "1", "state=dropped: later")
+    # places where no agent works
+    t.no("the list names a thread that nobody took", "alone", "3", says="Take it first: take 3 on-main")
+    t.no("the list names a thread that nobody took", "start", "3", says="Take it first: take 3 on-main")
+    there("bot", "on-main", branch="main")
+    t.no("the main branch", "take", "3", "on-main", says="the main branch, and a part has a branch of its own")
+    there("bot", "open-here", how="git switch -q open-here")
+    t.no("the person's own checkout", "take", "3", "open-here", says="the person's own checkout")
+    there("bot", "lost-tree", how=f"git worktree add -q {t.home}/lost lost-tree; rm -r {t.home}/lost")
+    t.no("a worktree that is gone", "take", "3", "lost-tree", says="git worktree prune")
+    at = there("bot", "in-idea", branch="none yet", how="git branch -q -D in-idea")
+    t.ok("nothing is built yet", "take", "3", "in-idea", says=["its branch in-idea", "no plan yet"])
+    t.ok("given back", "take", "3", "not")
+    (t.home / ".towpath/sessions/s-idea").write_text(f"{at}\t{t.space / 'bot'}\n")
+    (t.home / "down").touch()
+    t.no("the Inbox is off", "take", "3", "in-idea", "branch=in-idea", says="the Inbox does not answer")
+    (t.home / "down").unlink()
+
+
 def existing():
     """Threads that were there before become parts. Nothing that stands in them changes, and what is theirs stays"""
     t = Try(TEXT)
@@ -1024,7 +1143,7 @@ def existing():
     t.no("a session is at work on it", "take", "2", "shows-it", says="a session is at work on shows-it")
     t.agent("lch_old", state="idle")
 
-    t.ok("a finished one", "take", "1", "the-list", says=["It is closed, so it gets no agent", "Its work is on origin/main"])
+    t.ok("a finished one", "take", "1", "the-list", says=["It is closed, by its line \"Closed on 2026-12-23.\", so it gets no agent", "Its work is on origin/main"])
     t.ok("its work is out", "set", "1", "state=out")
     t.no("it gets no agent", "start", "1", says="part 1 is out")
     t.ok("a closed one leaves no file in its folder", "take", "4", "old-page", says=["it gets no agent"])
@@ -1413,7 +1532,7 @@ def watcher():
 
 
 with tempfile.TemporaryDirectory() as TEMP, ThreadPoolExecutor(8) as pool:
-    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,))]
+    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,))]
     try:
         for job in jobs:
             if e := job.exception():
