@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -26,6 +27,10 @@ type fake struct {
 	fail  string // the path that a sandbox refuses
 	odd   map[string]Found
 	falls func() // what happens while a sandbox falls asleep
+	said  string // what a check found
+	asked func() // what happens while a session is asked what it does
+	// passes takes the connection of a terminal.
+	passes func(r *http.Request) (*http.Response, error)
 }
 
 func (f *fake) Create(_ context.Context, n, _ string) error { return f.set(n, false) }
@@ -97,6 +102,12 @@ func (f *fake) Do(n string, r *http.Request) (*http.Response, error) {
 	if !on {
 		panic("asked a sandbox that sleeps, which would wake it: " + r.URL.Path)
 	}
+	if f.asked != nil && r.URL.Path == "/state" {
+		f.asked()
+	}
+	if f.passes != nil && r.URL.Path == "/terminal/ws" {
+		return f.passes(r)
+	}
 	if state == "" {
 		state = "idle"
 	}
@@ -106,6 +117,8 @@ func (f *fake) Do(n string, r *http.Request) (*http.Response, error) {
 		code = 400
 	case r.URL.Path == "/state":
 		body = io.NopCloser(strings.NewReader(fmt.Sprintf(`{"state":%q,"busy":%t,"thread":"swap","phase":"Build"}`, state, state == "works" || state == "starting")))
+	case r.URL.Path == "/check":
+		body = io.NopCloser(strings.NewReader(f.said))
 	case r.URL.Path == "/offer":
 		body = io.NopCloser(strings.NewReader(`{"code":"plannotator://x"}`))
 	case strings.HasSuffix(r.URL.Path, "/events"):
@@ -141,6 +154,7 @@ func (h *fakeHub) Held(port int) (Held, error) {
 }
 func (h *fakeHub) hold(port int, w Held) { h.mu.Lock(); defer h.mu.Unlock(); h.held[port] = w }
 func (h *fakeHub) Run() string           { h.mu.Lock(); defer h.mu.Unlock(); return h.run }
+func (h *fakeHub) Port(id string) int    { n, _ := strconv.Atoi(strings.TrimPrefix(id, "ibx_")); return n }
 func (h *fakeHub) Poke(port int) {
 	h.mu.Lock()
 	h.poked = append(h.poked, port)
@@ -219,8 +233,12 @@ func (w *world) open() {
 }
 
 func (w *world) shut() {
+	w.moves.Lock() // what goes on behind a person who reads
+	defer w.moves.Unlock()
 	for _, l := range w.all() {
+		w.Manager.mu.Lock()
 		l.cancel()
+		w.Manager.mu.Unlock()
 		l.shut()
 	}
 }
@@ -427,7 +445,7 @@ func TestReadingWhileAllWork(t *testing.T) {
 	if err := w.knock("GET", c.Status.Port, "/threads/msg_1"); err != nil {
 		t.Fatal(err)
 	}
-	w.are("another question takes over", map[*live]place{b: asleep, c: reading})
+	soon(t, "another question takes over", func() bool { return w.placeOf(b) == asleep && w.placeOf(c) == reading })
 	w.says(a, "idle")
 	w.turns(1)
 	w.are("b waited", map[*live]place{a: asleep, b: working, c: reading})
@@ -439,6 +457,46 @@ func TestReadingWhileAllWork(t *testing.T) {
 			t.Error("reached the wrong session:", got)
 		}
 	}
+}
+
+func TestWhoOpensAnotherQuestionDoesNotWaitUntilTheOneBeforeSleeps(t *testing.T) {
+	w := build(t)
+	w.Places = 3
+	a, b, c := w.thread(), w.thread(), w.thread()
+	w.nap(b, c)
+	w.Places = 1
+	w.says(a, "works")
+	w.turns(1)
+	_ = w.knock("GET", b.Status.Port, "/threads/msg_1")
+	on := make(chan struct{})
+	w.box.falls = func() { <-on }
+	opened := make(chan error, 1)
+	go func() { opened <- w.knock("GET", c.Status.Port, "/threads/msg_1") }()
+	select {
+	case err := <-opened:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Error("it waits until the one before sleeps")
+	}
+	close(on)
+	soon(t, "the one before sleeps", func() bool {
+		found, _ := w.box.Look(context.Background())
+		return w.placeOf(b) == asleep && found[b.Status.Sandbox].Is == sleeps
+	})
+	w.are("afterwards", map[*live]place{a: working, c: reading})
+	// Without memory for one more, the one before goes first.
+	w.poor = true
+	w.box.falls = func() {
+		if w.placeOf(b) != asleep {
+			t.Error("two are awake to be read, and the memory is short")
+		}
+	}
+	if err := w.read(context.Background(), b, "opened"); err != nil {
+		t.Error(err)
+	}
+	w.are("short of memory", map[*live]place{a: working, b: reading, c: asleep})
 }
 
 func TestNoMemory(t *testing.T) {
@@ -741,6 +799,48 @@ func TestAProjectThatComesLater(t *testing.T) {
 	}
 }
 
+func TestWhatIsOnItsWayArrivesBeforeItFallsAsleep(t *testing.T) {
+	w := build(t)
+	l := w.thread()
+	there, on := make(chan struct{}), make(chan struct{})
+	w.box.passes = func(r *http.Request) (*http.Response, error) {
+		close(there)
+		<-on
+		if r.Context().Err() != nil {
+			t.Error("it was given up on its way. The router goes on with it, and wakes the sandbox")
+		}
+		return nil, errors.New("no terminal here")
+	}
+	fell := false
+	w.box.falls = func() { fell = true }
+	go func() {
+		req, _ := http.NewRequest("GET", "http://inside/terminal/ws", nil)
+		ctx := l.ctx
+		_, _ = w.pass(l, l.Status.Sandbox, req.WithContext(ctx))
+	}()
+	<-there
+	go func() { time.Sleep(100 * time.Millisecond); close(on) }()
+	began := time.Now()
+	w.nap(l)
+	if took := time.Since(began); !fell || took < 100*time.Millisecond || took > 900*time.Millisecond {
+		t.Errorf("fell asleep: %v, after %s", fell, took)
+	}
+}
+
+func TestWhoWasWokenBySomethingElseGivesItsPlaceBack(t *testing.T) {
+	w := build(t)
+	a, b := w.thread(), w.thread()
+	w.nap(a)
+	w.nap(b)
+	_ = w.box.set(a.Status.Sandbox, true) // by a request that Substrate still had
+	w.moves.Lock()
+	w.strays(context.Background())
+	w.moves.Unlock()
+	if found, _ := w.box.Look(context.Background()); found[a.Status.Sandbox].Is != sleeps {
+		t.Error("it still holds a place")
+	}
+}
+
 func TestNobodyGetsInWhileItFallsAsleep(t *testing.T) {
 	w := build(t)
 	l := w.thread()
@@ -795,9 +895,10 @@ func TestWhoGivesUpLeavesNobodyHalfway(t *testing.T) {
 	if err := w.read(ctx, b, "opened"); err != nil {
 		t.Error(err)
 	}
-	if found, _ := w.box.Look(ctx); found[a.Status.Sandbox].Is != sleeps {
-		t.Errorf("a was left halfway: %+v", found[a.Status.Sandbox])
-	}
+	soon(t, "a sleeps, and was not left halfway", func() bool {
+		found, _ := w.box.Look(ctx)
+		return w.placeOf(a) == asleep && found[a.Status.Sandbox].Is == sleeps
+	})
 }
 
 func TestWhatWasLeftHalfwayIsBroughtToItsEnd(t *testing.T) {

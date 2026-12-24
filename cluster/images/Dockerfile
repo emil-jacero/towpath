@@ -18,7 +18,7 @@ ARG GIT
 ARG GIT_SHA256
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl gcc libc6-dev libcurl4-openssl-dev \
     libexpat1-dev libssl-dev make xz-utils zlib1g-dev > /dev/null
-RUN curl -fsSL "https://mirrors.edge.kernel.org/pub/software/scm/git/git-${GIT}.tar.xz" -o /git.tar.xz \
+RUN curl -fsSL --retry 3 --retry-all-errors "https://mirrors.edge.kernel.org/pub/software/scm/git/git-${GIT}.tar.xz" -o /git.tar.xz \
  && echo "${GIT_SHA256}  /git.tar.xz" | sha256sum -c --quiet && mkdir /src && tar xf /git.tar.xz -C /src --strip-components=1 \
  && make -C /src -s -j"$(nproc)" prefix=/usr/local NO_GETTEXT=1 NO_PERL=1 NO_PYTHON=1 NO_RUST=1 NO_TCLTK=1 INSTALL_SYMLINKS=1 DESTDIR=/out install > /dev/null
 
@@ -26,7 +26,7 @@ FROM ${DEBIAN} AS plannotator
 ARG PLANNOTATOR
 ARG PLANNOTATOR_SHA256
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl > /dev/null
-RUN curl -fsSL "https://github.com/backnotprop/plannotator/releases/download/v${PLANNOTATOR}/plannotator-linux-x64" -o /plannotator \
+RUN curl -fsSL --retry 3 --retry-all-errors "https://github.com/backnotprop/plannotator/releases/download/v${PLANNOTATOR}/plannotator-linux-x64" -o /plannotator \
  && echo "${PLANNOTATOR_SHA256}  /plannotator" | sha256sum -c --quiet && chmod 755 /plannotator
 
 # With it, the setup of a repo can fetch tools such as Go or Task without being root.
@@ -34,8 +34,19 @@ FROM ${DEBIAN} AS mise
 ARG MISE
 ARG MISE_SHA256
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl xz-utils > /dev/null
-RUN curl -fsSL "https://github.com/jdx/mise/releases/download/${MISE}/mise-${MISE}-linux-x64.tar.xz" -o /mise.tar.xz \
+RUN curl -fsSL --retry 3 --retry-all-errors "https://github.com/jdx/mise/releases/download/${MISE}/mise-${MISE}-linux-x64.tar.xz" -o /mise.tar.xz \
  && echo "${MISE_SHA256}  /mise.tar.xz" | sha256sum -c --quiet && tar xf /mise.tar.xz -C / mise/bin/mise
+
+# The terminal. The program runs in the sandbox, and the files that a browser loads for it come from the pod.
+FROM ${DEBIAN} AS gotty
+ARG GOTTY
+ARG GOTTY_SHA256
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl > /dev/null
+RUN curl -fsSL --retry 3 --retry-all-errors "https://github.com/sorenisanerd/gotty/releases/download/${GOTTY}/gotty_${GOTTY}_linux_amd64.tar.gz" -o /gotty.tar.gz \
+ && echo "${GOTTY_SHA256}  /gotty.tar.gz" | sha256sum -c --quiet && tar xf /gotty.tar.gz -C /usr/local/bin && gotty --version \
+ && { gotty --address 127.0.0.1 --port 7001 cat 2> /dev/null & } \
+ && mkdir -p /files/js /files/css && cd /files \
+ && curl -fsS --retry 20 --retry-delay 1 --retry-connrefused "http://127.0.0.1:7001/{js/gotty.js,js/gotty.licenses.txt,css/xterm.css,css/xterm_customize.css}" -o "#1"
 
 FROM ${NODE} AS tools
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl gh jq less libcurl4t64 libexpat1 procps \
@@ -73,6 +84,8 @@ RUN npm install --global --no-fund --no-audit --loglevel=error "@anthropic-ai/cl
 FROM tools AS sandbox
 ARG CLAUDE
 COPY --from=mise /mise/bin/mise /usr/local/bin/mise
+COPY --from=gotty /usr/local/bin/gotty /usr/local/bin/gotty
+COPY --chmod=644 cluster/images/tmux.conf /etc/tmux.conf
 COPY --from=home --chown=agent:agent /home/agent/.claude .claude
 COPY --from=programs /out/inside /usr/local/bin/inside
 RUN mkdir -p work .towpath/sessions .plannotator \
@@ -86,4 +99,5 @@ CMD ["inside", "serve"]
 
 FROM tools AS pod
 COPY --from=programs /out/manager /usr/local/bin/manager
+COPY --from=gotty /files /usr/local/share/gotty
 CMD ["manager"]

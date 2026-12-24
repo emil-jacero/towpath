@@ -66,10 +66,7 @@ func (m *Manager) between(l *live, box string, port int) http.Handler {
 			p.SetURL(&url.URL{Scheme: "http", Host: "inside"})
 		},
 		Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
-			if m.placeOf(l) == asleep { // since it was let in
-				return nil, context.Canceled
-			}
-			return m.boxes.Do(box, r)
+			return m.pass(l, box, r)
 		}),
 		ModifyResponse: func(r *http.Response) error {
 			if r.StatusCode == 200 && strings.HasSuffix(r.Request.URL.Path, "/device/threads") {
@@ -107,6 +104,41 @@ func (m *Manager) between(l *live, box string, port int) http.Handler {
 		defer context.AfterFunc(sleeps, cancel)()
 		pass.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// pass hands a request to a sandbox, unless that fell asleep since the request was let in.
+func (m *Manager) pass(l *live, box string, r *http.Request) (*http.Response, error) {
+	began := time.Now()
+	m.mu.Lock()
+	if l.place == asleep {
+		m.mu.Unlock()
+		return nil, context.Canceled
+	}
+	if l.under == nil {
+		l.under = map[*http.Request]time.Time{}
+	}
+	l.under[r] = began
+	m.mu.Unlock()
+	defer func() { m.mu.Lock(); delete(l.under, r); m.mu.Unlock() }()
+	return m.boxes.Do(box, r)
+}
+
+// arrive waits until the requests that are on their way to a sandbox have reached it. The router of Substrate goes on with
+// one that was given up meanwhile, and would wake the sandbox right after it fell asleep. One that takes longer than a
+// second is there already, and only its answer is not.
+func (m *Manager) arrive(l *live) {
+	for {
+		var on bool
+		m.mu.Lock()
+		for _, began := range l.under {
+			on = on || time.Since(began) < time.Second
+		}
+		m.mu.Unlock()
+		if !on {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 // lets says whether a request may go to the session, and wakes the session for it when a person needs it.

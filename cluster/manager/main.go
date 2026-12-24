@@ -29,7 +29,17 @@ func main() {
 	atespace := flag.String("atespace", "towpath", "where Substrate keeps the sandboxes")
 	template := flag.String("template", "", "the template of a sandbox")
 	egress := flag.String("egress", "/etc/towpath/egress.json", "what a sandbox may reach")
+	owner := flag.String("owner", "", "the login at Tailscale of the one person whom the page answers")
+	open := flag.Bool("open", false, "answer everybody who reaches loopback, for a cluster on your own computer")
+	inboxPort := flag.Int("inbox-port", 8081, "the port of the Inbox behind the same login, on loopback")
+	inboxURL := flag.String("inbox-url", "", "where the person finds the Inbox")
+	gotty := flag.String("gotty", "/usr/local/share/gotty", "the folder with the files of the terminal")
+	version := flag.String("version", "", "of Towpath and what it runs on, for the page")
 	flag.Parse()
+	// Without this a page that a whole tailnet reaches would answer everybody there.
+	if (*owner == "") == !*open {
+		log.Fatal("say who may use the page: -owner <login at Tailscale>, or -open on your own computer")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	boxes, err := newSubstrate(*login, *atespace, *template, *egress)
@@ -41,12 +51,18 @@ func main() {
 		log.Fatal(err)
 	}
 	m := NewManager(boxes, inbox(*hub), store, Rules{
-		Places: *places, Idle: *idle, Grace: 20 * time.Second, Hold: 3 * time.Second,
+		InboxURL: *inboxURL, Places: *places, Idle: *idle, Grace: 20 * time.Second, Hold: 3 * time.Second,
 		Memory: func() bool { return hasRoom("/proc/meminfo", *memory) },
 	}, serveOn)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
+	page := &web{Manager: m, accounts: store, owner: *owner, gotty: *gotty, github: "https://api.github.com",
+		about: map[string]string{"version": *version, "memory": strconv.Itoa(*memory)}}
+	mux.Handle("/", page.routes())
 	if _, err := serveOn(*listen, mux); err != nil {
+		log.Fatal(err)
+	}
+	if _, err := serveOn(*inboxPort, page.inbox(os.Getenv("PLANNOTATOR_INBOX_PORT"))); err != nil {
 		log.Fatal(err)
 	}
 	log.Print("ready")

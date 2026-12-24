@@ -117,6 +117,14 @@ func (s *substrate) ref(name string) *ateapi.ObjectRef {
 	return &ateapi.ObjectRef{Atespace: s.atespace, Name: name}
 }
 
+// gitHubRules put the token of an account in on the way to GitHub. Git sends a login of name and password, the API a token.
+const gitHubRules = `{"rules": [
+  {"https": {"hostnames": ["github.com"], "effects": {"replaceHeaders": [
+    {"header": "Authorization", "prefix": "Basic ", "credentialUri": "ate-secret://k8s.io/default/SECRET/basic"}]}}},
+  {"https": {"hostnames": ["api.github.com"], "effects": {"replaceHeaders": [
+    {"header": "Authorization", "prefix": "Bearer ", "credentialUri": "ate-secret://k8s.io/default/SECRET/token"}]}}}
+]}`
+
 func (s *substrate) Create(ctx context.Context, name, account string) error {
 	_, err := s.control.CreateActor(ctx, &ateapi.CreateActorRequest{Actor: &ateapi.Actor{
 		Metadata: &ateapi.ResourceMetadata{Atespace: s.atespace, Name: name}, ActorTemplate: s.ref(s.template)}})
@@ -125,6 +133,13 @@ func (s *substrate) Create(ctx context.Context, name, account string) error {
 	}
 	// Without a policy of its own a sandbox reaches nothing at all.
 	policy := proto.Clone(s.egress).(*ateapi.EgressPolicy)
+	if account != "" {
+		rules := &ateapi.EgressPolicy{}
+		if err := protojson.Unmarshal([]byte(strings.ReplaceAll(gitHubRules, "SECRET", tokensNamespace+"/"+secretOf(account))), rules); err != nil {
+			return errors.Join(err, s.Delete(context.WithoutCancel(ctx), name))
+		}
+		policy.Rules = append(rules.Rules, policy.Rules...)
+	}
 	policy.Metadata = &ateapi.ResourceMetadata{Atespace: s.atespace, Name: "default"}
 	if _, err = s.control.CreateActorEgressPolicy(ctx, &ateapi.CreateActorEgressPolicyRequest{Actor: s.ref(name), EgressPolicy: policy}); err != nil {
 		return errors.Join(err, s.Delete(context.WithoutCancel(ctx), name))

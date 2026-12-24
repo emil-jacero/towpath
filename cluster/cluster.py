@@ -2,6 +2,7 @@
 """
 towpath cluster up --here       makes a throwaway cluster with Substrate in Docker on this computer
 towpath cluster deploy --here   puts Towpath into it
+towpath cluster open --here     lets this computer reach the page and the Inbox, until you press Ctrl+C
 towpath cluster check --here    says what differs from what these two make. Changes nothing
 towpath cluster down --here     lists what goes away, waits for a yes, and removes it. --yes: does not wait
 """
@@ -19,7 +20,10 @@ NAME = "towpath-here"
 NODE = NAME + "-controlplane-1"
 REGISTRY, REGISTRY_ADDRESS, IMAGES = NAME + "-registry", "10.78.0.250", "localhost:5005"
 SUBNET = "10.78.0.0/24"
-# A session gets 3 GB, and four of them have a place: three that work, one that is only read.
+# Where `open` puts the page and the Inbox. Not where the person's own Plannotator may be.
+PAGE, INBOX = 4938, 4939
+# A session gets 3 GB, and four of them have a place: three that work, one that is only read. One place more stays empty, for
+# the moment in which another one is read and the one before falls asleep.
 PLACES, MEMORY = 4, 3072
 
 
@@ -305,24 +309,21 @@ def tokens():
 
 
 class Tokens:
+    """The first token of Claude. Later ones are entered on the page, and this leaves them alone."""
     name = "tokens"
 
-    def manifest(self):
-        return "\n---\n".join(map(json.dumps, [
-            {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "towpath-tokens"}},
-            {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "tokens", "namespace": "towpath-tokens"}, "stringData": tokens()}]))
-
     def ok(self):
-        try:
-            data = json.loads(kubectl("get", "secret", "tokens", "--namespace", "towpath-tokens", "--output", "json"))["data"]
-        except Failed:
-            return False
-        import base64
-        return {k: base64.b64decode(v).decode() for k, v in data.items()} == tokens()
+        return works("kubectl", "get", "secret", "claude", "--namespace", "towpath-tokens", "--output", "name", env=ENV)
 
     def do(self):
-        # A Secret is always written whole, and kubectl shows none of it when it fails.
-        kubectl("apply", "--server-side", "--force-conflicts", "--field-manager=towpath", "-f", "-", stdin=self.manifest())
+        # What the page knows of a token stands beside it, because the manager cannot read the token itself.
+        note = json.dumps({"name": "", "added": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+        space = {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "towpath", "labels": {"ate.dev/api-access": "true"}}}
+        # kubectl shows nothing of a Secret when it fails.
+        apply("\n---\n".join(map(json.dumps, [
+            space, {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "towpath-tokens"}},
+            {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "accounts", "namespace": "towpath"}, "data": {"claude": note}},
+            {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "claude", "namespace": "towpath-tokens"}, "stringData": {"token": tokens()["claude"]}}])))
 
 
 class Towpath:
@@ -330,7 +331,8 @@ class Towpath:
 
     def values(self):
         images = Images()
-        v = {"workers": PLACES, "places": PLACES - 1, "memory": MEMORY, "memory_bytes": (MEMORY - 256) * 1024 * 1024, "idle": os.environ.get("TOWPATH_IDLE", "5m"),
+        v = {"workers": PLACES + 1, "places": PLACES - 1, "memory": MEMORY, "memory_bytes": (MEMORY - 256) * 1024 * 1024, "idle": os.environ.get("TOWPATH_IDLE", "5m"),
+             "who": "-open", "inbox_url": f"http://localhost:{INBOX}", "version": f"Substrate {VERSIONS['substrate']}, Claude Code {VERSIONS['claude']}",
              "storage_class": "", "pod_image": images.ref("pod"), "sandbox_image": images.ref("sandbox")}
         # Substrate cannot change a template, so each content has a name of its own.
         v["template"] = "session-" + hashlib.sha256(fill("deploy/template.yaml", template="", **v).encode()).hexdigest()[:10]
@@ -431,6 +433,17 @@ def check():
     return 1 if wrong else 0
 
 
+def reach():
+    print(f"The page: http://localhost:{PAGE}   Ctrl+C ends this, and Towpath goes on without it", flush=True)
+    while True:
+        try:
+            kubectl("port-forward", "--namespace", "towpath", "deployment/towpath", f"{PAGE}:8080", f"{INBOX}:8081", wait=None)
+        except Failed as e:
+            if "address already in use" in str(e):
+                raise
+        time.sleep(2)  # a new version of Towpath runs in a new pod
+
+
 def down(yes):
     there = [n for n in (NODE, REGISTRY) if docker_state(n)]
     if not there and not STATE.exists():
@@ -452,13 +465,18 @@ def down(yes):
 
 def main(argv):
     what, flags = (argv or [""])[0], set(argv[1:])
-    if what not in ("up", "deploy", "check", "down") or "--here" not in flags or flags - {"--here", "--yes"} or ("--yes" in flags and what != "down"):
+    if what not in ("up", "deploy", "open", "check", "down") or "--here" not in flags or flags - {"--here", "--yes"} or ("--yes" in flags and what != "down"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     try:
         if what in ("check", "down"):
             need("docker", "kubectl", "talosctl", "curl")
             return check() if what == "check" else down("--yes" in flags)
+        if what == "open":
+            need("kubectl")
+            if not works("kubectl", "get", "deployment/towpath", "--namespace", "towpath", env=ENV):
+                raise Refused("Towpath does not run here. First: towpath cluster up --here, and then: towpath cluster deploy --here")
+            return reach()
         need("docker", "kubectl", "talosctl", "git", "curl")
         STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
         with open(STATE.parent / "here.lock", "w") as lock:
@@ -467,7 +485,8 @@ def main(argv):
             except BlockingIOError:
                 raise Refused("Another run of this command is at work")
             if what == "deploy":
-                tokens()
+                if not Tokens().ok():
+                    tokens()
                 if missing := [p.name for p in UP if not p.ok()]:
                     raise Refused(f"The cluster is not ready ({', '.join(missing)}). First: towpath cluster up --here")
             make(UP if what == "up" else DEPLOY)
@@ -479,6 +498,8 @@ def main(argv):
         print(e, file=sys.stderr)
         return 1
     except KeyboardInterrupt:
+        if what == "open":
+            return 0
         print("Cut off. The next run goes on from here", file=sys.stderr)
         return 130
 

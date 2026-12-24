@@ -42,6 +42,12 @@ type projectObject struct {
 	Status struct {
 		ObservedGeneration int64              `json:"observedGeneration"`
 		Conditions         []metav1.Condition `json:"conditions"`
+		Checked            struct {
+			Version string        `json:"version"`
+			At      metav1.Time   `json:"at"`
+			Repos   []CheckedRepo `json:"repos"`
+			Error   string        `json:"error"`
+		} `json:"checked"`
 	} `json:"status"`
 }
 
@@ -65,6 +71,9 @@ type threadObject struct {
 		Sandbox string      `json:"sandbox"`
 		Port    int         `json:"port"`
 		Linked  bool        `json:"linked"`
+
+		Questions int    `json:"questions"`
+		Talk      string `json:"talk"`
 	} `json:"status"`
 }
 
@@ -83,7 +92,7 @@ type kubernetes struct {
 	projects, thread cache.GenericNamespaceLister
 }
 
-func newKubernetes(ctx context.Context) (Store, error) {
+func newKubernetes(ctx context.Context) (*kubernetes, error) {
 	config, err := rest.InClusterConfig()
 	if err != nil {
 		return nil, err
@@ -140,14 +149,41 @@ func (k *kubernetes) Project(_ context.Context, name string) (Project, bool, err
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(found.(*unstructured.Unstructured).Object, &o); err != nil {
 		return Project{}, false, err
 	}
-	p := Project{Name: o.Name, Account: o.Spec.Account}
+	return o.project(), true, nil
+}
+
+func (o projectObject) project() Project {
+	// The number of the spec alone would be the same for a project that was removed and made again.
+	p := Project{Name: o.Name, Version: fmt.Sprintf("%s.%d", o.UID, o.Generation), Account: o.Spec.Account}
 	for _, r := range o.Spec.Repos {
 		if r.Folder == "" {
 			_, r.Folder, _ = strings.Cut(r.Name, "/")
 		}
 		p.Repos = append(p.Repos, Repo{Name: r.Name, Folder: r.Folder})
 	}
-	return p, true, nil
+	c := o.Status.Checked
+	p.Checked = Checked{Version: c.Version, At: c.At.UTC(), Repos: c.Repos, Error: c.Error}
+	if o.DeletionTimestamp != nil {
+		p.Leaves = "it is being removed"
+		for _, c := range o.Status.Conditions {
+			if c.Type == "Ready" && c.Status == metav1.ConditionFalse {
+				p.Leaves = c.Message
+			}
+		}
+	}
+	return p
+}
+
+func (k *kubernetes) Projects(context.Context) ([]Project, error) {
+	found, err := read[projectObject](k.projects)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Project, len(found))
+	for i, o := range found {
+		out[i] = o.project()
+	}
+	return out, nil
 }
 
 func (k *kubernetes) Threads(ctx context.Context) ([]Thread, error) {
@@ -162,7 +198,7 @@ func (k *kubernetes) Threads(ctx context.Context) ([]Thread, error) {
 			Name: o.Name, Project: o.Spec.Project, Idea: o.Spec.Idea, Model: o.Spec.Model, Began: o.CreationTimestamp.UTC(),
 			Closed: o.Spec.Closed || o.DeletionTimestamp != nil,
 			Status: Status{Sandbox: s.Sandbox, Port: s.Port, Linked: s.Linked, Awake: s.Awake, State: s.State, Since: s.Since.UTC(),
-				Step: s.Step, Error: s.Error, Title: s.Title, Phase: s.Phase, Notes: s.Notes},
+				Step: s.Step, Error: s.Error, Title: s.Title, Phase: s.Phase, Notes: s.Notes, Questions: s.Questions, Talk: s.Talk},
 		}
 		if !t.Closed {
 			// Before it gets a sandbox. Else it could be gone while nobody looks, and the sandbox would be left over.
@@ -188,6 +224,7 @@ func (k *kubernetes) SaveStatus(ctx context.Context, thread string, s Status) er
 		"phase": or(s.Phase != "", s.Phase), "title": or(s.Title != "", s.Title), "step": or(s.Step != "", s.Step),
 		"error": or(s.Error != "", s.Error), "notes": or(len(s.Notes) > 0, s.Notes), "sandbox": or(s.Sandbox != "", s.Sandbox),
 		"port": or(s.Port != 0, s.Port), "linked": s.Linked,
+		"questions": or(s.Questions != 0, s.Questions), "talk": or(s.Talk != "", s.Talk),
 	}}, "status")
 }
 
@@ -287,4 +324,120 @@ func (k *kubernetes) patch(ctx context.Context, kind schema.GroupVersionResource
 		return fmt.Errorf("%s %s: %w", kind.Resource, name, err)
 	}
 	return nil
+}
+
+func (k *kubernetes) SaveChecked(ctx context.Context, project string, c Checked) error {
+	repos := c.Repos
+	if repos == nil {
+		repos = []CheckedRepo{}
+	}
+	return k.patch(ctx, projects, project, map[string]any{"status": map[string]any{"checked": map[string]any{
+		"version": c.Version, "at": c.At.UTC().Format(time.RFC3339), "repos": repos, "error": c.Error}}}, "status")
+}
+
+// spec is what stands in the object of a project, without what goes without saying.
+func (p Project) spec() map[string]any {
+	repos := []any{}
+	for _, r := range p.Repos {
+		one := map[string]any{"name": r.Name}
+		if _, name, _ := strings.Cut(r.Name, "/"); r.Folder != "" && r.Folder != name {
+			one["folder"] = r.Folder
+		}
+		repos = append(repos, one)
+	}
+	spec := map[string]any{"repos": repos}
+	if p.Account != "" {
+		spec["account"] = p.Account
+	}
+	return spec
+}
+
+func (k *kubernetes) SaveProject(ctx context.Context, p Project) error {
+	spec := p.spec()
+	all := k.client.Resource(projects).Namespace(k.namespace)
+	if p.Version == "" {
+		return refused(k.create(ctx, projects, "Project", p.Name, spec))
+	}
+	for {
+		// Asked from the cluster itself, because our copy can be a moment old.
+		found, err := all.Get(ctx, p.Name, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			return Refused("this project was removed meanwhile")
+		}
+		if err != nil {
+			return err
+		}
+		var o projectObject
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(found.Object, &o); err != nil {
+			return err
+		}
+		if now := o.project(); now.Version != p.Version {
+			return Newer{now}
+		}
+		found.Object["spec"] = spec
+		_, err = all.Update(ctx, found, metav1.UpdateOptions{FieldManager: "towpath-page"})
+		if apierrors.IsConflict(err) && ctx.Err() == nil {
+			continue // it can be the status alone that changed
+		}
+		return refused(err)
+	}
+}
+
+func (k *kubernetes) RemoveProject(ctx context.Context, name string) error {
+	return refused(k.client.Resource(projects).Namespace(k.namespace).Delete(ctx, name, metav1.DeleteOptions{}))
+}
+
+func (k *kubernetes) AddThread(ctx context.Context, t Thread) error {
+	spec := map[string]any{"project": t.Project, "idea": t.Idea}
+	if t.Model != "" {
+		spec["model"] = t.Model
+	}
+	return refused(k.create(ctx, threads, "Thread", t.Name, spec))
+}
+
+func (k *kubernetes) CloseThread(ctx context.Context, name string) error {
+	_, err := k.client.Resource(threads).Namespace(k.namespace).Patch(ctx, name, types.MergePatchType, []byte(`{"spec":{"closed":true}}`), metav1.PatchOptions{FieldManager: "towpath-page"})
+	return refused(err)
+}
+
+func (k *kubernetes) create(ctx context.Context, kind schema.GroupVersionResource, what, name string, spec map[string]any) error {
+	_, err := k.client.Resource(kind).Namespace(k.namespace).Create(ctx, &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": group.String(), "kind": what, "metadata": map[string]any{"name": name}, "spec": spec}}, metav1.CreateOptions{FieldManager: "towpath-page"})
+	return err
+}
+
+// refused takes the words for the person out of what Kubernetes says when it refuses something. The rules, with their
+// words, stand in ../deploy/objects.yaml, so that they hold for everybody who writes such an object.
+func refused(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case apierrors.IsAlreadyExists(err):
+		return Refused("there is one with this name already")
+	case apierrors.IsNotFound(err):
+		return Refused("it is not there any more")
+	}
+	var said apierrors.APIStatus
+	if !apierrors.IsInvalid(err) || !errors.As(err, &said) || said.Status().Details == nil {
+		return err
+	}
+	var words []string
+	for _, c := range said.Status().Details.Causes {
+		text := c.Message
+		// Invalid value: "…": the words
+		if i := strings.LastIndex(text, `": `); i >= 0 {
+			text = text[i+3:]
+		}
+		text = strings.TrimPrefix(text, "Invalid value: ")
+		if c.Field == "metadata.name" {
+			text = "a name has small letters, digits and - only, and begins and ends with a letter or a digit"
+		}
+		if !slices.Contains(words, text) {
+			words = append(words, text)
+		}
+	}
+	if len(words) == 0 {
+		return err
+	}
+	return Refused(strings.Join(words, ". "))
 }

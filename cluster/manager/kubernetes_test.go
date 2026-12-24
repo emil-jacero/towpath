@@ -58,7 +58,7 @@ func soon(t *testing.T, what string, ask func() bool) {
 func TestProjectFromItsObject(t *testing.T) {
 	k, _ := cluster(t, object("Project", "opm", fields{"account": "acme", "repos": []any{fields{"name": "acme/cli"}, fields{"name": "acme/modules", "folder": "mods"}}}, fields{}))
 	got, there, err := k.Project(t.Context(), "opm")
-	want := Project{Name: "opm", Account: "acme", Repos: []Repo{{"acme/cli", "cli"}, {"acme/modules", "mods"}}}
+	want := Project{Name: "opm", Version: ".0", Checked: Checked{At: time.Time{}.UTC()}, Account: "acme", Repos: []Repo{{"acme/cli", "cli"}, {"acme/modules", "mods"}}}
 	if err != nil || !there || !reflect.DeepEqual(got, want) {
 		t.Errorf("%+v %v %v", got, there, err)
 	}

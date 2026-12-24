@@ -90,7 +90,8 @@ func (m *Manager) placeOf(l *live) place {
 }
 
 // read wakes a session so that a person can read what it asked. When all places for work are taken, it gets the one for
-// reading, and who had that sleeps again.
+// reading. Who had that sleeps again, but the person does not wait for it: that takes seconds, and waking does not. So
+// Substrate has one place more than sessions may keep.
 func (m *Manager) read(ctx context.Context, l *live, why string) error {
 	m.moves.Lock()
 	defer m.moves.Unlock()
@@ -103,18 +104,48 @@ func (m *Manager) read(ctx context.Context, l *live, why string) error {
 	if free && m.Memory() {
 		return m.wake(ctx, l, working, why)
 	}
-	for _, other := range m.all() {
-		if m.placeOf(other) != reading {
-			continue
+	stay := 0
+	if m.Memory() {
+		stay = 1
+	}
+	if err := m.readers(ctx, stay); err != nil {
+		return err
+	}
+	if err := m.wake(ctx, l, reading, why); err != nil {
+		return err
+	}
+	go func() {
+		m.moves.Lock()
+		defer m.moves.Unlock()
+		if err := m.readers(context.Background(), 1); err != nil && !errors.Is(err, errFull) { // else at the next turn
+			log.Print(err)
 		}
-		if err := m.sleep(ctx, other, func() bool { return true }); err != nil {
+	}()
+	return nil
+}
+
+// readers puts sessions that are only read to sleep until no more than `stay` are left, first who was opened first. The
+// caller holds m.moves.
+func (m *Manager) readers(ctx context.Context, stay int) error {
+	var read []*live
+	m.mu.Lock()
+	over := m.taken(reading) - stay
+	for _, l := range m.sorted() {
+		if l.place == reading {
+			read = append(read, l)
+		}
+	}
+	slices.SortStableFunc(read, func(a, b *live) int { return a.got.Compare(b.got) })
+	m.mu.Unlock()
+	for _, l := range read[:max(0, min(over, len(read)))] {
+		if err := m.sleep(ctx, l, func() bool { return true }); err != nil {
 			return err
 		}
-		if m.placeOf(other) == reading {
+		if m.placeOf(l) == reading {
 			return errFull
 		}
 	}
-	return m.wake(ctx, l, reading, why)
+	return nil
 }
 
 // answer says whether an answer may go to a session now, which has to work then. If not, the session waits for a place,

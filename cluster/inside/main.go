@@ -27,7 +27,7 @@ func main() {
 			log.Print("inside hook: ", err)
 		}
 	case len(os.Args) == 2 && os.Args[1] == "serve":
-		s := &server{home: home, state: state, run: command}
+		s := &server{home: home, state: state, run: command, terminal: newTerminal(), api: "https://api.github.com", raw: "https://raw.githubusercontent.com"}
 		log.Fatal(http.ListenAndServe(env("INSIDE_LISTEN", ":80"), s.routes()))
 	default:
 		log.Fatal("usage: inside serve | hook")

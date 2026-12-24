@@ -29,6 +29,8 @@ type State struct {
 	Thread    string   `json:"thread,omitempty"`    // the name that the session gave its thread
 	Phase     string   `json:"phase,omitempty"`     // Idea, Build, Verify, Ship or Lead
 	Questions int      `json:"questions,omitempty"` // how many conversations wait for the person
+	Talk      string   `json:"talk,omitempty"`      // the conversation to open: one that waits, else the newest
+	Terminal  bool     `json:"terminal,omitempty"`  // somebody looks at the terminal
 	Notes     []string `json:"notes,omitempty"`     // what went wrong at the start and did not stop it
 }
 
@@ -86,7 +88,7 @@ func (f stateFile) event(in io.Reader) error {
 	switch e.Event {
 	case "StopFailure":
 		return f.write(State{State: "failed", Step: "turn", Error: e.Said})
-	case "Stop":
+	case "Stop", "SessionEnd":
 		next = "idle"
 	case "SessionStart":
 		// It also comes when Claude Code makes its memory shorter in the middle of its work, and before it has read the first
@@ -131,32 +133,39 @@ func threadOf(home string) (name, now string) {
 	return name, now
 }
 
-// questions counts the conversations of this Inbox that wait for the person.
-func questions(port int) int {
+// questions counts the conversations of this Inbox that wait for the person, and names the one to open.
+func questions(port int) (n int, talk string) {
 	if port == 0 {
-		return 0
+		return 0, ""
 	}
 	res, err := (&http.Client{Timeout: 2 * time.Second}).Get("http://" + at("localhost", port) + "/api/inbox/threads")
 	if err != nil {
-		return 0
+		return 0, ""
 	}
 	defer res.Body.Close()
 	var list struct {
 		Sections []struct {
 			ID      string
-			Threads []json.RawMessage
+			Threads []struct {
+				ID string `json:"thread_id"`
+			}
 		}
 	}
 	if json.NewDecoder(res.Body).Decode(&list) != nil {
-		return 0
+		return 0, ""
 	}
-	n := 0
 	for _, s := range list.Sections {
-		if s.ID == "stopped" || s.ID == "holding" || s.ID == "waiting" {
-			n += len(s.Threads)
+		waits := s.ID == "stopped" || s.ID == "holding" || s.ID == "waiting"
+		for _, t := range s.Threads {
+			if waits && n == 0 || talk == "" {
+				talk = t.ID
+			}
+			if waits {
+				n++
+			}
 		}
 	}
-	return n
+	return n, talk
 }
 
 // commandRuns says whether a command of the session still runs, also one in the background. Claude Code starts each

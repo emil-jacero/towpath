@@ -35,17 +35,33 @@ apiVersion: v1
 kind: ServiceAccount
 metadata: {name: manager, namespace: towpath}
 ---
-# The manager reads and changes projects and threads, and nothing else in the cluster.
+# The manager reads and changes projects and threads, and notes what it knows of the accounts.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata: {name: manager, namespace: towpath}
 rules:
 - {apiGroups: [towpath.jacero.se], resources: [projects, threads], verbs: [get, list, watch, create, update, patch, delete]}
 - {apiGroups: [towpath.jacero.se], resources: [projects/status, threads/status], verbs: [get, update, patch]}
+- {apiGroups: [""], resources: [configmaps], verbs: [create]}
+- {apiGroups: [""], resources: [configmaps], resourceNames: [accounts], verbs: [get, patch]}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata: {name: manager, namespace: towpath}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: manager}
+subjects: [{kind: ServiceAccount, name: manager, namespace: towpath}]
+---
+# It puts tokens in and takes them away, and can read none: not even `update` or `patch` is here, because they answer with
+# what stands there.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: manager, namespace: towpath-tokens}
+rules:
+- {apiGroups: [""], resources: [secrets], verbs: [create, delete]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: manager, namespace: towpath-tokens}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: manager}
 subjects: [{kind: ServiceAccount, name: manager, namespace: towpath}]
 ---
@@ -62,7 +78,7 @@ data:
   egress.json: |
     {"rules": [
       {"https": {"hostnames": ["api.anthropic.com"], "effects": {"replaceHeaders": [
-        {"header": "Authorization", "prefix": "Bearer ", "credentialUri": "ate-secret://k8s.io/default/towpath-tokens/tokens/claude"}]}}},
+        {"header": "Authorization", "prefix": "Bearer ", "credentialUri": "ate-secret://k8s.io/default/towpath-tokens/claude/token"}]}}},
       {"tls_passthrough": {"hostnames": ["*"], "ports": {"numbers": [443]}}}
     ]}
 ---
@@ -103,7 +119,7 @@ spec:
         volumeMounts: [{name: data, mountPath: /data}]
       - name: manager
         image: ${pod_image}
-        command: [manager, -template, "${template}", -idle, "${idle}", -places, "${places}", -memory, "${memory}"]
+        command: [manager, -template, "${template}", -idle, "${idle}", -places, "${places}", -memory, "${memory}", "${who}", -inbox-url, "${inbox_url}", -version, "${version}"]
         env: *env
         securityContext: *locked
         resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 512Mi}}

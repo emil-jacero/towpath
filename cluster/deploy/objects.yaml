@@ -61,6 +61,26 @@ spec:
           status:
             type: object
             properties:
+              checked:
+                type: object
+                description: What GitHub said of the repos, asked from a sandbox as a session would ask.
+                properties:
+                  version: {type: string, description: Of the project that was looked at.}
+                  at: {type: string, format: date-time}
+                  error: {type: string, description: Why nothing could be found out.}
+                  repos:
+                    type: array
+                    items:
+                      type: object
+                      required: [name]
+                      properties:
+                        name: {type: string}
+                        clone: {type: boolean, description: A session can clone it.}
+                        push: {type: boolean, description: A session can push to it.}
+                        branch: {type: string, description: The main branch.}
+                        guarded: {type: string, enum: ["yes", "no", unknown], description: Whether the main branch takes changes only by a rule.}
+                        setup: {type: string, description: The command of its towpath.toml that prepares it.}
+                        error: {type: string, description: Why a session cannot work with it.}
               observedGeneration: {type: integer, format: int64}
               conditions:
                 type: array
@@ -148,3 +168,5 @@ spec:
               sandbox: {type: string, description: Its name in Substrate.}
               port: {type: integer, description: The port in the pod of the manager that leads to the Inbox of the session.}
               linked: {type: boolean}
+              questions: {type: integer, description: How many conversations wait for the person.}
+              talk: {type: string, description: The conversation of the Inbox to open.}

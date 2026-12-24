@@ -21,10 +21,11 @@ import (
 
 // Start is what the manager sends to begin a thread. No field takes a token.
 type Start struct {
-	Project   string `json:"project"`    // its name, also the name of this computer in the Inbox of the cluster
-	Repos     []Repo `json:"repos"`      // one or more
-	Idea      string `json:"idea"`       // the words of the person
-	InboxPort int    `json:"inbox_port"` // the port that the Inbox of the cluster links to
+	Project   string `json:"project"`             // its name, also the name of this computer in the Inbox of the cluster
+	Repos     []Repo `json:"repos"`               // one or more
+	Idea      string `json:"idea"`                // the words of the person
+	InboxPort int    `json:"inbox_port"`          // the port that the Inbox of the cluster links to
+	InboxURL  string `json:"inbox_url,omitempty"` // where the person opens that Inbox, for the links that the session hands out
 	Model     string `json:"model,omitempty"`
 }
 
@@ -38,7 +39,9 @@ type server struct {
 	home  string
 	state stateFile
 	// run runs a program to its end and gives back what it printed. Tests put a stand-in here.
-	run func(ctx context.Context, dir string, argv ...string) (string, error)
+	run      func(ctx context.Context, dir string, argv ...string) (string, error)
+	terminal *terminal
+	api, raw string // of GitHub
 
 	mu    sync.Mutex
 	inbox http.Handler
@@ -52,6 +55,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /start", s.start)
 	mux.HandleFunc("GET /state", s.getState)
 	mux.HandleFunc("POST /offer", s.offer)
+	mux.HandleFunc("POST /check", s.check)
+	mux.Handle("GET /terminal/ws", s.terminal)
 	// Only the door for linked computers. The window of this Inbox would let the caller answer as the person.
 	mux.HandleFunc("/api/inbox/device/", s.toInbox)
 	return mux
@@ -135,14 +140,20 @@ func (s *server) getState(w http.ResponseWriter, _ *http.Request) {
 		now.Step = "" // only the hooks need to know
 	}
 	now.Thread, now.Phase = threadOf(s.home)
-	now.Questions = questions(port)
+	now.Questions, now.Talk = questions(port)
+	now.Terminal = s.terminal.open.Load() > 0
 	runs := commandRuns("/proc")
 	if now.State == "idle" && runs {
 		now.State = "works"
 	}
-	now.Busy = runs || now.State == "works" || now.State == "starting"
+	now.Busy = runs || now.Terminal || now.State == "works" || now.State == "starting"
 	answer(w, 200, now)
 }
+
+// goesOn runs Claude Code with the first words. A person can end it in the terminal, and must not lose the session by that.
+const goesOn = `words=$1; shift
+claude "$@" -- "$words"
+while printf '\nClaude Code has ended. Press Enter to go on in the same conversation. ' && read -r _; do claude --continue "$@"; done`
 
 // begin does the steps of a start, one after the other. The last one hands over to the hooks of Claude Code.
 func (s *server) begin(in Start) {
@@ -168,17 +179,23 @@ func (s *server) begin(in Start) {
 		steps = append(steps, step{"setup " + r.Folder, func(ctx context.Context) error { return s.setUp(ctx, r.Folder, filepath.Join(top, r.Folder)) }})
 	}
 	steps = append(steps, step{"inbox", func(ctx context.Context) error {
+		if in.InboxURL != "" {
+			if err := set(filepath.Join(s.home, ".plannotator", "config.json"), "inboxPublicUrl", in.InboxURL); err != nil {
+				return err
+			}
+		}
 		_, err := s.run(ctx, s.home, "plannotator", "inbox", "--open", "--no-connect")
 		return err
 	}}, step{"session", func(ctx context.Context) error {
 		if err := trust(filepath.Join(s.home, ".claude.json"), work); err != nil {
 			return err
 		}
-		argv := []string{"tmux", "new-session", "-d", "-s", "towpath", "-x", "160", "-y", "48", "-c", work, "claude", "--permission-mode", "auto"}
+		argv := []string{"tmux", "new-session", "-d", "-s", "towpath", "-x", "160", "-y", "48", "-c", work,
+			"bash", "-c", goesOn, "session", s.firstWords(in), "--permission-mode", "auto"}
 		if in.Model != "" {
 			argv = append(argv, "--model", in.Model)
 		}
-		_, err := s.run(ctx, work, append(argv, "--", s.firstWords(in))...)
+		_, err := s.run(ctx, work, argv...)
 		return err
 	}})
 	os.Setenv("PLANNOTATOR_MACHINE_NAME", in.Project)
@@ -245,6 +262,25 @@ func (s *server) fetchClaude(ctx context.Context) error {
 	}
 	_, err := s.run(ctx, s.home, "npm", "install", "--global", "--no-fund", "--no-audit", "--loglevel=error", "@anthropic-ai/claude-code@"+version)
 	return err
+}
+
+// set changes one setting in a file of JSON.
+func set(file, name string, value any) error {
+	all := map[string]any{}
+	if data, err := os.ReadFile(file); err == nil {
+		if err := json.Unmarshal(data, &all); err != nil {
+			return fmt.Errorf("%s: %w", file, err)
+		}
+	}
+	all[name] = value
+	data, err := json.Marshal(all)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(file, data, 0o600)
 }
 
 // trust notes that the person trusts the folder, because nobody can answer Claude Code's question about it here.

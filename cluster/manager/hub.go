@@ -27,6 +27,8 @@ type Hub interface {
 	Run() string
 	// Poke lets the Inbox look at once whether a thread is there, and not at its next knock.
 	Poke(port int)
+	// Port finds the thread that the Inbox knows under this id. Zero: none.
+	Port(id string) int
 }
 
 // Held is what waits for a session that is away.
@@ -95,9 +97,25 @@ func (dir inbox) Poke(port int) {
 
 // link finds the id of the thread that is linked at a port, or nothing.
 func (dir inbox) link(port int) (string, error) {
+	all, err := dir.links()
+	return all[port], err
+}
+
+func (dir inbox) Port(id string) int {
+	all, _ := dir.links()
+	for port, one := range all {
+		if one == id {
+			return port
+		}
+	}
+	return 0
+}
+
+// links are the ids of all threads that are linked, by their ports.
+func (dir inbox) links() (map[int]string, error) {
 	data, err := os.ReadFile(filepath.Join(string(dir), "inbox", "machines.json"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil
+		return nil, nil
 	}
 	var known struct {
 		Links []struct {
@@ -109,14 +127,15 @@ func (dir inbox) link(port int) (string, error) {
 		err = json.Unmarshal(data, &known)
 	}
 	if err != nil {
-		return "", fmt.Errorf("the links of the Inbox cannot be read: %w", err)
+		return nil, fmt.Errorf("the links of the Inbox cannot be read: %w", err)
 	}
+	all := map[int]string{}
 	for _, l := range known.Links {
-		if strings.HasSuffix(l.Transport.URL, ":"+strconv.Itoa(port)) {
-			return filepath.Base(l.ID), nil
+		if port, err := strconv.Atoi(l.Transport.URL[strings.LastIndex(l.Transport.URL, ":")+1:]); err == nil && all[port] == "" {
+			all[port] = filepath.Base(l.ID)
 		}
 	}
-	return "", nil
+	return all, nil
 }
 
 // Held reads what the Inbox keeps for a computer that is away: one line for each change of an entry, and the last line of

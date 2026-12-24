@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -24,7 +26,7 @@ func box(t *testing.T, fail string) (*server, *httptest.Server, func() []string)
 	t.Setenv("PLANNOTATOR_INBOX_PORT", "")
 	var mu sync.Mutex
 	var ran []string
-	s := &server{home: home, state: stateFile(filepath.Join(home, ".inside", "state.json")),
+	s := &server{home: home, state: stateFile(filepath.Join(home, ".inside", "state.json")), terminal: newTerminal(),
 		run: func(_ context.Context, _ string, argv ...string) (string, error) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -101,7 +103,7 @@ func TestStartRunsOnce(t *testing.T) {
 	got := ran()
 	if len(got) != 6 || !strings.HasPrefix(got[0], "git clone") || !strings.HasSuffix(got[0], "/work/house/r") || !strings.Contains(got[1], "claude-code@1.2.3") ||
 		!strings.HasSuffix(got[2], "repo.py setup") || !strings.HasPrefix(got[3], "bash -c") || !strings.Contains(got[4], "inbox --open") ||
-		!strings.Contains(got[5], "-c "+filepath.Join(s.home, "work/house/r")) || !strings.HasSuffix(got[5], "-- /towpath-idea a door") {
+		!strings.Contains(got[5], "-c "+filepath.Join(s.home, "work/house/r")) || !strings.HasSuffix(got[5], "session /towpath-idea a door --permission-mode auto") {
 		t.Errorf("ran %q", got)
 	}
 	data, _ := os.ReadFile(filepath.Join(s.home, ".claude.json"))
@@ -200,7 +202,7 @@ func TestOnlyTheDoorOfTheInbox(t *testing.T) {
 
 func TestSeveralRepos(t *testing.T) {
 	two := strings.Replace(good, `}]`, `},{"url":"https://github.com/x/s","folder":"garden"}]`, 1)
-	s, web, ran := box(t, "bash -c")
+	s, web, ran := box(t, "bash -c run this")
 	if code, said := call(t, "POST", web.URL+"/start", two); code != 202 {
 		t.Fatal(code, said)
 	}
@@ -211,7 +213,7 @@ func TestSeveralRepos(t *testing.T) {
 	if !strings.HasSuffix(got[1], "https://github.com/x/s "+filepath.Join(s.home, "work/house/garden")) {
 		t.Errorf("the second repo: %q", got[1])
 	}
-	if !strings.Contains(last, "-c "+filepath.Join(s.home, "work/house")+" claude") {
+	if !strings.Contains(last, "-c "+filepath.Join(s.home, "work/house")+" bash") {
 		t.Errorf("the session does not stand above the repos: %q", last)
 	}
 	// Both setups failed. The session starts, and it and the manager are told.
@@ -241,11 +243,110 @@ func TestThreadOf(t *testing.T) {
 
 func TestQuestions(t *testing.T) {
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, `{"sections":[{"id":"stopped","threads":[{}]},{"id":"waiting","threads":[{},{}]},{"id":"quiet","threads":[{}]}]}`)
+		_, _ = io.WriteString(w, `{"sections":[{"id":"quiet","threads":[{"thread_id":"q"}]},{"id":"stopped","threads":[{"thread_id":"s"}]},{"id":"waiting","threads":[{"thread_id":"w"},{"thread_id":"v"}]}]}`)
 	}))
 	defer web.Close()
 	port, _ := strconv.Atoi(web.URL[strings.LastIndex(web.URL, ":")+1:])
-	if n := questions(port); n != 3 {
-		t.Error(n)
+	if n, talk := questions(port); n != 3 || talk != "s" {
+		t.Error(n, talk)
+	}
+}
+
+func TestTerminalStartsOnceAndKeepsTheSessionAwake(t *testing.T) {
+	s, web, _ := box(t, "")
+	hold, starts := make(chan struct{}), 0
+	gotty := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ws" {
+			if r.Header.Get("Origin") != "" {
+				t.Error("GoTTY would refuse a connection that names another place")
+			}
+			<-hold
+		}
+	}))
+	defer gotty.Close()
+	s.terminal.port = gotty.Listener.Addr().(*net.TCPAddr).Port
+	s.terminal.start = func() error { starts++; gotty.Start(); <-hold; return nil }
+	done := make(chan int, 2)
+	for range 2 {
+		go func() {
+			req, _ := http.NewRequest("GET", web.URL+"/terminal/ws", nil)
+			req.Header.Set("Origin", "https://page.example")
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				done <- 0
+				return
+			}
+			res.Body.Close()
+			done <- res.StatusCode
+		}()
+	}
+	for end := time.Now().Add(5 * time.Second); s.terminal.open.Load() < 2 && time.Now().Before(end); time.Sleep(time.Millisecond) {
+	}
+	if _, body := call(t, "GET", web.URL+"/state", ""); !strings.Contains(body, `"terminal":true`) || !strings.Contains(body, `"busy":true`) {
+		t.Error(body)
+	}
+	close(hold)
+	if a, b := <-done, <-done; a != 200 || b != 200 || starts != 1 {
+		t.Error(a, b, starts)
+	}
+	if _, body := call(t, "GET", web.URL+"/state", ""); strings.Contains(body, `"terminal":true`) {
+		t.Error(body)
+	}
+}
+
+func TestCheckSaysWhatASessionCanDo(t *testing.T) {
+	s, web, _ := box(t, "")
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		say := map[string]string{
+			"/repos/o/mine":                      `{"default_branch":"main","permissions":{"push":true}}`,
+			"/repos/o/mine/rules/branches/main":  `[{"type":"deletion"},{"type":"pull_request"}]`,
+			"/repos/o/mine/branches/main":        `{"protected":false}`,
+			"/repos/o/bare":                      `{"default_branch":"trunk","permissions":{"push":true}}`,
+			"/repos/o/bare/rules/branches/trunk": `[]`,
+			"/repos/o/bare/branches/trunk":       `{"protected":false}`,
+			"/repos/o/shut":                      `{"default_branch":"main","permissions":{"push":false}}`,
+		}[r.URL.Path]
+		if say == "" {
+			w.WriteHeader(404)
+			say = `{"message":"Not Found"}`
+		}
+		_, _ = io.WriteString(w, say)
+	}))
+	defer hub.Close()
+	s.api = hub.URL
+	_, body := call(t, "POST", web.URL+"/check", `{"repos":["o/mine","o/bare","o/shut","o/none"],"login":true}`)
+	want := `[{"name":"o/mine","clone":true,"push":true,"branch":"main","guarded":"yes"},{"name":"o/bare","clone":true,"push":true,"branch":"trunk","guarded":"no"},` +
+		`{"name":"o/shut","clone":true,"push":false,"branch":"main","guarded":"unknown"},{"name":"o/none","clone":false,"push":false,"error":"GitHub does not know it, or this account may not see it"}]`
+	if strings.TrimSpace(body) != want {
+		t.Error(body)
+	}
+	// Without an account git is asked, and GitHub's API may refuse for this hour.
+	s.api, s.raw = hub.URL+"/none", hub.URL+"/none"
+	s.run = func(_ context.Context, _ string, argv ...string) (string, error) {
+		if strings.Contains(strings.Join(argv, " "), "o/none") {
+			return "", errors.New("authentication failed")
+		}
+		return "ref: refs/heads/trunk\tHEAD\n1234\tHEAD\n", nil
+	}
+	_, body = call(t, "POST", web.URL+"/check", `{"repos":["o/open","o/none"]}`)
+	want = `[{"name":"o/open","clone":true,"push":false,"branch":"trunk","guarded":"unknown"},{"name":"o/none","clone":false,"push":false,"error":"GitHub does not know it, or it is private and the project names no account"}]`
+	if strings.TrimSpace(body) != want {
+		t.Error(body)
+	}
+	if code, _ := call(t, "POST", web.URL+"/check", `{"repos":["../../user"]}`); code != 400 {
+		t.Error(code)
+	}
+}
+
+func TestSessionCanBeEndedAndGoesOn(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nfor a; do printf '<%s>' \"$a\"; done; echo\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c := exec.Command("bash", "-c", goesOn, "session", "-- say \"hi\"\n$HOME", "--model", "opus")
+	c.Env, c.Stdin = []string{"PATH=" + bin + ":/usr/bin:/bin"}, strings.NewReader("\n")
+	out, _ := c.Output()
+	if said := string(out); !strings.HasPrefix(said, "<--model><opus><--><-- say \"hi\"\n$HOME>\n") || strings.Count(said, "<--continue><--model><opus>\n") != 1 {
+		t.Errorf("%q", said)
 	}
 }

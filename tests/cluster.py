@@ -74,11 +74,18 @@ class Words(Case):
 
 class Tokens(Case):
     def refused(self, words):
-        self.fake(lambda argv: cluster.Failed("no git folder") if argv[0] == "git" else "")
+        self.fake(lambda argv: cluster.Failed("not there") if argv[0] == "git" or "get" in argv else "")
         code, said = self.main("deploy", "--here")
         self.assertEqual(code, 2)
         self.assertIn(words, said)
-        self.assertFalse([c for c in self.calls if c[0][0] != "git"], "something was done")
+        self.assertFalse([c for c in self.calls if c[0][0] != "git" and "get" not in c[0]], "something was done")
+
+    def test_not_needed_when_one_is_there(self):
+        self.fake()
+        done = []
+        cluster.UP, cluster.DEPLOY = [Parts.Part("a", True, done)], [cluster.Tokens(), Parts.Part("b", False, done)]
+        self.assertEqual((self.main("deploy", "--here")[0], done), (0, ["b"]))
+        self.assertFalse([c for c in self.calls if "apply" in c[0]], "the token that was entered on the page was replaced")
 
     def test_missing(self):
         self.refused("is not there")
@@ -100,6 +107,8 @@ class Tokens(Case):
     def test_in_git(self):
         self.secrets(f'claude = "{TOKEN}"\n')
         subprocess.run(["git", "init", "-q", cluster.CONFIG], check=True)
+        self.addCleanup(setattr, cluster.Tokens, "ok", cluster.Tokens.ok)
+        cluster.Tokens.ok = lambda _: False
         cluster.need = lambda *_: None
         code, said = self.main("deploy", "--here")
         self.assertEqual(code, 2)
@@ -222,7 +231,7 @@ class Rights(Case):
 
 class Files(Case):
     def test_all_values_are_known(self):
-        values = dict(workers=4, places=3, memory=1, memory_bytes=1, idle="5m", storage_class="", pod_image="p", sandbox_image="s", template="t")
+        values = dict(workers=4, places=3, memory=1, memory_bytes=1, idle="5m", who="-open", inbox_url="u", version="v", storage_class="", pod_image="p", sandbox_image="s", template="t")
         for name in ("deploy/towpath.yaml", "deploy/template.yaml"):
             self.assertNotIn("${", cluster.fill(name, **values))
         for part in cluster.UP + cluster.DEPLOY:

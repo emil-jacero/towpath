@@ -8,5 +8,6 @@ top=$(cd "$here/../.." && pwd)
 exec docker build --progress "${PROGRESS:-quiet}" --target "$1" --tag "$2" --file "$here/Dockerfile" \
   --build-arg GO="$go_image" --build-arg DEBIAN="$base_image" --build-arg NODE="$node_image" --build-arg CLAUDE="$claude" \
   --build-arg GIT="$git" --build-arg GIT_SHA256="$git_sha256" --build-arg MISE="$mise" --build-arg MISE_SHA256="$mise_sha256" \
+  --build-arg GOTTY="$gotty" --build-arg GOTTY_SHA256="$gotty_sha256" \
   --build-arg PLANNOTATOR="$plannotator" --build-arg PLANNOTATOR_SHA256="$plannotator_sha256" --build-arg PLANNOTATOR_COMMIT="$plannotator_commit" \
   "$top"
