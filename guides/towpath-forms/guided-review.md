@@ -1,6 +1,6 @@
 # A guided review
 
-The person reads it to see where a fault would hurt, and to say whether the result is right. So it leads them to the risk first, and tells them where they can stop. How it is sent, and what their verdict means, stands in [the message form](message.md#the-two-gates).
+The person reads it to see where a fault would hurt, and to say whether the result is right. So it leads them to the risk first, and tells them where they can stop. How it is sent, and what their verdict means, stands in [the message form](message.md#a-guided-review).
 
 `plannotator inbox call get_guide_brief '{}'` gives the fields of a guide. Where it says something else than this form, this form counts.
 

@@ -22,7 +22,7 @@ At `autonomy = full` the message goes out all the same, before anything is built
 
 **Gate 2, the result.** The message is the summary, and it names the version that would go out. How the person says yes depends on who does the last act:
 
-- **They do:** the act stands in the message as a button, because what cannot be taken back is done by their own hand. The command stands there exactly as it will run, with that version in it. Their press is the yes. A button has no terminal, and neither has a command typed after `!` in Claude Code, so choose a form of the command that asks nothing.
+- **They do:** the act stands in the message as a button, because what cannot be taken back is done by their own hand. The command stands there exactly as it will run, with that version in it. Their press is the yes. A button has no terminal, and neither has a command typed after `!` in Claude Code, so choose a form of the command that asks nothing. With several guided reviews the button comes later, as said [below](#a-guided-review).
 - **You do:** the message ends with a question: bring it out, or not yet. With a guided review it has no question, because the review asks for the verdict.
 
 ````markdown
@@ -40,9 +40,26 @@ A push to the main branch, or of a tag, needs another form, because the button c
 
 What it printed comes back as a reply. An act that no command can do, such as sending a letter, is a `:::action` instead: what to do in the first line, then why. With no Plannotator, write the command in the chat for the person to run.
 
-**A guided review** goes with the summary in one message: `plannotator inbox call submit_guide` instead of `send_message`, with the summary as `body` and `review: true`. [Its own form](guided-review.md) says how it is written and cut, and when a change comes as several reviews. The verdict and the comments come back as a reply.
+## A guided review
 
-- **After a change** the second review may show only what changed since the first one. Its message names the new version, because the yes holds for all of it.
-- **When `review` is refused,** the person has "Code review" switched off in the settings of the Inbox. Send the guide without it, and end the message with the question or the button.
-- When the last act is theirs, the button stands in the same message, and an approval without a press does nothing yet: say so there.
+It goes with the summary in one message: `plannotator inbox call submit_guide` instead of `send_message`, with the summary as `body` and `review: true`. [Its own form](guided-review.md) says how it is written and cut, and when a change comes as several. Each verdict and its comments come back as a reply.
+
+**One review:** when the last act is theirs, the button stands in the same message. Their press is the yes, also when they did not open the review. An approval without a press does nothing yet: say so there.
+
+**Several reviews** go out one right after the other. The first message holds the summary, and says how many reviews there are and that the button, or what you do, comes after the last verdict. The others say in one line what they cover.
+
+- **No button before the last verdict.** The yes is there when each review is approved, each for the files as they would go out now, and no comment is left that asks for a change. Then send at once, without being asked, one short message: what is approved, the version, and the button. When the last act is yours, do it then.
+- **A verdict that is missing is not a yes.** Wait for it. When they ask why there is no button, name the reviews that are open.
+
+**When a comment asks for a change,** also one that came with an approval, deal with it before anything goes out.
+
+- **Several reviews:** go on with the open ones, and make the changes together when all verdicts are there, unless a comment makes the others worthless. Then only the kinds in which a file changed since they were last shown get a new review, of [what changed](guided-review.md#the-patch). For the others the approval goes on holding. Name in the message the new version, the kinds that come again, and the ones that do not.
+- **One review:** the new version comes with a new review of what changed and a new button. The old button of a pull request then merges nothing, because it names the old version. The button of a push still works, so say plainly that the old one must not be pressed.
+- **When they pressed before you read the comment,** the work is out. Say so, and propose the change as work of its own.
+
+Plannotator adds words of its own to a verdict. "Nothing in it blocks the change" stands under every approval with a comment: read the comment itself. The instructions `review-recheck` come with every request for changes: where they say something else than this form, this form counts.
+
+**When there can be no verdict:**
+
+- `review` is refused when "Code review" is switched off in the settings of the Inbox. Send the guides without it. The question or the button then stands in the last message that you send with them, and their answer or press is the yes to all of it.
 - With no Plannotator, the summary alone goes to the chat.
