@@ -48,7 +48,7 @@ It goes with the summary in one message: `plannotator inbox call submit_guide` i
 
 **Several reviews** go out one right after the other. The first message holds the summary, and says how many reviews there are and that the button, or what you do, comes when all are approved. The others say in one line what they cover.
 
-- **No button before the last verdict.** A request for changes is a verdict too, and no yes. The yes is there when each review is approved, each for the files as they would go out now, and no comment is left that asks for a change. Then send at once, without being asked, one short message: what is approved, the version, and the button. When the last act is yours, do it then.
+- **No button before the last verdict.** A request for changes is a verdict too, and no yes. The yes is there when each review is approved, each for its files as this work last changed them, and no comment is left that asks for a change. Then send at once, without being asked, one short message: what is approved, the version, and the button. When the last act is yours, do it then.
 - **A verdict that is missing is not a yes.** Wait for it. When they ask why there is no button, name the reviews that are open.
 
 **When a comment asks for a change,** also one that came with an approval, deal with it before anything goes out.
