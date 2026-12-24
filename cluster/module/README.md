@@ -12,7 +12,7 @@ Claude Code in a sandbox of its own. For a throwaway cluster on your own compute
   cluster. The page tries it and warns.
 - **[OPM](https://opmodel.dev) on your computer.** It was tried with 1.0.0-beta.18.
 - **The two images** in a registry that the cluster reaches. `cluster/images/build pod <name>` and `cluster/images/build sandbox <name>`
-  make them. No image holds a token, and the one for sandboxes holds Claude Code, whose license does not let you give it on. Keep that registry private.
+  make them. Neither holds a token or Claude Code, which each sandbox fetches from its makers.
 
 ## Put it in
 
