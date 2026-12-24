@@ -135,12 +135,13 @@ A helper is a second agent that the agent starts for one job. It begins without 
 
 | Field | Values | Default | Description |
 | --- | --- | --- | --- |
-| `helpers` | `"none"` | | The agent that you talk with does everything, the checks too. The report says that nobody looked with fresh eyes |
-| | `"checks"` | yes | It builds. Two helpers check the result, one against the plan, and one by using it |
+| `helpers` | `"none"` | | The agent that you talk with does everything, the checks too. The report says that nobody looked with fresh eyes, and no second agent checks a guided review |
+| | `"checks"` | yes | It builds. Two helpers check the result, one against the plan, and one by using it. One more holds each guided review against the change before you get it. The two values below do that too |
 | | `"build"` | | Another helper builds, and one more repairs what the checks find |
 | | `"pieces"` | | One helper for each piece of the plan, one after the other, one for the repairs, and one for each larger search in Idea. The searches can run at the same time |
 
 - **More helpers** take longer and cost more, because each one reads the plan again. With `"build"` and `"pieces"`, the conversation that you have stays smaller, which is meant for long work. In one trial of a small change, one run for each value, `"none"` took 12 minutes, `"checks"` 14, `"build"` 23 and `"pieces"` 44, and `"pieces"` cost three times as much as `"none"`.
+- **The check of a guided review** took 3 minutes for a small change and 16 for a large one, with 110,000 to 190,000 tokens each time. It has the model and the effort of `verify`, where they are named.
 - **Fewer helpers** are quicker and cheaper. With `"none"`, the one who built the work also checks it, and sees less of its own faults.
 - A model or an effort that is named [for a phase](#kindbuild-kindverify) always means that a helper does that phase, also with `"none"` and `"checks"`. The value `"session"` there takes such a name away, for a kind of work or for one thread.
 - [The guards](guards.md) hold in helpers too.

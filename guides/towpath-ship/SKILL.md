@@ -51,7 +51,7 @@ When the thread has a pull request, push the final version to it, give it the su
 
 What the person gets is said by `ship.review` in the settings:
 
-- **`guided`:** the summary, and with it a guided review of exactly the version that would go out, or up to three of them when the change is large. Work without changes in git gets the summary only.
+- **`guided`:** the summary, and with it a guided review of exactly the version that would go out, or up to three of them when the change is large. [A second agent checks each](../towpath-forms/guided-review.md#a-second-agent-checks-it) before it goes out. Work without changes in git gets the summary only.
 - **`approval`:** the summary.
 - **`automated`:** nothing before it is out, and the summary afterwards. This holds only when all of these are true. Else it is as `approval`, and the first line says why.
   - Verify left no fault that breaks the plan, and saw every point of "What must hold" in the way that the plan wants it proved.
