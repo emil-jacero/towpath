@@ -42,11 +42,11 @@ What it printed comes back as a reply. An act that no command can do, such as se
 
 ## A guided review
 
-It goes with the summary in one message: `plannotator inbox call submit_guide` instead of `send_message`, with the summary as `body` and `review: true`. [Its own form](guided-review.md) says how it is written and cut, and when a change comes as several. Each verdict and its comments come back as a reply. Whether it is one or several is settled by the first round: a change that began with several stays so, also when only one comes again.
+It goes with the summary in one message: `plannotator inbox call submit_guide` instead of `send_message`, with the summary as `body` and `review: true`. [Its own form](guided-review.md) says how it is written and cut, and when a change comes as several. Each verdict and its comments come back as a reply to the message of its review: hold the id against it, because an approval of an earlier round is no yes to a later one. Whether it is one or several is settled by the first round: a change that began with several stays so, also when only one comes again.
 
 **One review:** when the last act is theirs, the button stands in the same message. Their press is the yes, also when they did not open the review. An approval without a press does nothing yet: say so there.
 
-**Several reviews** go out one right after the other. The first message holds the summary, and says how many reviews there are and that the button, or what you do, comes after the last verdict. The others say in one line what they cover.
+**Several reviews** go out one right after the other. The first message holds the summary, and says how many reviews there are and that the button, or what you do, comes when all are approved. The others say in one line what they cover.
 
 - **No button before the last verdict.** A request for changes is a verdict too, and no yes. The yes is there when each review is approved, each for the files as they would go out now, and no comment is left that asks for a change. Then send at once, without being asked, one short message: what is approved, the version, and the button. When the last act is yours, do it then.
 - **A verdict that is missing is not a yes.** Wait for it. When they ask why there is no button, name the reviews that are open.
@@ -55,7 +55,7 @@ It goes with the summary in one message: `plannotator inbox call submit_guide` i
 
 - **Several reviews:** make the changes together when all verdicts are there, so that nothing moves under what they are reading. Answer the comment at once all the same: what you will do about it, and which open reviews it waits for. When they would rather have the change first, or when the comment makes the others worthless, make it now. Afterwards only the kinds in which this work changed a file since they were last shown get a new review, of [what changed](guided-review.md#the-patch). For the others the approval goes on holding. Name in the message the new version, the kinds that come again, and the ones that do not.
 - **One review:** the new version comes with a new review of what changed and a new button.
-- **A button that was sent already** works until the new version is pushed. After that, the one of a pull request merges nothing, because it names the old version. The one of a push still works. So when you answer the comment, say plainly that the old button must not be pressed.
+- **A button that was sent already** works until the new version is pushed. After that, the one of a pull request merges nothing, because it names the old version. The one of a push still works, and the one of a [large work](parts.md) still brings out every part that stands before the changed one. So when you answer the comment, say plainly that the old button must not be pressed.
 - **When they pressed before the new version was there,** the work is out. Say so, and propose the change as work of its own.
 
 Plannotator adds words of its own to a verdict. "Nothing in it blocks the change" stands under every approval with a comment: read the comment itself. The instructions `review-recheck` come with every request for changes: where they say something else than this form, this form counts.

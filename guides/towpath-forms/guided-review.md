@@ -27,7 +27,7 @@ A file that fits two kinds goes to the first of them, and one that fits none to 
 ```sh
 main=$(git merge-base <main branch> <version now>)
 before=$(git merge-tree --write-tree --no-messages <version before> $main | head -1)
-git diff $before <version now> -- <the files of the kind>
+git diff ${before:?a version is not there} <version now> -- <the files of the kind>
 ```
 
 A kind in which nothing changed there gets no new review. One that has files for the first time comes whole.
@@ -36,7 +36,7 @@ When Plannotator refuses a guide, nothing was sent. Mend what it names and send 
 
 ## What it says
 
-- **Title:** `<thread>: <what the change does>`. With several reviews it ends in `, code`, `, tests` or `, documentation`.
+- **Title:** `<thread>: <what the change does>`. With several reviews it ends in `, code`, `, tests` or `, documentation`. After remarks, `(round 2)` and so on stands after the name of the thread.
 - **Intent:** one line of 90 characters at most, because Plannotator shows it as a heading.
 - **Texts:** headings, bullets, bold, code marks and the box `> [!WARNING]`. Plannotator draws no table, no numbered list and no code block there, and no code marks inside bold.
 - **Short.** They read it beside the code, and a long text hides the risk again. The top has 200 words at most, its list of chapters not counted, and the text of a chapter 140, its part on the map included. What does not fit is left out, the least important first. Better one risk fewer than a line that only the writer understands.
