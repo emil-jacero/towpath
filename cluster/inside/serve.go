@@ -56,6 +56,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /state", s.getState)
 	mux.HandleFunc("POST /offer", s.offer)
 	mux.HandleFunc("POST /check", s.check)
+	mux.HandleFunc("POST /walls", s.walls)
 	mux.Handle("GET /terminal/ws", s.terminal)
 	// Only the door for linked computers. The window of this Inbox would let the caller answer as the person.
 	mux.HandleFunc("/api/inbox/device/", s.toInbox)

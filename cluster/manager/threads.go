@@ -463,7 +463,11 @@ func (m *Manager) ask(ctx context.Context, l *live, method, path string, body []
 }
 
 func (m *Manager) call(ctx context.Context, sandbox, method, path string, body []byte, into any) error {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	return m.callFor(ctx, 20*time.Second, sandbox, method, path, body, into)
+}
+
+func (m *Manager) callFor(ctx context.Context, long time.Duration, sandbox, method, path string, body []byte, into any) error {
+	ctx, cancel := context.WithTimeout(ctx, long)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, "http://inside"+path, bytes.NewReader(body))
 	if err != nil {

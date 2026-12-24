@@ -53,34 +53,46 @@ func (m *Manager) nextCheck(ctx context.Context) error {
 		if !m.Memory() {
 			return nil
 		}
-		m.moves.Lock()
-		m.mu.Lock()
-		switch waits := m.waiting(); {
-		case m.check.place != asleep:
-			// one at a time
-		case m.taken(working)+waits < m.Places:
-			m.check.place = working
-		case m.taken(reading) == 0:
-			m.check.place = reading
-		default:
-			waits = -1
-		}
-		mine := m.check.place != asleep && m.check.box == ""
-		if mine {
-			id := make([]byte, 8)
-			_, _ = rand.Read(id)
-			m.check.box = checkBox + hex.EncodeToString(id)
-			delete(m.check.again, p.Name)
-		}
-		box := m.check.box
-		m.mu.Unlock()
-		m.moves.Unlock()
+		box, mine := m.checkPlace(p.Name)
 		if mine {
 			go m.checkIn(ctx, box, p)
 		}
 		return nil
 	}
 	return nil
+}
+
+// checkPlace gives a check the place that no thread needs, and a name for its sandbox. One runs at a time.
+func (m *Manager) checkPlace(project string) (box string, mine bool) {
+	m.moves.Lock()
+	defer m.moves.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch waits := m.waiting(); {
+	case m.check.place != asleep:
+		return "", false
+	case m.taken(working)+waits < m.Places:
+		m.check.place = working
+	case m.taken(reading) == 0:
+		m.check.place = reading
+	default:
+		return "", false
+	}
+	id := make([]byte, 8)
+	_, _ = rand.Read(id)
+	m.check.box = checkBox + hex.EncodeToString(id)
+	delete(m.check.again, project)
+	return m.check.box, true
+}
+
+// checkEnds takes the sandbox of a check away, and gives its place back.
+func (m *Manager) checkEnds(ctx context.Context, box string) {
+	if err := m.boxes.Delete(context.WithoutCancel(ctx), box); err != nil {
+		log.Printf("the sandbox %s is left over: %v", box, err) // sweep takes it
+	}
+	m.mu.Lock()
+	m.check.place, m.check.box = asleep, ""
+	m.mu.Unlock()
 }
 
 // waiting counts the threads that want a place for work. The caller holds m.mu.
@@ -104,12 +116,7 @@ func (m *Manager) checkIn(ctx context.Context, box string, p Project) {
 	if err := m.store.SaveChecked(ctx, p.Name, c); err != nil {
 		log.Printf("project %s: %v", p.Name, err)
 	}
-	if err := m.boxes.Delete(context.WithoutCancel(ctx), box); err != nil {
-		log.Printf("the sandbox %s is left over: %v", box, err) // sweep takes it
-	}
-	m.mu.Lock()
-	m.check.place, m.check.box = asleep, ""
-	m.mu.Unlock()
+	m.checkEnds(ctx, box)
 }
 
 func (m *Manager) lookFrom(ctx context.Context, box string, p Project) (found []CheckedRepo, failed string) {
@@ -119,14 +126,7 @@ func (m *Manager) lookFrom(ctx context.Context, box string, p Project) (found []
 	}
 	body, err := json.Marshal(map[string]any{"repos": names, "login": p.Account != ""})
 	if err == nil {
-		err = m.boxes.Create(ctx, box, p.Account)
-	}
-	if err == nil {
-		err = m.boxes.Wake(ctx, box)
-	}
-	for began := time.Now(); errors.Is(err, errFull) && time.Since(began) < 4*m.Hold; {
-		time.Sleep(200 * time.Millisecond)
-		err = m.boxes.Wake(ctx, box)
+		err = m.checkStarts(ctx, box, p.Account)
 	}
 	if err == nil {
 		err = m.call(ctx, box, "POST", "/check", body, &found)
@@ -135,6 +135,54 @@ func (m *Manager) lookFrom(ctx context.Context, box string, p Project) (found []
 		return nil, "no sandbox could look at it: " + err.Error()
 	}
 	return found, ""
+}
+
+func (m *Manager) checkStarts(ctx context.Context, box, account string) error {
+	if err := m.boxes.Create(ctx, box, account); err != nil {
+		return err
+	}
+	err := m.boxes.Wake(ctx, box)
+	for began := time.Now(); errors.Is(err, errFull) && time.Since(began) < 4*m.Hold; {
+		time.Sleep(200 * time.Millisecond)
+		err = m.boxes.Wake(ctx, box)
+	}
+	return err
+}
+
+// Walls lets a sandbox try to get out, and to find a token. Without a thread it gets one of its own, and Claude Code asks
+// something there. What the sandbox says is passed on as it is: who asked knows which address may answer.
+func (m *Manager) Walls(ctx context.Context, thread, account string, targets []string) (said json.RawMessage, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	defer cancel()
+	body, err := json.Marshal(map[string]any{"targets": targets, "claude": thread == ""})
+	if err != nil {
+		return nil, err
+	}
+	if thread != "" {
+		m.mu.Lock()
+		l := m.threads[thread]
+		m.mu.Unlock()
+		if l == nil {
+			return nil, Refused("this thread is not open")
+		}
+		l.box.Lock() // so that it does not fall asleep meanwhile
+		defer l.box.Unlock()
+		if m.placeOf(l) == asleep {
+			return nil, Refused("this thread sleeps")
+		}
+		err = m.callFor(ctx, 4*time.Minute, l.Status.Sandbox, "POST", "/walls", body, &said)
+		return said, err
+	}
+	box, mine := m.checkPlace("")
+	if !mine {
+		return nil, Refused("all places are taken. Try again when one is free")
+	}
+	defer m.checkEnds(ctx, box)
+	if err := m.checkStarts(ctx, box, account); err != nil {
+		return nil, err
+	}
+	err = m.callFor(ctx, 4*time.Minute, box, "POST", "/walls", body, &said)
+	return said, err
 }
 
 // sweep removes what a check left behind that was cut off.

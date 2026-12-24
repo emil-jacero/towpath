@@ -34,7 +34,7 @@ Where the settings say `helpers = pieces`, give each larger search, such as read
 
 ## One thread, or a main thread with parts
 
-Most work is one thread with one agent, also a small change that touches two repos. When it is too large for one plan that a person reads in a few minutes, or when several repos each get work of their own, propose **a main thread with parts**: each part is one repo and one thing to look at, with a thread and an agent of its own. Say which of the two you propose and why. The person picks.
+Most work is one thread with one agent, also a small change that touches two repos. When it is too large for one plan that a person reads in a few minutes, or when several repos each get work of their own, propose **a main thread with parts**: each part is one repo and one thing to look at, with a thread and an agent of its own. Say which of the two you propose and why. The person picks. Where the variable `TOWPATH_ALONE` is set, the session runs in a sandbox of a cluster, and there are no parts there: propose one thread for the first piece, and that the person starts the others on the page.
 
 **Threads that exist already** can become parts, open ones and closed ones. When the idea names some, or you see that open threads of these repos belong to it, read their journals and plans, and propose which of them become which part. Look above all for what they say about each other: where two of them do not agree, that is a question for the person. Write nothing into their folders. Ask the person to close the sessions that still work on them, because two agents must not share a thread.
 

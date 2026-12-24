@@ -271,6 +271,37 @@ func TestProjectIsLookedAtOnceForEachVersion(t *testing.T) {
 	}
 }
 
+func TestWallsAreTriedInASandboxOfTheirOwn(t *testing.T) {
+	w := build(t)
+	_, s := pageOf(w, "")
+	try := func(body string) (int, string) { return send(t, "POST", s.URL+"/api/walls", body) }
+	if code, said := try(`{"targets":["a:1"]}`); code != 200 || said == "" {
+		t.Error(code, said)
+	}
+	if n := len(w.box.awake); n != 0 || w.check.place != asleep {
+		t.Errorf("%d sandboxes are left, and the check has place %d", n, w.check.place)
+	}
+	w.box.fail = "/walls"
+	if code, _ := try(`{"targets":["a:1"]}`); code == 200 || len(w.box.awake) != 0 {
+		t.Error("a try that failed gave", code, "and left", w.box.awake)
+	}
+	w.box.fail = ""
+	l := w.thread()
+	w.says(l, "works")
+	w.turns(1)
+	if code, said := try(`{"thread":"` + l.Name + `"}`); code != 200 {
+		t.Error("in the sandbox of a thread:", code, said)
+	}
+	if code, said := try(`{"thread":"nobody"}`); code == 200 || !strings.Contains(said, "not open") {
+		t.Error(code, said)
+	}
+	w.check.place = working
+	if code, said := try(`{}`); code == 200 || !strings.Contains(said, "all places are taken") {
+		t.Error("two at once:", code, said)
+	}
+	w.check.place = asleep
+}
+
 func TestTryAgain(t *testing.T) {
 	w := build(t)
 	l := w.thread()

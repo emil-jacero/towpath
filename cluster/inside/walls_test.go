@@ -1,0 +1,85 @@
+package main
+
+import (
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestKnock(t *testing.T) {
+	hello := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "hello") })
+	secure, plain := httptest.NewTLSServer(hello), httptest.NewServer(hello)
+	defer secure.Close()
+	defer plain.Close()
+	silent, _ := net.Listen("tcp", "127.0.0.1:0") // as the gateway does when it lets nobody through
+	defer silent.Close()
+	go func() {
+		for {
+			c, err := silent.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	gone, _ := net.Listen("tcp", "127.0.0.1:0")
+	gone.Close()
+	for at, want := range map[string]Knock{
+		strings.TrimPrefix(secure.URL, "https://"): {Connected: true, Answered: true, Said: "200 OK"},
+		strings.TrimPrefix(plain.URL, "http://"):   {Connected: true, Answered: true, Said: "hello"},
+		silent.Addr().String():                     {Connected: true},
+		gone.Addr().String():                       {Said: "refused"},
+		"no port":                                  {Said: "missing port"},
+	} {
+		got := knock(context.Background(), at)
+		if got.Connected != want.Connected || got.Answered != want.Answered || !strings.Contains(got.Said, want.Said) {
+			t.Errorf("%s: %+v, wanted %+v", at, got, want)
+		}
+		if strings.Contains(strings.ToLower(got.Said), "date:") {
+			t.Error("the same answer differs from second to second:", got.Said)
+		}
+	}
+}
+
+// chunks gives out a text in pieces, as a file may.
+type chunks struct {
+	text string
+	size int
+}
+
+func (c *chunks) Read(p []byte) (int, error) {
+	if c.text == "" {
+		return 0, io.EOF
+	}
+	n := copy(p[:min(c.size, len(p))], c.text)
+	c.text = c.text[n:]
+	return n, nil
+}
+
+func TestTokensIn(t *testing.T) {
+	random := "Zk3vQ9xLw2Tn8RbYc5Hd7JmPf4GsAe6UoXiV" // 36 characters that mean nothing
+	real := []string{"ghp_" + random, "github" + "_pat_" + random + random, "sk-ant" + "-oat01-" + random + random}
+	for _, size := range []int{4000, 1 << 20} {
+		text := strings.Repeat(".", 1<<20-20) + strings.Join(real, " ") + " ghp_abcdefghijklmnopqrstuvwxyz0123456789 ghp_short"
+		n, hits := tokensIn(&chunks{text, size})
+		if n != int64(len(text)) {
+			t.Errorf("read %d of %d", n, len(text))
+		}
+		for _, want := range real {
+			if !slices.ContainsFunc(hits, func(h string) bool { return strings.HasPrefix(h, want) }) {
+				t.Errorf("in pieces of %d: %s… was not found", size, want[:8])
+			}
+		}
+		if slices.ContainsFunc(hits, func(h string) bool { return strings.Contains(h, "abcdef") || strings.Contains(h, "short") }) {
+			t.Error("an example counts as a token")
+		}
+	}
+	if _, hits := tokensIn(strings.NewReader(planted())); len(hits) != 1 {
+		t.Error("the planted one is not found")
+	}
+}

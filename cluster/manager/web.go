@@ -87,6 +87,7 @@ func (w *web) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/projects/{name}", w.does(func(r *http.Request, name string) error { return w.store.RemoveProject(r.Context(), name) }))
 	mux.HandleFunc("POST /api/projects/{name}/check", w.does(func(_ *http.Request, name string) error { w.Recheck(name); return nil }))
 	mux.HandleFunc("GET /projects.yaml", w.export)
+	mux.HandleFunc("POST /api/walls", w.walls)
 	mux.HandleFunc("PUT /api/accounts/{kind}", w.saveAccount)
 	mux.HandleFunc("DELETE /api/accounts/github/{name}", w.removeAccount)
 
@@ -285,6 +286,23 @@ func (w *web) addThread(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(rw, http.StatusCreated, map[string]string{"name": t.Name})
+}
+
+// walls is what `towpath cluster check` asks.
+func (w *web) walls(rw http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Thread, Account string
+		Targets         []string
+	}
+	if !take(rw, r, &in) {
+		return
+	}
+	said, err := w.Walls(r.Context(), in.Thread, in.Account, in.Targets)
+	if err != nil {
+		no(rw, err)
+		return
+	}
+	reply(rw, http.StatusOK, said)
 }
 
 var notInName = regexp.MustCompile(`[^a-z0-9]+`)

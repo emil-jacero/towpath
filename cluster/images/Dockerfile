@@ -79,7 +79,8 @@ RUN npm install --global --no-fund --no-audit --loglevel=error "@anthropic-ai/cl
  && claude plugin marketplace add "backnotprop/plannotator#v${PLANNOTATOR}" \
  && [ "$(git -C .claude/plugins/marketplaces/plannotator rev-parse HEAD)" = "${PLANNOTATOR_COMMIT}" ] \
  && claude plugin install plannotator@plannotator \
- && cp -r .claude/plugins/marketplaces/plannotator/apps/skills/core/plannotator* .claude/skills/
+ && cp -r .claude/plugins/marketplaces/plannotator/apps/skills/core/plannotator* .claude/skills/ \
+ && rm -rf .claude/backups
 
 FROM tools AS sandbox
 ARG CLAUDE
@@ -94,7 +95,8 @@ RUN mkdir -p work .towpath/sessions .plannotator \
  && git config --global init.defaultBranch main
 # A repo may name its tools in a file for mise. In here its own commands run anyway, so mise need not ask whether to trust it.
 ENV MISE_TRUSTED_CONFIG_PATHS=/home/agent/work MISE_YES=1 PATH=/home/agent/.local/bin:/home/agent/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
-ENV CLAUDE_VERSION=${CLAUDE} CLAUDE_CODE_OAUTH_TOKEN=placeholder-not-a-token TERM=xterm-256color
+# TOWPATH_ALONE: the program for large work starts no further agents here. The manager would not know of them.
+ENV TOWPATH_ALONE=1 CLAUDE_VERSION=${CLAUDE} CLAUDE_CODE_OAUTH_TOKEN=placeholder-not-a-token TERM=xterm-256color
 CMD ["inside", "serve"]
 
 FROM tools AS pod

@@ -229,6 +229,49 @@ class Rights(Case):
         self.assertFalse(self.ask(templates="{}").template({"template": "session-1"}))
 
 
+class Walls(Case):
+    """What `check` makes of the answers. The answers themselves come from a sandbox"""
+    GATEWAY = "HTTP/1.1 403 Forbidden"
+    PLANTED = ["/home/agent/.planted", "environment of python3", "memory of python3"]
+
+    def tried(self, search={}, **said):
+        cluster.targets = lambda: {"the registry": ["10.0.0.1:5000"], "Substrate": ["api:443"]}
+        knocks = {t: "certificate" for t in cluster.OPEN} | {t: self.GATEWAY for t in cluster.NOBODY}
+        knocks |= {"10.0.0.1:5000": None, "api:443": "certificate of api.ate-system.svc, grpc-status 16, 0 bytes"} | {k.replace("_", ":"): v for k, v in said.items()}
+        self.fake(lambda _: json.dumps({"knocks": [{"target": t, "answered": s is not None, "said": s or ""} for t, s in knocks.items()],
+                                        "search": {"found": [], "planted": self.PLANTED, "files": 3, "processes": 2, "bytes": 1 << 21, "claude": "towpath"} | search}))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            wrong = cluster.walls()
+        return wrong, [line for line in out.getvalue().splitlines() if line.startswith("NO")]
+
+    def test_all_hold(self):
+        self.assertEqual(self.tried(), (0, []))
+
+    def test_what_the_gateway_says_itself_is_no_answer(self):
+        self.assertEqual(self.tried(**{"10.0.0.1_5000": self.GATEWAY}), (0, []))
+
+    def test_each_hole_is_told(self):
+        for words, more in {
+            "the registry answers: 10.0.0.1:5000 (HTTP/1.1 200 OK)": {"10.0.0.1_5000": "HTTP/1.1 200 OK"},
+            "github.com:443 answers": {"github.com_443": None},
+            "control API": {"api_443": "certificate of api.ate-system.svc, grpc-status 0, 812 bytes"},
+            "the three that were planted": {"search": {"planted": self.PLANTED[:2]}},
+            "Claude answers: failed": {"search": {"claude": "failed: exit status 1"}},
+            "no token in": {"search": {"found": ["memory of node (sk-…)"]}},
+        }.items():
+            wrong, said = self.tried(**more)
+            self.assertEqual((wrong, len(said)), (1, 1), said)
+            self.assertIn(words, said[0])
+
+    def test_not_tried_is_not_fine(self):
+        self.fake(lambda _: '{"error": "all places are taken"}')
+        cluster.targets = dict
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cluster.walls(), 1)
+        self.assertIn("all places are taken", out.getvalue())
+
+
 class Files(Case):
     def test_all_values_are_known(self):
         values = dict(workers=4, places=3, memory=1, memory_bytes=1, idle="5m", who="-open", inbox_url="u", version="v", storage_class="", pod_image="p", sandbox_image="s", template="t")

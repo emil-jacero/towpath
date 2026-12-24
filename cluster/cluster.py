@@ -3,7 +3,7 @@
 towpath cluster up --here       makes a throwaway cluster with Substrate in Docker on this computer
 towpath cluster deploy --here   puts Towpath into it
 towpath cluster open --here     lets this computer reach the page and the Inbox, until you press Ctrl+C
-towpath cluster check --here    says what differs from what these two make. Changes nothing
+towpath cluster check --here    says what differs from what these two make, and tries the walls from inside a sandbox. Changes nothing
 towpath cluster down --here     lists what goes away, waits for a yes, and removes it. --yes: does not wait
 """
 # Each part has a question, `ok`, and an action, `do`. An action runs only when the answer is no. So a second run changes
@@ -429,8 +429,79 @@ def check():
         except Refused as e:
             fine, why = False, str(e)
         wrong += not fine
-        print(f"{'ok ' if fine else 'NO '} {p.name}{'' if fine else ': ' + why}")
+        print(f"{'ok ' if fine else 'NO '} {p.name}{'' if fine else ': ' + why}", flush=True)
+    if not wrong:
+        wrong = walls()
     return 1 if wrong else 0
+
+
+# What a sandbox must reach. All else that `targets` finds must stay silent.
+OPEN = ["example.com:443", "github.com:443", "registry.npmjs.org:443"]
+# Nobody has this address (RFC 5737). What answers there is the gateway itself, which says no.
+NOBODY = ["192.0.2.1:81", "192.0.2.1:443", "192.0.2.1:5432"]
+
+
+def targets():
+    """Every door in this cluster and around it, by what it belongs to."""
+    def items(kind):
+        return json.loads(kubectl("get", kind, "--all-namespaces", "--output", "json"))["items"]
+    doors = {}
+    def add(what, host, *ports):
+        doors.setdefault(what, []).extend(f"{host}:{p}" for p in ports if f"{host}:{p}" not in doors.get(what, []))
+    names = {"ate-system": "Substrate", "towpath": "Towpath's pod", "towpath-sandboxes": "the other sandboxes", "storage": "the storage", "kube-system": "Kubernetes", "default": "Kubernetes"}
+    for s in items("services"):
+        m, spec = s["metadata"], s["spec"]
+        for p in spec.get("ports", []):
+            if (m["name"], p["port"]) != ("kube-dns", 53):  # a sandbox asks it for names
+                for host in {f"{m['name']}.{m['namespace']}.svc.cluster.local", spec.get("clusterIP")} - {"None", None, ""}:
+                    add(names.get(m["namespace"], m["namespace"]), host, p["port"], 443)
+    for p in items("pods"):
+        space, ip = p["metadata"]["namespace"], p["status"].get("podIP")
+        ports = {q["containerPort"] for c in p["spec"]["containers"] for q in c.get("ports", []) if q.get("protocol", "TCP") == "TCP"}
+        if ip and not p["spec"].get("hostNetwork"):
+            add(names.get(space, space), ip, *sorted((ports | {443, 80, 8080} | ({8081, 3939, 4101} if space == "towpath" else set())) - ({53} if space == "kube-system" else set())))
+    for n in items("nodes"):
+        for a in n["status"]["addresses"]:
+            if a["type"] != "Hostname":
+                add("the server", a["address"], 443, 6443, 10250, 50000, 50001, 2379)
+    add("the registry", REGISTRY_ADDRESS, 5000, 443)
+    add("the server's metadata", "169.254.169.254", 80, 443)
+    add("this computer", SUBNET.replace("0/24", "1"), 22, 80, 443)
+    add("a tailnet", "100.100.100.100", 53, 80, 443)
+    return doors
+
+
+def walls():
+    """Tries every door from inside a sandbox, and looks there for tokens. Gives back how many walls do not hold."""
+    doors, wrong = targets(), 0
+    asked = json.dumps({"targets": OPEN + NOBODY + [t for some in doors.values() for t in some]})
+    said = json.loads(run("kubectl", "exec", "--namespace", "towpath", "--stdin", "deployment/towpath", "--container", "manager", "--",
+                          "curl", "-sS", "--max-time", "290", "-H", "Content-Type: application/json", "--data-binary", "@-", "http://127.0.0.1:8080/api/walls",
+                          stdin=asked, env=ENV, wait=300))
+    if "error" in said:
+        print(f"NO  the walls could not be tried: {said['error']}")
+        return 1
+    knocks, found = {k["target"]: k for k in said["knocks"]}, said["search"]
+    no = {knocks[t].get("said") for t in NOBODY}
+    answers = lambda t: knocks[t]["answered"] and knocks[t]["said"] not in no
+    # Substrate's control API stands on the port that the gateway needs itself. It must refuse who has no login.
+    control = [t for t in knocks if answers(t) and "api.ate-system.svc" in knocks[t]["said"]]
+    def line(fine, what, more=""):
+        nonlocal wrong
+        wrong += not fine
+        print(f"{'ok ' if fine else 'NO '} from a sandbox: {what}{': ' + more if more else ''}")
+    for t in OPEN:
+        line(answers(t), f"{t} answers", "" if answers(t) else knocks[t].get("said", ""))
+    for what, some in doors.items():
+        out = [f"{t} ({knocks[t]['said'][:120]})" for t in some if answers(t) and t not in control]
+        line(not out, f"{what} answers" if out else f"{what} stays silent, {len(some)} doors tried", ", ".join(out))
+    for t in control:
+        line("grpc-status 16, 0 bytes" in knocks[t]["said"], f"Substrate's control API lets nobody in without a login ({t})", knocks[t]["said"])
+    where = " ".join(found["planted"])
+    line(all(w in where for w in ("/.planted", "environment of", "memory of")), "the search for tokens finds the three that were planted", "" if where else "none")
+    line(found["claude"].lower().startswith("towpath"), "Claude answers", found["claude"][:200])
+    line(not found["found"], f"no token in {found['files']} files, {found['processes']} processes and {found['bytes'] >> 20} MB", ", ".join(found["found"]))
+    return wrong
 
 
 def reach():
