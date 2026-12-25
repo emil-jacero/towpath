@@ -33,6 +33,7 @@ type Sandboxes interface {
 	// Wake comes back when the sandbox runs. It gives errFull when there is no room.
 	Wake(ctx context.Context, name string) error
 	Sleep(ctx context.Context, name string) error
+	Revert(ctx context.Context, name string) error
 	Delete(ctx context.Context, name string) error
 	// Look says of each sandbox what it does.
 	Look(ctx context.Context) (map[string]Found, error)
@@ -43,8 +44,9 @@ type Sandboxes interface {
 // Found is a sandbox as Substrate has it. One that was to fall asleep or to wake can stay halfway, when the one who asked
 // was cut off. It holds its place then, and goes on once it is asked again.
 type Found struct {
-	Is  int
-	Why string // with what words it broke
+	Is    int
+	Why   string // with what words it broke
+	Saved bool   // a sleep of this session is in the storage, and not only on the server
 }
 
 const (
@@ -62,6 +64,7 @@ type substrate struct {
 	egress   *ateapi.EgressPolicy
 	router   string
 	web      *http.Transport
+	anew     time.Time // when the template was made anew, because its first start had failed
 }
 
 // newSubstrate logs in with the files that Kubernetes puts into the pod: ca.crt, token and credential-bundle.pem. It
@@ -176,6 +179,12 @@ func (s *substrate) Sleep(ctx context.Context, name string) error {
 	return err
 }
 
+// Revert takes a broken sandbox back to the last sleep that is in the storage. Substrate wakes none that is broken.
+func (s *substrate) Revert(ctx context.Context, name string) error {
+	_, err := s.control.RevertActor(ctx, &ateapi.RevertActorRequest{Actor: s.ref(name)})
+	return err
+}
+
 func (s *substrate) Delete(ctx context.Context, name string) error {
 	_, err := s.control.DeleteActor(ctx, &ateapi.DeleteActorRequest{Actor: s.ref(name)})
 	if status.Code(err) == codes.NotFound {
@@ -202,6 +211,12 @@ func (s *substrate) Look(ctx context.Context) (map[string]Found, error) {
 				f.Is = wakesUp
 			case ateapi.ActorState_ACTOR_STATE_CRASHED:
 				f = Found{Is: broken, Why: a.GetStatus().GetCrash().GetMessage()}
+			}
+			for _, copied := range a.GetStatus().GetSnapshots() {
+				// The first one belongs to the template: there no session has begun yet.
+				if copied.GetOwner() == ateapi.SnapshotOwner_SNAPSHOT_OWNER_ACTOR && copied.GetDurableSnapshot().GetState() == ateapi.SnapshotStorageState_SNAPSHOT_STORAGE_STATE_COMPLETED {
+					f.Saved = true
+				}
 			}
 			found[a.GetMetadata().GetName()] = f
 		}

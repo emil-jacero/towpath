@@ -51,7 +51,7 @@ type control struct {
 	ateapi.ControlClient
 	space, template, create error
 	status                  *ateapi.ActorTemplateStatus
-	made                    int
+	made, gone              int
 }
 
 func (c *control) GetAtespace(context.Context, *ateapi.GetAtespaceRequest, ...grpc.CallOption) (*ateapi.Atespace, error) {
@@ -63,6 +63,28 @@ func (c *control) GetActorTemplate(context.Context, *ateapi.GetActorTemplateRequ
 func (c *control) CreateActorTemplate(_ context.Context, r *ateapi.CreateActorTemplateRequest, _ ...grpc.CallOption) (*ateapi.ActorTemplate, error) {
 	c.made++
 	return r.ActorTemplate, c.create
+}
+
+func (c *control) DeleteActorTemplate(context.Context, *ateapi.DeleteActorTemplateRequest, ...grpc.CallOption) (*ateapi.ActorTemplate, error) {
+	c.gone++
+	return nil, nil
+}
+
+func TestAFailedFirstStartIsTriedAgain(t *testing.T) {
+	c := &control{status: &ateapi.ActorTemplateStatus{GoldenSnapshotStatus: &ateapi.GoldenSnapshotStatus{ErrorMessage: "no storage"}}}
+	s := &substrate{control: c, atespace: "towpath", template: &ateapi.ActorTemplate{Metadata: &ateapi.ResourceMetadata{Name: "session-1"}}}
+	for range 3 {
+		if need := s.makeTemplate(t.Context()); need == nil || !strings.Contains(need.What, "no storage") {
+			t.Error(need)
+		}
+	}
+	if c.gone != 1 {
+		t.Errorf("made anew %d times at once", c.gone)
+	}
+	s.anew = time.Now().Add(-2 * time.Minute)
+	if s.makeTemplate(t.Context()); c.gone != 2 {
+		t.Error("it is not tried again later")
+	}
 }
 
 func TestWhatSubstrateStillHasToAllow(t *testing.T) {

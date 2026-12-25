@@ -217,7 +217,7 @@ func (m *Manager) greet(ctx context.Context) {
 		}
 	}
 	for _, l := range m.sorted() {
-		if !l.Status.Linked || !l.wants.IsZero() || l.place != asleep || m.met[l] || l.listed.After(m.hubSince) || slices.Contains(leave, l) {
+		if !l.Status.Linked || !l.wants.IsZero() || l.place != asleep || l.given || m.met[l] || l.listed.After(m.hubSince) || slices.Contains(leave, l) {
 			continue
 		}
 		to := working

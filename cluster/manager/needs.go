@@ -152,7 +152,14 @@ func (s *substrate) makeTemplate(ctx context.Context) *Need {
 	}
 	// Substrate starts it once and keeps that start, before the first session can use it.
 	if why := is.GetStatus().GetGoldenSnapshotStatus().GetErrorMessage(); why != "" {
-		return &Need{What: "The sandbox of Towpath does not start in Substrate: " + why}
+		// Substrate starts a template only once. What was in the way may be gone, so it gets another one.
+		if time.Since(s.anew) > time.Minute {
+			s.anew = time.Now()
+			if _, err := s.control.DeleteActorTemplate(ctx, &ateapi.DeleteActorTemplateRequest{ActorTemplate: s.ref(s.template.GetMetadata().GetName())}); err != nil {
+				log.Printf("the template that does not start: %v", err)
+			}
+		}
+		return &Need{What: "The sandbox of Towpath does not start in Substrate. It is tried again each minute. Substrate says: " + why}
 	}
 	if is.GetStatus().GetGoldenSnapshotStatus().GetGoldenTag() == nil {
 		return &Need{What: "The sandbox is started for the first time. That takes a minute or two."}

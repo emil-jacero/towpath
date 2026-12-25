@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -61,6 +62,9 @@ type live struct {
 	listed time.Time // when the Inbox of the cluster last read its list
 	shut   func()    // closes its port
 	told   bool      // the store knows its Status
+	back   time.Time // when its sandbox broke and was taken back to its last sleep
+	loss   string    // what the person is told about that
+	given  bool      // its sandbox is broken and cannot be taken back, so it waits until a person tries again
 }
 
 type Manager struct {
@@ -82,6 +86,8 @@ type Manager struct {
 	guests   map[*live]time.Time // who was woken for it, and when
 	met      map[*live]bool      // who was, or is
 
+	odd bool // a sandbox did not answer as it should, so Substrate is asked in the next turn
+
 	needs []Need // what is missing around Towpath
 	ready bool   // no session starts or wakes before
 }
@@ -99,7 +105,9 @@ type Rules struct {
 
 const (
 	firstPort = 4101
-	noProject = "project" // the step at which a thread fails without one
+	noProject = "project"       // the step at which a thread fails without one
+	lost      = "lost"          // the step at which it fails when its sandbox broke, and no sleep of it was saved
+	often     = 5 * time.Minute // a sandbox that breaks twice within this is not taken back a second time
 )
 
 func NewManager(boxes Sandboxes, hub Hub, store Store, rules Rules, listen func(int, http.Handler) (func(), error)) *Manager {
@@ -129,6 +137,9 @@ func (m *Manager) Run(ctx context.Context, every time.Duration) {
 // Turn does once all that there is to do. With `compare` it also asks Substrate which sandboxes run.
 func (m *Manager) Turn(ctx context.Context, compare bool) error {
 	errs := []error{m.gather(ctx), m.store.Tend(ctx)}
+	m.mu.Lock()
+	compare, m.odd = compare || m.odd, false
+	m.mu.Unlock()
 	if compare {
 		errs = append(errs, m.compare(ctx))
 	}
@@ -137,6 +148,7 @@ func (m *Manager) Turn(ctx context.Context, compare bool) error {
 		all.Go(func() {
 			if err := m.look(ctx, l); err != nil {
 				log.Printf("%s: %v", l.Name, err)
+				m.strange()
 			}
 		})
 	}
@@ -153,6 +165,12 @@ func (m *Manager) Turn(ctx context.Context, compare bool) error {
 		errs = append(errs, m.tell(ctx, l))
 	}
 	return errors.Join(errs...)
+}
+
+func (m *Manager) strange() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.odd = true
 }
 
 // gather takes in what changed in the store: new threads, closed ones, and ones that are gone.
@@ -229,8 +247,8 @@ func (m *Manager) again(ctx context.Context, l *live) error {
 	return err
 }
 
-// Retry begins a thread again that failed before its session did. A sandbox that broke later is only woken again, because the
-// work lies in it.
+// Retry begins a thread again that failed before its session did, or whose sandbox is lost. One that broke later is only taken
+// back and woken again, because the work lies in it.
 func (m *Manager) Retry(ctx context.Context, name string) error {
 	m.moves.Lock()
 	defer m.moves.Unlock()
@@ -251,7 +269,8 @@ func (m *Manager) Retry(ctx context.Context, name string) error {
 	}
 	if box != "" && step == "sandbox" {
 		m.mu.Lock()
-		l.doing.State, l.doing.Step, l.doing.Error, l.wants = Idle, "", "", time.Now()
+		l.doing.State, l.doing.Step, l.doing.Error, l.wants, l.back, l.given = Idle, "", "", time.Now(), time.Time{}, false
+		m.odd = true
 		m.mu.Unlock()
 		return nil
 	}
@@ -270,7 +289,7 @@ func (m *Manager) Retry(ctx context.Context, name string) error {
 	l.shut()
 	l.shut = func() {}
 	l.Status.Sandbox, l.Status.Port, l.Status.Linked = "", 0, false
-	l.doing, l.wants, l.told = Doing{}, time.Now(), false
+	l.doing, l.wants, l.told, l.loss, l.given = Doing{}, time.Now(), false, "", false
 	m.mu.Unlock()
 	log.Printf("%s is tried again", name)
 	return nil
@@ -360,13 +379,39 @@ func (m *Manager) compare(ctx context.Context) error {
 			log.Printf("%s fell asleep by itself", l.Name)
 			m.turn(l, asleep)
 		}
-		if f.Is == broken && (l.doing.State != Failed || l.doing.Step != "sandbox") {
-			log.Printf("%s: its sandbox broke: %s", l.Name, f.Why)
-			l.doing, l.wants = Doing{State: Failed, Step: "sandbox", Error: f.Why, Thread: l.doing.Thread, Phase: l.doing.Phase, Notes: l.doing.Notes}, time.Time{}
-		}
+		known := l.given
+		again := !l.back.IsZero() && time.Since(l.back) < often
 		m.mu.Unlock()
+		if f.Is == broken && !known {
+			log.Printf("%s: its sandbox broke: %s", l.Name, f.Why)
+			m.broke(ctx, l, f, there && !again)
+		}
 	}
 	return nil
+}
+
+// broke takes a session back to its last sleep that was saved, and wakes it to see how it stood then. The caller holds m.moves.
+func (m *Manager) broke(ctx context.Context, l *live, f Found, may bool) {
+	step := "sandbox"
+	if may && !f.Saved {
+		step, f.Why = lost, "Its sandbox broke ("+f.Why+"). No sleep of it was saved yet, so only what it pushed is left. Another try begins from the idea"
+	} else if may {
+		if err := m.boxes.Revert(ctx, l.Status.Sandbox); err != nil {
+			f.Why += ". It could not be taken back to its last sleep: " + err.Error()
+			may = false
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if may && f.Saved {
+		l.back, l.given = time.Now(), false
+		l.loss = fmt.Sprintf("Its sandbox broke at %s UTC (%s). It is back at its last saved sleep, and what it did after that is lost.", l.back.UTC().Format("2006-01-02 15:04"), f.Why)
+		l.doing, l.wants = Doing{State: Idle, Thread: l.doing.Thread, Phase: l.doing.Phase, Notes: l.doing.Notes}, l.back
+		log.Printf("%s is back at its last saved sleep", l.Name)
+		return
+	}
+	l.given = true
+	l.doing, l.wants = Doing{State: Failed, Step: step, Error: f.Why, Thread: l.doing.Thread, Phase: l.doing.Phase, Notes: l.doing.Notes}, time.Time{}
 }
 
 // turn notes a new place. The caller holds m.mu.
@@ -571,6 +616,9 @@ func (m *Manager) wake(ctx context.Context, l *live, to place, why string) error
 		err = m.boxes.Wake(ctx, l.Status.Sandbox)
 	}
 	if err != nil {
+		if !errors.Is(err, errFull) {
+			m.strange()
+		}
 		return err
 	}
 	m.mu.Lock()
@@ -683,7 +731,10 @@ func (m *Manager) freePort() int {
 func (m *Manager) tell(ctx context.Context, l *live) error {
 	m.mu.Lock()
 	now := l.Status
-	now.Awake, now.Title, now.Phase, now.Notes = l.place != asleep, l.doing.Thread, l.doing.Phase, l.doing.Notes
+	now.Awake, now.Title, now.Phase, now.Notes = l.place != asleep, l.doing.Thread, l.doing.Phase, slices.Clone(l.doing.Notes)
+	if l.loss != "" && !slices.Contains(now.Notes, l.loss) {
+		now.Notes = append(now.Notes, l.loss)
+	}
 	now.Step, now.Error, now.Questions, now.Talk = l.doing.Step, l.doing.Error, l.doing.Questions, l.doing.Talk
 	switch {
 	case !l.wants.IsZero():

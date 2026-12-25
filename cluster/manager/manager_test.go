@@ -30,6 +30,8 @@ type fake struct {
 	said  string // what a check found
 	asked func() // what happens while a session is asked what it does
 	walls func() string
+
+	reverted, vain int
 	// passes takes the connection of a terminal.
 	passes func(r *http.Request) (*http.Response, error)
 }
@@ -46,11 +48,24 @@ func (f *fake) Sleep(ctx context.Context, n string) error {
 	f.leave(n, Found{})
 	return f.set(n, false)
 }
+func (f *fake) Revert(_ context.Context, n string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.odd[n].Is != broken {
+		return errors.New("there is nothing to revert")
+	}
+	f.odd[n], f.awake[n] = Found{Saved: true}, false
+	f.reverted++
+	return nil
+}
 func (f *fake) Wake(_ context.Context, n string) error {
 	if f.full {
 		return errFull
 	}
 	if found, _ := f.Look(context.Background()); found[n].Is == broken {
+		f.mu.Lock()
+		f.vain++
+		f.mu.Unlock()
 		return errors.New("it is broken")
 	}
 	f.leave(n, Found{})
@@ -923,7 +938,8 @@ func TestABrokenSandboxHoldsNobodyUp(t *testing.T) {
 	w := build(t)
 	w.Places = 1
 	a := w.thread()
-	w.box.leave(a.Status.Sandbox, Found{Is: broken, Why: "out of memory"})
+	a.back = time.Now() // and it is not the first time
+	w.box.leave(a.Status.Sandbox, Found{Is: broken, Why: "out of memory", Saved: true})
 	b := w.thread()
 	w.are("its place is free", map[*live]place{a: asleep, b: working})
 	if s := w.state(a); s.State != Failed || s.Step != "sandbox" || s.Error != "out of memory" || s.Title != "swap" {
@@ -938,6 +954,84 @@ func TestABrokenSandboxHoldsNobodyUp(t *testing.T) {
 	w.are("b was answered later, and a cannot wake", map[*live]place{a: asleep, b: working})
 	if s := w.state(a); s.State != Failed {
 		t.Errorf("%+v", s)
+	}
+}
+
+func TestABrokenSandboxGoesBackToItsLastSleep(t *testing.T) {
+	w := build(t)
+	w.Places = 2
+	a, b := w.thread(), w.thread()
+	w.box.leave(a.Status.Sandbox, Found{Is: broken, Why: "worker restarted", Saved: true})
+	w.turns(3)
+	w.are("it goes on", map[*live]place{a: working, b: working})
+	if s := w.state(a); s.State == Failed || w.box.reverted != 1 || len(s.Notes) == 0 || !strings.Contains(s.Notes[len(s.Notes)-1], "worker restarted") {
+		t.Errorf("reverted %d times: %+v", w.box.reverted, s)
+	}
+	w.box.leave(a.Status.Sandbox, Found{Is: broken, Why: "worker restarted", Saved: true})
+	w.turns(3)
+	if s := w.state(a); s.State != Failed || s.Step != "sandbox" || w.box.reverted != 1 {
+		t.Errorf("it broke again at once, and was taken back %d times: %+v", w.box.reverted, s)
+	}
+	if err := w.Retry(t.Context(), a.Name); err != nil {
+		t.Fatal(err)
+	}
+	w.turns(3)
+	if s := w.state(a); s.State == Failed || w.box.reverted != 2 {
+		t.Errorf("tried again, and taken back %d times: %+v", w.box.reverted, s)
+	}
+}
+
+func TestASandboxThatIsFoundBrokenWhenItWakesGoesBackToo(t *testing.T) {
+	w := build(t)
+	w.Places = 2
+	a, b := w.thread(), w.thread()
+	w.nap(a, b)
+	w.box.leave(a.Status.Sandbox, Found{Is: broken, Why: "worker restarted", Saved: true})
+	w.Manager.mu.Lock()
+	a.wants = time.Now()
+	w.Manager.mu.Unlock()
+	w.turns(4)
+	if s := w.state(a); s.State == Failed || w.box.reverted != 1 {
+		t.Errorf("reverted %d times: %+v", w.box.reverted, s)
+	}
+}
+
+func TestABrokenSandboxIsNotWokenForTheInbox(t *testing.T) {
+	w := build(t)
+	w.Places = 1
+	a, b := w.thread(), w.thread()
+	w.nap(a, b)
+	w.box.leave(a.Status.Sandbox, Found{Is: broken, Why: "worker restarted"})
+	w.turns(2)
+	w.inbox.mu.Lock()
+	w.inbox.run = "new"
+	w.inbox.mu.Unlock()
+	soon(t, "the other one is read", func() bool {
+		w.greet(t.Context())
+		w.Manager.mu.Lock()
+		defer w.Manager.mu.Unlock()
+		return b.listed.After(w.hubSince)
+	})
+	if w.box.vain != 0 {
+		t.Errorf("the broken one is woken %d times", w.box.vain)
+	}
+}
+
+func TestASandboxThatNeverSleptIsLost(t *testing.T) {
+	w := build(t)
+	a := w.thread()
+	box := a.Status.Sandbox
+	w.box.leave(box, Found{Is: broken, Why: "worker restarted"})
+	w.turns(2)
+	if s := w.state(a); s.State != Failed || s.Step != lost || !strings.Contains(s.Error, "from the idea") || w.box.reverted != 0 {
+		t.Errorf("%+v", s)
+	}
+	if err := w.Retry(t.Context(), a.Name); err != nil {
+		t.Fatal(err)
+	}
+	w.turns(2)
+	if a.Status.Sandbox == box || a.Status.Sandbox == "" || w.state(a).State == Failed {
+		t.Errorf("it did not begin anew: %+v", a.Status)
 	}
 }
 

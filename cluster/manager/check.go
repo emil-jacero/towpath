@@ -185,6 +185,11 @@ func (m *Manager) try(ctx context.Context, thread, account string, what map[stri
 		return said, err
 	}
 	box, mine := m.checkPlace("")
+	// One check runs at a time, and after a start of the manager each project gets one.
+	for began := time.Now(); !mine && time.Since(began) < 4*m.Hold && ctx.Err() == nil; {
+		time.Sleep(200 * time.Millisecond)
+		box, mine = m.checkPlace("")
+	}
 	if !mine {
 		return nil, Refused("all places are taken. Try again when one is free")
 	}
