@@ -38,6 +38,7 @@ elif words[:2] == ["threads", "show"]:
     if d.get("shape"):
         print(json.dumps({"waiting_for": "laptop"})); sys.exit()
     seen = [m for m in d["messages"] if not m.get("hidden")]
+    seen = [m | {"author": {"kind": "person"}} if m.get("by_program") else m for m in seen]   # so the window shows it
     print(json.dumps({"thread": {"id": "msg_1", "name": d["name"], "project": d.get("project", "laundry"), "state": d["state"], "unread": d["unread"], "questions": d["questions"], "action_items": d.get("tasks", 0), "picked": 0, "pinned": d.get("pinned", False), "snoozed_until": d.get("snoozed")}, "messages": seen, "total": len(seen), "next": None}))
 elif words[:2] == ["threads", "archive"]:
     d["state"] = "archived"; at.write_text(json.dumps(d)); print('{"ok": true}')
@@ -144,6 +145,72 @@ def of_a_part(h):
     code, out = h.end()
     assert code and "Nothing was done" in out, out
     beside.write_text(f"# This thread is a part\n\n{part}**Messages:** Plannotator Inbox, msg_1. x\n")
+    code, out = h.end(*YES)
+    assert not code and h.state() == "archived", out
+
+
+def in_the_main_thread(h):
+    """A part that Towpath started itself has no conversation. It never archives the one of the whole work, also when it wrote there"""
+    line = "**Part of:** part 1 of the main thread /x. What is different\n"
+    for name in ("journal.md", "part-of.md"):
+        (h.thread / "journal.md").write_text("# x\n\n**Messages:** Plannotator Inbox, msg_9\n")
+        (h.thread / name).write_text(f"# x\n\n**Project:** x · **Messages:** in the main thread, msg_1, which is not yours: never archive it\n{line}")
+        code, out = h.end(*YES)
+        assert code and "Run this without --messages" in out and h.state() == "quiet" and not h.saved.exists(), out
+    code, out = h.end(messages=None)
+    assert not code and h.all_there() and h.state() == "quiet", out
+
+
+def of_an_agent(h):
+    """What another agent wrote into it needs no answer, although the window shows it as words of the person. Theirs does"""
+    h.writes({"kind": "agent"}, "Your part is out. Close it.", {}, {"by_program": True})
+    code, out = h.end(*YES)
+    assert not code and h.state() == "archived" and "The person wrote" not in out, out
+    h.inbox(state="quiet")
+    h.says("and one more thing")
+    code, out = h.end(*YES)
+    assert h.state() == "quiet" and "and one more thing" in out and "Close it" not in out, out
+
+
+def yes_in_words(h):
+    """A file that the person approved in words is no open question, and a pick that a program has read needs no answer. A file after their words still waits"""
+    file, got = lambda id: {"attachments": [{"id": id, "path": f"/p/{id}.md", "name": "plan.md", "needs_approval": True}]}, {"delivery": {"state": "delivered"}}
+    h.agent("My plan waits for your yes.", file("att_1"), questions=1)
+    h.says("yes, build it", got)
+    h.writes({"kind": "agent"}, "May part 2 run this?", {}, {"by_program": True, "questions": [{"state": "sent", "sent_reply_id": f"m{len(json.loads((h.at / 'inbox.json').read_text())['messages']) + 2}"}]})
+    h.says("Answered 1 question.")
+    h.agent("Look at this too.", file("att_2"), questions=2)
+    code, out = h.end(*YES)
+    assert h.state() == "quiet" and "an open question" in out and "The person wrote" not in out, out
+    h.says("yes", got)
+    h.agent("Done.")
+    code, out = h.end(*YES)
+    assert not code and h.state() == "archived", out
+
+
+def still_waits(h):
+    """A file that waits for a yes holds the row, also when another one has its verdict, when it is a newer version, or when the person only picked on a card since"""
+    def waits(why):
+        code, out = h.end(*YES)
+        assert h.state() == "quiet" and "an open question" in out, (why, out)
+    file, got = lambda id, path="/p/plan.md": {"attachments": [{"id": id, "path": path, "name": "x", "needs_approval": True}]}, {"delivery": {"state": "delivered"}}
+    h.agent("My plan.", file("att_1"), questions=1)
+    h.says("", got | {"attachment_verdict": {"attachment_id": "att_1", "verdict": "approved"}}, questions=0)
+    h.agent("And my report.", file("att_2", "/p/report.md"), questions=1)
+    waits("the verdict was on another file")
+    h.says("shorter, please", got)
+    h.agent("Shorter.", file("att_3", "/p/report.md"), questions=1)
+    waits("the words were about the version before")
+    h.agent("May part 2 run this?", {"questions": [{"state": "sent", "sent_reply_id": f"m{len(json.loads((h.at / 'inbox.json').read_text())['messages']) + 2}"}]})
+    h.says("Answered 1 question.", got)
+    h.agent("Part 2 goes on.")
+    waits("a pick on a card is no yes to a file")
+    h.agent("And a drawing.", file("att_4", "/p/drawing.svg"), questions=2)
+    h.says("", got | {"attachment_verdict": {"attachment_id": "att_4", "verdict": "approved"}}, questions=1)
+    h.agent("Good.")
+    waits("the verdict was on the later one of two")
+    h.says("", got | {"attachment_verdict": {"attachment_id": "att_3", "verdict": "approved"}}, questions=0)
+    h.agent("Done.")
     code, out = h.end(*YES)
     assert not code and h.state() == "archived", out
 
@@ -513,7 +580,7 @@ def two_folders(h):
     assert not code and {p.read_text() for p in h.saved.glob("*.jsonl")} == {"one\ntwo\n", "in a worktree\n"}, out
 
 
-CHECKS = [without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
+CHECKS = [in_the_main_thread, of_an_agent, yes_in_words, still_waits, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
 
 
 def judge(check, top):

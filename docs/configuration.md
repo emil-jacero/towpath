@@ -223,8 +223,8 @@ For [large work](large-work.md), a main thread starts an agent for each part and
 
 | Field | Values | Default | Description |
 | --- | --- | --- | --- |
-| `questions` | `"main"` | yes | The questions of all parts come into the main thread |
-| | `"parts"` | | Each part asks in a thread of its own. The main thread shows which part waits, and links to it |
+| `questions` | `"main"` | yes | The main agent puts the questions of all parts, and gives your answers back |
+| | `"parts"` | | Each part asks by itself, in the main thread, with its number in front. Your answer goes straight to it |
 | `at_once` | number from 1 on | `2` | How many parts build and check at the same time. Parts that are designed or wait for you do not count |
 | `list` | `"file"` | yes | The list of the parts stands in the folder of the main thread |
 | | `"issue"` | | It stands in an issue on GitHub |

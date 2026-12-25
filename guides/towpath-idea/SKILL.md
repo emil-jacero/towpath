@@ -71,9 +71,9 @@ Send it to the person for **gate 1**, with what you are least sure of on top, an
 
 Then go on without being asked: open the guide `towpath-build` with the Skill tool, with the name of the thread. Where the settings say `autonomy = phases`, the person starts it: tell them to type `/towpath-build <thread>`, and stop.
 
-**With parts,** the message at gate 1 also asks two things, each as a question of its own:
+**With parts,** the message at gate 1 also says one thing: the parts start when the person sends `/swarm` as a reply in this thread of the Inbox, and not in Claude Code, because the agents talk through it and only the person can begin it. When Swarm is not switched on in Plannotator, it says where: Settings, Capabilities. And it asks two things, each as a question of its own:
 
-- **Where the parts put their questions:** all into this thread, or each part into its own. Recommend what `workspace.questions` in the settings says.
+- **Who puts the questions of the parts:** you, for all of them, or each part by itself. Both come into this thread. Recommend what `workspace.questions` in the settings says.
 - **How deep the person goes into the parts.** They design each part along: they answer its questions, approve its plan and say whether its result is right. Or the parts decide by themselves: they hear only the critical decisions that `ask` names, and see the results at the end, all together. Or some of the parts, which they name. Walk one real decision of one part through the choices, and say that the second needs one press afterwards. Recommend that they design along, unless their words or the settings of the repos say otherwise. When they said it already, do not ask.
 
  When the list is to stand in an issue or a store, show the text that `parts.py make <file>` prints, and who can read it there. After the yes open the guide `towpath-lead` in the same way, and not `towpath-build`. At `autonomy = phases` the person types `/towpath-lead <thread>`.

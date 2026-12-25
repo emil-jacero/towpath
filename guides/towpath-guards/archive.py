@@ -146,6 +146,12 @@ def inbox(*words):
     return said
 
 
+def waiting_files(messages):
+    """Where in the thread a file stands that waits for the person's yes, as the Inbox counts it: it has no verdict, and no newer version was sent"""
+    return [i for i, m in enumerate(messages) if m["author"]["kind"] == "agent" for f in m.get("attachments") or [] if f.get("needs_approval")
+            and not any((x.get("attachment_verdict") or {}).get("attachment_id") == f["id"] or x["author"]["kind"] == "agent" and any(a.get("needs_approval") and a.get("path") == f.get("path") for a in x.get("attachments") or []) for x in messages[i + 1:])]
+
+
 class Conversation:
     """A conversation as the window shows it, and its whole record. To look at it changes nothing in it"""
 
@@ -167,6 +173,17 @@ class Conversation:
             # a read with no session is one of this program: the Inbox notes that too, and no agent saw the words
             self.reached = {id for id, m in records.items() if (m.get("read_by_agent") or {}).get("session") or (m.get("delivery") or {}).get("state") == "delivered"}
             self.asked = sum(q["state"] == "open" for q in records[self.ids[self.closing]].get("questions") or []) if self.closing >= 0 else 0   # in that last message
+            whole = self.whole["thread"]["messages"]
+            # The Inbox counts a file that waits for a yes as an open question, also when the person said the yes in words. Words are what
+            # they wrote after it, and not a pick on some card or the verdict on another file
+            picks = {q.get("sent_reply_id") for m in whole for q in m.get("questions") or []}
+            last = max((i for i, m in enumerate(whole) if m["author"]["kind"] == "person" and m["id"] not in picks and not m.get("attachment_verdict")), default=-1)
+            waits = waiting_files(whole)
+            if self.questions:
+                self.questions = max(self.questions - sum(i < last for i in waits), sum(i > last for i in waits) + sum(q.get("state") == "open" for m in whole for q in m.get("questions") or []))
+            # A pick on a question that a program asked. That program has read it, and no agent will
+            by_whom = [(q.get("sent_reply_id"), bool(m["author"].get("session"))) for m in whole for q in m.get("questions") or [] if m["author"]["kind"] == "agent"]
+            self.reached |= {id for id, _ in by_whom if id and not any(session for other, session in by_whom if other == id)}
             self.records = records
         except Stop as e:
             self.fault = str(e)
@@ -176,7 +193,9 @@ class Conversation:
     def words(self, told=None):
         """What the person wrote after the message `told`, and no agent has answered it, or none has got it"""
         after = self.ids.index(told) if told in self.ids else -1
-        return [m for i, m in enumerate(self.messages) if i > after and m["author"]["kind"] == "person"
+        # The window shows what another agent wrote into a thread as words of the person. The whole record knows better.
+        by_agent = {id for id, m in self.records.items() if (m.get("author") or {}).get("kind") == "agent"}
+        return [m for i, m in enumerate(self.messages) if i > after and m["author"]["kind"] == "person" and m["id"] not in by_agent
                 and (i > self.closing or self.records and m["id"] not in self.reached)]
 
     def holds(self, told=None):
@@ -286,6 +305,15 @@ def of_a_part(thread):
         return named and "\n**Part of:**" in head and named[1]
 
 
+def in_the_main_thread(thread):
+    """Whether this is a part that Towpath started itself. All that it said stands in the main thread, and it must not archive that"""
+    for name in ("journal.md", "part-of.md"):
+        with contextlib.suppress(OSError):
+            if re.search(r"^.*\*\*Messages:\*\* in the main thread, msg_\w+, which is not yours", (thread.at / name).read_text(errors="replace").partition("\n## ")[0], re.M):
+                return True
+    return False
+
+
 def mark(there, thread, wants):
     """Notes that a conversation waits: for the person to read it, or for their answer. `told` is the last message that an agent knows"""
     repo.replace(WAITING / f"{there.id}.json", json.dumps({"conversation": there.id, "thread": str(thread.at), "archive": wants, "told": there.ids[-1]}, indent=1) + "\n")
@@ -340,6 +368,8 @@ def end(name, conversation, wants, answer):
             there = Conversation(conversation)
         except Stop as e:
             wrong.append(f"the messages: {e}")
+    if there and in_the_main_thread(thread):
+        raise Stop(f"{thread.at.name} is a part, and it has no conversation of its own: {there.id} is the one of the whole work. Run this without --messages. Nothing was done")
     if there and not belongs(thread, there):
         raise Stop(f"No session of the thread {thread.at.name} wrote in the conversation {there.id}, which is called {there.about.get('name')!r}. Nothing was done")
     words = there.words() if there and there.state != "archived" else []
