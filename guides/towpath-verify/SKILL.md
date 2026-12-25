@@ -38,7 +38,7 @@ They are apart because each one crowds out the others.
 ## What you do with the findings
 
 - Look at each finding yourself before you act on it: see it happen, or read the lines.
-- Fix what breaks the plan, with a test that keeps it fixed where that is possible, and commit it like any other piece of the work. A repair that changes what an open OpenSpec change says corrects that first. With `helpers = build` or `pieces`, or when the settings name a model or an effort for Build, a helper does the repairs, with those values when there are some. When the thread has a draft pull request, push it there too. Then look again at what the fix touched, and only there. Two rounds at most. What is left after that goes to the person, because more rounds mostly find faults in the fixes.
+- Fix what breaks the plan, with a test that keeps it fixed where that is possible, and commit it like any other piece of the work. A repair that changes what an open OpenSpec change says corrects that first, [with a new yes at `approve`](../towpath-forms/openspec.md#the-yes). With `helpers = build` or `pieces`, or when the settings name a model or an effort for Build, a helper does the repairs, with those values when there are some. When the thread has a draft pull request, push it there too. Then look again at what the fix touched, and only there. Two rounds at most. What is left after that goes to the person, because more rounds mostly find faults in the fixes.
 - When the plan contradicts itself, [the form of `autonomy`](../towpath-forms/autonomy.md) says who decides which side holds. Then correct the plan.
 - A remark that breaks nothing goes into `findings.md`.
 

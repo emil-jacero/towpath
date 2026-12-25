@@ -39,7 +39,7 @@ With a helper, you talk with the person:
 
 ## Before the code of each piece
 
-Not for an older plan, one without "Product design". The agent that talks with the person writes the change and starts the test writer. A helper that builds waits for both before each piece.
+Not for a plan without "Product design". The agent that talks with the person writes the change and starts the test writer. A helper that builds waits for both before each piece.
 
 - **The change,** when `build.openspec` is `write` or `approve`, as [its form](../towpath-forms/openspec.md) says. Else leave that form closed.
 - **The tests,** where the piece is software and a test can hold it, as `build.tests` says:

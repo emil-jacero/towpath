@@ -38,7 +38,7 @@ The plan says what the person approved, in short. A change says exactly what one
 
 ## The yes
 
-At `approve` the person says yes to each change, at every step of `autonomy`. The value that `repo.py settings` prints counts, also in a part of large work that decides by itself: the press for that part turns the `approve` of its repo into `write`, and it names its changes in its summary. An `approve` that the person wanted for this very thread stays.
+At `approve` the person says yes to each change, at every step of `autonomy`. The value that `repo.py settings` prints counts, also in a part of large work that decides by itself: the press for that part turns the `approve` of its repo into `write`, and it names its changes in its summary. An `approve` that the person wanted for this one thread, beyond its repo, stays.
 
 Put the four files one after the other into one file, `changes/<name>.md` in the thread folder, and send it as [the message form](message.md) does it with a plan. The message says what somebody who uses the product will notice, and which piece of the plan it is. Write no test and no code of it before the yes. The yes holds for this text only: when it changes afterwards, also by a repair or by a wish that came with the yes itself, send it again in the same way, and wait again. A ticked task is no change of the text.
 
