@@ -1,8 +1,7 @@
 ---
 name: towpath-idea
-description: Towpath, phase 1. Take an idea to a plan that the person approves.
+description: Towpath, phase 1. Take an idea to a plan that the person approves. Only when the person writes /towpath-idea, also as the first words of a message from the Plannotator Inbox, never for an ordinary request.
 argument-hint: "[an idea in your own words, or the name of a thread]"
-disable-model-invocation: true
 hooks:
   PreToolUse:
     - matcher: "Bash|Monitor|Agent"
