@@ -1896,7 +1896,8 @@ def end_old_watch(thread):
         runs = subprocess.run(["ps", "-o", "args=", "-p", pid], capture_output=True, text=True).stdout
     except OSError:
         return
-    if f"--thread {thread.folder} watch" in runs:   # the number can belong to something else by now
+    of = re.search(r" --thread (.+) watch$", runs.strip())   # the number can belong to something else by now
+    if of and Path(of[1]).resolve() == thread.folder.resolve():   # one folder can have two names, such as /home and /var/home
         os.kill(int(pid), signal.SIGTERM)
         for _ in range(20):
             if not watched(thread):

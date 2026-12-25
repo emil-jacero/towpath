@@ -1667,9 +1667,24 @@ def own_watcher():
     if other.poll() is not None:
         wrong.append("a program that is no watcher was ended")
     other.kill()
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "--thread", str(t.folder.parent / "another"), "watch"])   # or to the watcher of another work
+    lock.write_text(f"{other.pid}\n")
+    program.end_old_watch(SimpleNamespace(folder=t.folder))
+    if other.poll() is not None:
+        wrong.append("the watcher of another work was ended")
+    other.kill()
     lock.write_text(old + "\n")
     t.ok("Towpath was updated", "look")
     t.until("a new watcher", lambda: lock.read_text().split()[:1] not in ([], [old]) and program.watched(t))
+    # one folder can have two names, such as /home and /var/home, and the old watcher was started with the other one
+    old = lock.read_text().split()[0]
+    lock.write_text(old + "\n")
+    (t.home / "other-name").symlink_to(t.folder.parent)
+    program.end_old_watch(SimpleNamespace(folder=t.home / "other-name" / t.folder.name))
+    if program.watched(t):
+        wrong.append("an old watcher goes on because it was started under another name of the folder")
+    t.ok("updated again", "look")
+    t.until("a new watcher, also under another name of the folder", lambda: lock.read_text().split()[:1] not in ([], [old]) and program.watched(t))
     if astray := [x for x in said() if x["how"] == "thread" or x["how"] == "ghost" and x["to"] != "Main"]:
         wrong.append(f"what is for the main agent went to the thread, and there to whoever wrote last: {astray}")
     there, kept = {x["id"]: x for x in t.inbox()["agents"].values()}, json.loads((t.folder / "parts.json").read_text())
@@ -1890,7 +1905,7 @@ def watcher():
     (t.home / "refuses").unlink()
     # neither the main agent nor the person can be reached for a moment
     t.agent("lch_1", state="working", run=None)
-    time.sleep(1)
+    time.sleep(4)   # until the watcher has surely seen it work: else it stopped only once, and that was said
     before = len(said("part 1 is designing", "it is stopped"))
     (t.home / "refuses").touch()
     (t.home / "mute").touch()
