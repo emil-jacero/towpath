@@ -310,7 +310,7 @@ func (m *Manager) Retry(ctx context.Context, name string) error {
 	defer l.box.Unlock()
 	m.mu.Lock()
 	step, box, port, linked := l.doing.Step, l.Status.Sandbox, l.Status.Port, l.Status.Linked
-	failed := l.doing.State == Failed && step != "turn"
+	failed := canRetry(l.doing.State, step)
 	m.mu.Unlock()
 	if !failed {
 		return Refused("there is nothing to try again: its session began")
@@ -327,19 +327,48 @@ func (m *Manager) Retry(ctx context.Context, name string) error {
 			return err
 		}
 	}
-	if box != "" {
-		if err := m.boxes.Delete(ctx, box); err != nil {
+	if err := m.anew(ctx, l); err != nil {
+		return err
+	}
+	log.Printf("%s is tried again", name)
+	return nil
+}
+
+// canRetry says whether another try can help. A session whose turn failed goes on with the next message to it. A failure
+// without a step is not one that this manager knows, so the work may still lie in the sandbox.
+func canRetry(state, step string) bool { return state == Failed && step != "turn" && step != "" }
+
+// begin takes up a start that was cut off, when the sandbox itself says that nothing was started in it.
+func (m *Manager) begin(ctx context.Context, l *live, box string) error {
+	m.moves.Lock()
+	defer m.moves.Unlock()
+	if m.closes(l) {
+		return nil
+	}
+	l.box.Lock()
+	defer l.box.Unlock()
+	if m.closes(l) || l.Status.Sandbox != box {
+		return nil
+	}
+	log.Printf("%s was left before its session began, and begins now", l.Name)
+	return m.anew(ctx, l)
+}
+
+// anew removes the sandbox of a thread, and lets the thread wait to begin from the idea. The caller holds m.moves and l.box,
+// and made sure that no work lies there.
+func (m *Manager) anew(ctx context.Context, l *live) error {
+	if l.Status.Sandbox != "" {
+		if err := m.boxes.Delete(ctx, l.Status.Sandbox); err != nil {
 			return err
 		}
 	}
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.turn(l, asleep)
 	l.shut()
 	l.shut = func() {}
 	l.Status.Sandbox, l.Status.Port, l.Status.Linked = "", 0, false
 	l.doing, l.wants, l.told, l.loss, l.given = Doing{}, time.Now(), false, "", false
-	m.mu.Unlock()
-	log.Printf("%s is tried again", name)
 	return nil
 }
 
@@ -430,20 +459,36 @@ func (m *Manager) compare(ctx context.Context) error {
 			m.turn(l, asleep)
 		}
 		known := l.given
+		cut := l.doing.State == Starting && l.place == asleep && l.wants.IsZero() && !l.leaves
+		if cut && there && f.Is != broken {
+			l.wants = time.Now() // look finds out how far it came
+		}
 		again := !l.back.IsZero() && time.Since(l.back) < often
 		m.mu.Unlock()
+		if cut && !there {
+			l.box.Lock()
+			err = m.anew(ctx, l)
+			l.box.Unlock()
+			if err != nil {
+				log.Printf("%s: %v", l.Name, err)
+				err = nil
+			}
+			continue
+		}
 		if f.Is == broken && !known {
 			log.Printf("%s: its sandbox broke: %s", l.Name, f.Why)
-			m.broke(ctx, l, f, there && !again)
+			m.broke(ctx, l, f, there, !again)
 		}
 	}
 	return nil
 }
 
 // broke takes a session back to its last sleep that was saved, and wakes it to see how it stood then. The caller holds m.moves.
-func (m *Manager) broke(ctx context.Context, l *live, f Found, may bool) {
+func (m *Manager) broke(ctx context.Context, l *live, f Found, there, may bool) {
 	step := "sandbox"
-	if may && !f.Saved {
+	if !there {
+		step, may, f.Why = lost, false, "Its sandbox is not there any more, so only what it pushed is left. Another try begins from the idea"
+	} else if may && !f.Saved {
 		step, f.Why = lost, "Its sandbox broke ("+f.Why+"). No sleep of it was saved yet, so only what it pushed is left. Another try begins from the idea"
 	} else if may {
 		if err := m.boxes.Revert(ctx, l.Status.Sandbox); err != nil {
@@ -534,9 +579,13 @@ func (m *Manager) look(ctx context.Context, l *live) error {
 	if now.Busy {
 		l.quiet = time.Now()
 	}
+	box := l.Status.Sandbox
 	link := !l.Status.Linked && now.State != "starting" && now.State != "waiting" && (now.State != Failed || now.Step == "turn")
 	tired := time.Since(l.quiet) >= m.Idle && l.wants.IsZero()
 	m.mu.Unlock()
+	if now.State == "waiting" {
+		return m.begin(ctx, l, box)
+	}
 	if link {
 		var offer struct{ Code string }
 		if awake, err := m.ask(ctx, l, "POST", "/offer", nil, &offer); !awake || err != nil {
@@ -793,35 +842,52 @@ func (m *Manager) start(ctx context.Context, l *live) error {
 	if err != nil {
 		return err
 	}
-	if err := m.boxes.Create(ctx, box, p.Account); err != nil {
+	shut, err := m.listen(port, m.between(l, box, port))
+	if err != nil {
 		return fail("sandbox", err)
 	}
-	undo := func(step string, err error) error {
+	// Written down before there is a sandbox: a manager that is cut off here would else begin a second one, and nobody would
+	// know of the first.
+	m.mu.Lock()
+	was := l.Status
+	now := was
+	now.Sandbox, now.Port, now.State, now.Since = box, port, Starting, time.Now().UTC()
+	m.mu.Unlock()
+	if err := m.store.SaveStatus(ctx, l.Name, now); err != nil {
+		shut()
+		return fmt.Errorf("its sandbox could not be written down, so none is made: %w", err)
+	}
+	m.mu.Lock()
+	l.Status, l.shut = now, shut
+	m.mu.Unlock()
+	undo := func(err error) error {
 		if gone := m.boxes.Delete(context.WithoutCancel(ctx), box); gone != nil {
-			log.Printf("%s: the sandbox %s is left over: %v", l.Name, box, gone)
+			log.Printf("%s: the sandbox %s is left over: %v", l.Name, box, gone) // it keeps its name, so the next try removes it
+		} else {
+			shut()
+			m.mu.Lock()
+			l.Status, l.shut, l.told = was, func() {}, false
+			m.mu.Unlock()
 		}
 		if errors.Is(err, errFull) {
 			return err
 		}
-		return fail(step, err)
+		return fail("sandbox", err)
+	}
+	if err := m.boxes.Create(ctx, box, p.Account); err != nil {
+		return undo(err)
 	}
 	if err := m.boxes.Wake(ctx, box); err != nil {
-		return undo("sandbox", err)
+		return undo(err)
 	}
 	if err := m.call(ctx, box, "POST", "/start", body, nil); err != nil {
-		return undo("sandbox", err)
-	}
-	shut, err := m.listen(port, m.between(l, box, port))
-	if err != nil {
-		return undo("sandbox", err)
+		return undo(err)
 	}
 	m.mu.Lock()
-	l.Status.Sandbox, l.Status.Port, l.shut = box, port, shut
 	l.doing = Doing{State: "starting", Since: time.Now().UTC(), Busy: true}
 	m.turn(l, working)
 	m.mu.Unlock()
 	log.Printf("%s starts in %s", l.Name, box)
-	// Written down at once: after a restart nobody else knows whose sandbox this is.
 	return m.tell(ctx, l)
 }
 

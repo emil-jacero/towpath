@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"io"
 	"net"
 	"net/http"
@@ -108,9 +109,10 @@ func TestOnlyMemoryInUseIsRead(t *testing.T) {
 
 func TestTokensIn(t *testing.T) {
 	random := "Zk3vQ9xLw2Tn8RbYc5Hd7JmPf4GsAe6UoXiV" // 36 characters that mean nothing
-	real := []string{"ghp_" + random, "github" + "_pat_" + random + random, "sk-ant" + "-oat01-" + random + random}
+	real := []string{"ghp_" + random, "github" + "_pat_" + random + random, "sk-ant" + "-oat01-" + random + random,
+		base64.StdEncoding.EncodeToString([]byte("x-access-token:ghp_" + random))}
 	for _, size := range []int{4000, 1 << 20} {
-		text := strings.Repeat(".", 1<<20-20) + strings.Join(real, " ") + " ghp_abcdefghijklmnopqrstuvwxyz0123456789 ghp_short gho_brewPATHNoneallgallprootitabsbrkidledeadracelogs"
+		text := strings.Repeat(".", 1<<20-20) + strings.Join(real, " ") + " " + base64.StdEncoding.EncodeToString([]byte("x-access-token:placeholder")) + " ghp_abcdefghijklmnopqrstuvwxyz0123456789 ghp_short gho_brewPATHNoneallgallprootitabsbrkidledeadracelogs"
 		n, hits := tokensIn(&chunks{text, size})
 		if n != int64(len(text)) {
 			t.Errorf("read %d of %d", n, len(text))
@@ -124,6 +126,14 @@ func TestTokensIn(t *testing.T) {
 			return strings.Contains(h, "abcdef") || strings.Contains(h, "brew") || strings.Contains(h, "short")
 		}) {
 			t.Error("an example counts as a token")
+		}
+	}
+	if _, hits := tokensIn(strings.NewReader(base64.StdEncoding.EncodeToString([]byte("x-access-token:placeholder")))); len(hits) != 0 {
+		t.Error("the placeholder of git counts as a token")
+	}
+	for _, token := range real {
+		if said := kindOf(token); strings.Contains(said, random[:4]) || len(said) > 15 {
+			t.Error("it tells of the token:", said)
 		}
 	}
 	if _, hits := tokensIn(strings.NewReader(planted())); len(hits) != 1 {

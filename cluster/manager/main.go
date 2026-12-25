@@ -64,18 +64,19 @@ func main() {
 	}
 	page := &web{Manager: m, computers: others, accounts: store, owner: *owner, open: *open, gotty: *gotty, github: "https://api.github.com",
 		about: map[string]string{"version": *version, "memory": strconv.Itoa(*memory)}}
-	routes, window := page.routes(), page.inbox(os.Getenv("PLANNOTATOR_INBOX_PORT"))
-	mux.Handle("/", page.local(routes))
+	behind := os.Getenv("PLANNOTATOR_INBOX_PORT")
+	here := page.onLoopback(behind)
+	mux.Handle("/", here.page)
 	if _, err := serveOn(*listen, mux); err != nil {
 		log.Fatal(err)
 	}
-	if _, err := serveOn(*inboxPort, page.local(window)); err != nil {
+	if _, err := serveOn(*inboxPort, here.inbox); err != nil {
 		log.Fatal(err)
 	}
 	log.Print("ready")
 	if *name != "" {
 		page.setTailnet(Tailnet{Wanted: true, Why: "It is joining your tailnet"})
-		go tailnet{name: *name, folder: filepath.Join(filepath.Dir(*hub), "tailnet"), key: *joins}.serve(ctx, page, routes, window)
+		go tailnet{name: *name, folder: filepath.Join(filepath.Dir(*hub), "tailnet"), key: *joins}.serve(ctx, page, behind)
 	}
 	go m.Watch(ctx, func(ctx context.Context) []Need { return append(boxes.Missing(ctx), store.Missing(ctx, *atespace)...) })
 	m.Run(ctx, 2*time.Second)

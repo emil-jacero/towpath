@@ -73,11 +73,11 @@ func byHeader(r *http.Request) (string, error) {
 // pageOf gives the page at one of its two doors: the tailnet of an owner, or loopback.
 func pageOf(w *world, owner string) (*web, *httptest.Server) {
 	page := &web{Manager: w.Manager, computers: &computers{}, accounts: &purse{kept: map[string]string{}}, owner: owner, open: owner == "", gotty: w.TempDir()}
-	door := page.local(page.routes())
+	door := page.onLoopback("1")
 	if owner != "" {
-		door = page.owned(byHeader, page.routes())
+		door = page.onTailnet(byHeader, "1")
 	}
-	s := httptest.NewServer(door)
+	s := httptest.NewServer(door.page)
 	w.Cleanup(s.Close)
 	return page, s
 }
@@ -335,6 +335,10 @@ func TestTryAgain(t *testing.T) {
 	if err := w.Retry(context.Background(), l.Name); err == nil {
 		t.Error("a session with work in it was thrown away")
 	}
+	fails("")
+	if err := w.Retry(context.Background(), l.Name); err == nil {
+		t.Error("nobody knows why it failed, and its work was thrown away")
+	}
 	fails("clone r")
 	if err := w.Retry(context.Background(), l.Name); err != nil {
 		t.Fatal(err)
@@ -369,7 +373,7 @@ func TestInboxBehindTheLogin(t *testing.T) {
 	inbox := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = r }))
 	defer inbox.Close()
 	port := inbox.URL[strings.LastIndex(inbox.URL, ":")+1:]
-	door := httptest.NewServer(page.owned(byHeader, page.inbox(port)))
+	door := httptest.NewServer(page.onTailnet(byHeader, port).inbox)
 	defer door.Close()
 	me := []string{"X-Test-Caller", "me@example.org", "Tailscale-User-Login", "x", "Tailscale-Headers-Info", "x", "X-Forwarded-For", "100.1.1.1", "Origin", door.URL}
 	if code, said := send(t, "POST", door.URL+"/api/inbox/threads/x/reply", "{}", me...); code != 200 {
@@ -383,8 +387,14 @@ func TestInboxBehindTheLogin(t *testing.T) {
 			t.Error(path, code)
 		}
 	}
-	if code, _ := send(t, "GET", door.URL+"/", ""); code != 403 {
+	got = nil
+	if code, _ := send(t, "GET", door.URL+"/", ""); code != 403 || got != nil {
 		t.Error("nobody came in", code)
+	}
+	here := httptest.NewServer(page.onLoopback(port).inbox) // only the tailnet is open
+	defer here.Close()
+	if code, _ := send(t, "GET", here.URL+"/", ""); code != 403 || got != nil {
+		t.Error("the Inbox on loopback is open", code)
 	}
 }
 

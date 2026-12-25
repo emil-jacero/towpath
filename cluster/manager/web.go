@@ -42,6 +42,17 @@ type web struct {
 	windows   windows
 }
 
+// doors are the page and the Inbox behind a guard. Both ways in take them from here, so that neither can stand open.
+type doors struct{ page, inbox http.Handler }
+
+func (w *web) onLoopback(inbox string) doors {
+	return doors{w.local(w.routes()), w.local(w.inbox(inbox))}
+}
+
+func (w *web) onTailnet(who func(*http.Request) (string, error), inbox string) doors {
+	return doors{w.owned(who, w.routes()), w.owned(who, w.inbox(inbox))}
+}
+
 // owned lets only the owner in. `who` says who is calling, and never by what the caller wrote.
 func (w *web) owned(who func(*http.Request) (string, error), next http.Handler) http.Handler {
 	next = ownPage(next)
@@ -281,7 +292,7 @@ func (w *web) state(rw http.ResponseWriter, r *http.Request) {
 		s := t.Status
 		v := threadView{Name: t.Name, Title: cmp.Or(s.Title, t.Name), Project: t.Project, Idea: t.Idea, State: cmp.Or(s.State, WaitsForPlace), Since: s.Since, Began: t.Began,
 			Awake: s.Awake, Phase: s.Phase, Questions: s.Questions, Talk: s.Talk, Step: s.Step, Error: s.Error, Notes: s.Notes,
-			Retry: s.State == Failed && s.Step != "turn", Closing: t.Closed && s.State != Closed, Session: s.Linked}
+			Retry: canRetry(s.State, s.Step), Closing: t.Closed && s.State != Closed, Session: s.Linked}
 		w.mu.Lock()
 		if l := w.Manager.threads[t.Name]; l != nil {
 			v.Reads, v.Terminal = l.place == reading, l.place != asleep && l.doing.Terminal

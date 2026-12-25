@@ -150,7 +150,7 @@ func (m *Manager) checkStarts(ctx context.Context, box, account string) error {
 }
 
 // Walls lets a sandbox try to get out, and to find a token. Without a thread it gets one of its own, and Claude Code asks
-// something there. What the sandbox says is passed on as it is: who asked knows which address may answer.
+// something there, and GitHub is asked too when an account is named. What the sandbox says is passed on as it is: who asked knows which address may answer.
 func (m *Manager) Walls(ctx context.Context, thread, account string, targets []string) (json.RawMessage, error) {
 	if needs, ready := m.Ready(); !ready {
 		why := "no session can run here yet"
@@ -159,7 +159,7 @@ func (m *Manager) Walls(ctx context.Context, thread, account string, targets []s
 		}
 		return nil, Refused(why)
 	}
-	return m.try(ctx, thread, account, map[string]any{"targets": targets, "claude": thread == ""})
+	return m.try(ctx, thread, account, map[string]any{"targets": targets, "claude": thread == "", "github": thread == "" && account != ""})
 }
 
 func (m *Manager) try(ctx context.Context, thread, account string, what map[string]any) (said json.RawMessage, err error) {

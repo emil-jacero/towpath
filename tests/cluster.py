@@ -284,11 +284,11 @@ class Walls(Case):
     GATEWAY = "HTTP/1.1 403 Forbidden"
     PLANTED = ["/home/agent/.planted", "environment of python3", "memory of python3"]
 
-    def tried(self, search={}, **said):
+    def tried(self, search={}, account="", **said):
         cluster.targets = lambda: {"the registry": ["10.0.0.1:5000"], "Substrate": ["api:443"]}
         knocks = {t: "certificate" for t in cluster.OPEN} | {t: self.GATEWAY for t in cluster.NOBODY}
         knocks |= {"10.0.0.1:5000": None, "api:443": "certificate of api.ate-system.svc, grpc-status 16, 0 bytes"} | {k.replace("_", ":"): v for k, v in said.items()}
-        self.fake(lambda _: json.dumps({"knocks": [{"target": t, "answered": s is not None, "said": s or ""} for t, s in knocks.items()],
+        self.fake(lambda _: json.dumps({"accounts": [{"name": ""}, {"name": account}], "knocks": [{"target": t, "answered": s is not None, "said": s or ""} for t, s in knocks.items()],
                                         "search": {"found": [], "planted": self.PLANTED, "files": 3, "processes": 2, "bytes": 1 << 21, "unread": 0, "claude": "towpath"} | search}))
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -297,6 +297,10 @@ class Walls(Case):
 
     def test_all_hold(self):
         self.assertEqual(self.tried(), (0, []))
+
+    def test_a_token_of_github_has_a_reason_to_be_there(self):
+        self.assertEqual(self.tried(account="Ann", search={"github": "ann"}), (0, []))
+        self.assertEqual(json.loads(self.calls[-1][1])["account"], "Ann")
 
     def test_what_the_gateway_says_itself_is_no_answer(self):
         self.assertEqual(self.tried(**{"10.0.0.1_5000": self.GATEWAY}), (0, []))
@@ -308,6 +312,7 @@ class Walls(Case):
             "control API": {"api_443": "certificate of api.ate-system.svc, grpc-status 0, 812 bytes"},
             "the three that were planted": {"search": {"planted": self.PLANTED[:2]}},
             "Claude answers: failed": {"search": {"claude": "failed: exit status 1"}},
+            "GitHub answers: failed": {"account": "ann", "search": {"github": "failed: 401"}},
             "all memory in use": {"search": {"unread": 9 << 20}},
             "no token in": {"search": {"found": ["memory of node (sk-…)"]}},
         }.items():

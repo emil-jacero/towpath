@@ -37,7 +37,7 @@ package towpath
 									description: "The GitHub account whose token goes along with what a session asks there. Without it, a session reads public repos only."
 									maxLength:   39
 									"x-kubernetes-validations": [{
-										rule:    "self.matches('^[A-Za-z0-9][A-Za-z0-9-]*$')"
+										rule:    "self.matches('^[A-Za-z0-9][A-Za-z0-9_-]*$')"
 										message: "not the name of a GitHub account"
 									}]
 								}

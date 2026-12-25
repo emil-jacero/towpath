@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -44,12 +45,13 @@ var (
 	configMaps = schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}
 )
 
-// secretOf is the name of its Secret, and also the key of its note. GitHub does not tell large letters from small ones.
+// secretOf is the name of its Secret, and also the key of its note. GitHub does not tell large letters from small ones,
+// and an account that a company manages has a _ in it, which no Secret may have. No account has a dot.
 func secretOf(account string) string {
 	if account == "" {
 		return "claude"
 	}
-	return "github-" + strings.ToLower(account)
+	return "github-" + strings.ReplaceAll(strings.ToLower(account), "_", ".")
 }
 
 func (k *kubernetes) Accounts(ctx context.Context) ([]Account, error) {
@@ -86,7 +88,8 @@ func (k *kubernetes) SaveAccount(ctx context.Context, a Account, token string) e
 	_, err := k.client.Resource(secrets).Namespace(tokensNamespace).Create(ctx, &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": secretOf(a.Name)}, "stringData": data}}, metav1.CreateOptions{FieldManager: "towpath-page"})
 	if err != nil {
-		return fmt.Errorf("the token could not be kept: %w", err)
+		// The one before is gone, so the page must not name it any more.
+		return errors.Join(fmt.Errorf("the token could not be kept, and the one before is removed. Put it in again: %w", err), k.note(context.WithoutCancel(ctx), a.Name, nil))
 	}
 	return k.note(ctx, a.Name, &a)
 }

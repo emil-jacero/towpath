@@ -35,6 +35,7 @@ type fake struct {
 	goes  func()          // what happens while a sandbox is removed
 
 	reverted, vain int
+	stays          bool // a sandbox cannot be removed
 	// passes takes the connection of a terminal.
 	passes func(r *http.Request) (*http.Response, error)
 }
@@ -102,6 +103,9 @@ func (f *fake) Delete(_ context.Context, n string) error {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.stays {
+		return errors.New("not now")
+	}
 	delete(f.awake, n)
 	return nil
 }
@@ -203,6 +207,7 @@ type memory struct {
 	projects map[string]Project
 	threads  map[string]Thread
 	saves    int
+	shut     bool // it takes nothing
 }
 
 func (s *memory) Project(_ context.Context, n string) (Project, bool, error) {
@@ -220,6 +225,9 @@ func (s *memory) Threads(context.Context) (all []Thread, _ error) {
 func (s *memory) SaveStatus(_ context.Context, n string, now Status) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.shut {
+		return errors.New("the store takes nothing")
+	}
 	if t, ok := s.threads[n]; ok {
 		t.Status = now
 		s.threads[n], s.saves = t, s.saves+1
@@ -705,11 +713,98 @@ func TestStartFails(t *testing.T) {
 	}
 }
 
+// A manager can end at any moment of a start. Afterwards there is one sandbox, and the thread knows it.
+func TestAStartThatIsCutOffLeavesNoSecondSandbox(t *testing.T) {
+	for _, c := range []struct {
+		why    string
+		there  bool
+		awake  bool
+		does   string
+		before bool // the same sandbox goes on
+	}{
+		{"before the sandbox was made", false, false, "", false},
+		{"before it woke", true, false, "waiting", false},
+		{"before the session began", true, true, "waiting", false},
+		{"after it", true, true, "works", true},
+		{"after it, and it fell asleep", true, false, "works", true},
+	} {
+		w := build(t)
+		w.kept.threads["cut"] = Thread{Name: "cut", Project: "house", Idea: "a door", Began: time.Now(), Status: Status{Sandbox: "t-first", Port: firstPort, State: Starting}}
+		if c.there {
+			w.box.awake["t-first"] = c.awake
+		}
+		w.box.state["t-first"] = c.does
+		w.turns(4)
+		s := w.kept.threads["cut"].Status
+		if len(w.box.awake) != 1 || !w.box.awake[s.Sandbox] || (s.Sandbox == "t-first") != c.before || s.State == Failed || !s.Linked {
+			t.Errorf("%s: %+v, and there are %v", c.why, s, w.box.awake)
+		}
+	}
+}
+
+func TestNoSandboxIsMadeThatNobodyWroteDown(t *testing.T) {
+	w := build(t)
+	w.kept.shut = true
+	w.kept.threads["t"] = Thread{Name: "t", Project: "house", Idea: "a door", Began: time.Now()}
+	for range 3 {
+		_ = w.Turn(t.Context(), true)
+	}
+	if len(w.box.awake) != 0 || len(w.doors) != 0 {
+		t.Error("there are", w.box.awake, w.doors)
+	}
+	w.kept.shut = false
+	w.turns(2)
+	if s := w.kept.threads["t"].Status; len(w.box.awake) != 1 || !w.box.awake[s.Sandbox] {
+		t.Errorf("%+v %v", s, w.box.awake)
+	}
+}
+
+func TestASandboxThatCouldNotBeRemovedKeepsItsName(t *testing.T) {
+	w := build(t)
+	w.box.fail, w.box.stays = "/start", true
+	l := w.thread()
+	first := w.state(l).Sandbox
+	if len(w.box.awake) != 1 || first == "" {
+		t.Fatalf("%+v %v", w.state(l), w.box.awake)
+	}
+	w.box.fail, w.box.stays, w.box.state[first] = "", false, "waiting"
+	if s := w.state(l); s.State == Failed {
+		if err := w.Retry(t.Context(), l.Name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.turns(4)
+	if s := w.state(l); len(w.box.awake) != 1 || s.Sandbox == first || !w.box.awake[s.Sandbox] || s.State == Failed {
+		t.Errorf("%+v %v", s, w.box.awake)
+	}
+}
+
+func TestASandboxThatIsGoneIsLost(t *testing.T) {
+	w := build(t)
+	l := w.thread()
+	first := l.Status.Sandbox
+	_ = w.box.Delete(t.Context(), first)
+	l.back = time.Now() // it broke a moment ago too, and waking it once more is of no use
+	w.turns(1)
+	if s := w.state(l); s.State != Failed || s.Step != lost || !strings.Contains(s.Error, "from the idea") {
+		t.Errorf("%+v", s)
+	}
+	if err := w.Retry(t.Context(), l.Name); err != nil {
+		t.Fatal(err)
+	}
+	w.turns(2)
+	if s := w.state(l); s.Sandbox == first || s.State == Failed {
+		t.Errorf("it did not begin anew: %+v", s)
+	}
+}
+
 func TestNoRoomInSubstrate(t *testing.T) {
 	w := build(t)
 	w.box.full = true
 	l := w.thread()
-	if s := w.state(l); s.State != WaitsForPlace || len(w.box.awake) != 0 {
+	since := w.state(l).Since
+	w.turns(2)
+	if s := w.state(l); s.State != WaitsForPlace || len(w.box.awake) != 0 || !s.Since.Equal(since) || s.Sandbox != "" {
 		t.Errorf("%+v %v", s, w.box.awake)
 	}
 	w.box.full = false

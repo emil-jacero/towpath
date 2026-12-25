@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	standin "k8s.io/client-go/dynamic/fake"
+	clienttesting "k8s.io/client-go/testing"
 )
 
 type fields = map[string]any
@@ -186,5 +188,27 @@ func TestWithoutTheObjectsItSaysSo(t *testing.T) {
 	client := standin.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{projects: "ProjectList", threads: "ThreadList"})
 	if _, err := watch(ctx, client, "towpath"); err == nil || !strings.Contains(err.Error(), "Was all of Towpath installed?") {
 		t.Error(err)
+	}
+}
+
+func TestATokenThatCouldNotBeKeptIsNotNamedAnyMore(t *testing.T) {
+	k, client := cluster(t)
+	a := Account{Name: "Ann_acme", Added: time.Now().UTC()}
+	if err := k.SaveAccount(t.Context(), a, "one"); err != nil {
+		t.Fatal(err)
+	}
+	// No name of a Secret may have a _ in it.
+	if _, err := client.Resource(secrets).Namespace(tokensNamespace).Get(t.Context(), "github-ann.acme", metav1.GetOptions{}); err != nil {
+		t.Error(err)
+	}
+	if all, err := k.Accounts(t.Context()); err != nil || len(all) != 1 || all[0].Name != a.Name {
+		t.Error(all, err)
+	}
+	client.(*standin.FakeDynamicClient).PrependReactor("create", "secrets", func(clienttesting.Action) (bool, runtime.Object, error) { return true, nil, errors.New("no") })
+	if err := k.SaveAccount(t.Context(), a, "two"); err == nil || !strings.Contains(err.Error(), "Put it in again") {
+		t.Error(err)
+	}
+	if all, err := k.Accounts(t.Context()); err != nil || len(all) != 0 {
+		t.Error("the page still names it:", all, err)
 	}
 }

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/tls"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -77,7 +76,7 @@ func TestOnlyTheOwnerInTheTailnet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go http.Serve(l, page.owned(caller(ask), http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { io.WriteString(rw, "the page") })))
+	go http.Serve(l, page.onTailnet(caller(ask), "1").page)
 	// Something on loopback that nobody published, as the Inbox is.
 	inside := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("somebody came in on loopback") }))
 	defer inside.Close()

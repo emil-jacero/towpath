@@ -36,10 +36,10 @@ type tailnet struct {
 const inboxDoor = ":8443" // of the Inbox in the tailnet. The page has the ordinary one
 
 // serve stays until ctx ends, and tries again when it cannot join.
-func (t tailnet) serve(ctx context.Context, w *web, page, inbox http.Handler) {
+func (t tailnet) serve(ctx context.Context, w *web, inbox string) {
 	envknob.SetNoLogsNoSupport() // else its log goes to Tailscale
 	for {
-		err := t.once(ctx, w, page, inbox)
+		err := t.once(ctx, w, inbox)
 		if ctx.Err() != nil {
 			return
 		}
@@ -53,7 +53,7 @@ func (t tailnet) serve(ctx context.Context, w *web, page, inbox http.Handler) {
 	}
 }
 
-func (t tailnet) once(ctx context.Context, w *web, page, inbox http.Handler) error {
+func (t tailnet) once(ctx context.Context, w *web, inbox string) error {
 	key, err := os.ReadFile(t.key)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -102,13 +102,13 @@ func (t tailnet) once(ctx context.Context, w *web, page, inbox http.Handler) err
 	if _, _, err := ask.CertPair(long, name); err != nil {
 		return Refused(fmt.Sprintf("There is no certificate for %s: %v", name, err))
 	}
-	ended := make(chan error, 2)
-	for door, h := range map[string]http.Handler{":443": page, inboxDoor: inbox} {
+	ended, there := make(chan error, 2), w.onTailnet(caller(ask), inbox)
+	for door, h := range map[string]http.Handler{":443": there.page, inboxDoor: there.inbox} {
 		l, err := s.ListenTLS("tcp", door)
 		if err != nil {
 			return err
 		}
-		at := &http.Server{Handler: w.owned(caller(ask), h), ReadHeaderTimeout: 10 * time.Second}
+		at := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
 		defer at.Close()
 		go func() { ended <- at.Serve(l) }()
 	}

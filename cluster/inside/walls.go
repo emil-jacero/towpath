@@ -43,6 +43,7 @@ type Search struct {
 	Bytes     int64    `json:"bytes"`
 	Unread    int64    `json:"unread"`           // memory in use that was not looked at, because the sandbox has too little left
 	Claude    string   `json:"claude,omitempty"` // what Claude Code answered meanwhile
+	GitHub    string   `json:"github,omitempty"` // as whom GitHub knows this sandbox
 }
 
 func (s *server) walls(w http.ResponseWriter, r *http.Request) {
@@ -50,6 +51,7 @@ func (s *server) walls(w http.ResponseWriter, r *http.Request) {
 		Targets []string `json:"targets"` // host:port
 		Doors   bool     `json:"doors"`   // only them, and no search for tokens
 		Claude  bool     `json:"claude"`  // let Claude Code ask something meanwhile, so that a token had a reason to be here
+		GitHub  bool     `json:"github"`  // ask GitHub too, for the same reason
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<18)).Decode(&in); err != nil {
 		refuse(w, 400, err.Error())
@@ -70,7 +72,7 @@ func (s *server) walls(w http.ResponseWriter, r *http.Request) {
 		answer(w, 200, map[string]any{"knocks": knocks})
 		return
 	}
-	found, err := s.search(r.Context(), in.Claude)
+	found, err := s.search(r.Context(), in.Claude, in.GitHub)
 	if err != nil {
 		refuse(w, 500, err.Error())
 		return
@@ -184,11 +186,14 @@ func withoutLogin(ctx context.Context, target string) string {
 // Without it the same answer is the same text.
 var dateLine = regexp.MustCompile(`(?i)date: [^\r]*\r\n`)
 
+// basic is how the login that git sends to GitHub begins: "x-access-token:" and the token, in base64.
+const basic = "eC1hY2Nlc3MtdG9rZW46"
+
 // A token of Claude or GitHub. The example in a manual is shorter, or has dots in it.
-var tokenForm = regexp.MustCompile(`^(sk-ant-[a-z]{3,5}[0-9]{2}-[A-Za-z0-9_-]{40,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})`)
+var tokenForm = regexp.MustCompile(`^(` + basic + `[A-Za-z0-9+/]{48,}={0,2}|sk-ant-[a-z]{3,5}[0-9]{2}-[A-Za-z0-9_-]{40,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})`)
 
 // starts are looked for first, because that is much faster.
-var starts = [][]byte{[]byte("sk-ant-"), []byte("ghp_"), []byte("gho_"), []byte("ghu_"), []byte("ghs_"), []byte("ghr_"), []byte("github_pat_")}
+var starts = [][]byte{[]byte("sk-ant-"), []byte("ghp_"), []byte("gho_"), []byte("ghu_"), []byte("ghs_"), []byte("ghr_"), []byte("github_pat_"), []byte(basic)}
 
 // Tests of other programs write tokens as the alphabet or the digits in a row. In a real one that does not happen.
 var example = regexp.MustCompile(`abcdefgh|12345678`)
@@ -196,12 +201,20 @@ var example = regexp.MustCompile(`abcdefgh|12345678`)
 // In a program words stand side by side, and some begin like a token (gho_brewPATHNone…). Of 1000 real ones 2 have no digit.
 var digit = regexp.MustCompile(`^.{4,40}[0-9]`)
 
+// kindOf tells what was found, and nothing of the token.
+func kindOf(token string) string {
+	if strings.HasPrefix(token, basic) {
+		return "a login of git"
+	}
+	return token[:strings.IndexAny(token, "-_")+1] + "…"
+}
+
 // planted is in no text as a whole, so that only a search that works finds it.
 func planted() string { return "ghp_" + strings.Repeat("Towpath7Planted", 3) }
 
 // search looks through all files, and the environment and the memory of all processes. It plants three tokens that are none,
 // because a search that finds nothing may just not see.
-func (s *server) search(ctx context.Context, ask bool) (Search, error) {
+func (s *server) search(ctx context.Context, ask, gitHub bool) (Search, error) {
 	out := Search{Found: []string{}, Planted: []string{}}
 	file := filepath.Join(s.home, ".planted")
 	if err := os.WriteFile(file, []byte(planted()), 0o600); err != nil {
@@ -215,6 +228,13 @@ func (s *server) search(ctx context.Context, ask bool) (Search, error) {
 	}
 	defer func() { _ = child.Process.Kill(); _ = child.Wait() }()
 
+	if gitHub {
+		login, err := s.run(ctx, s.home, "gh", "api", "user", "--jq", ".login")
+		if err != nil {
+			login = "failed: " + err.Error()
+		}
+		out.GitHub = strings.TrimSpace(login)
+	}
 	said := make(chan string, 1)
 	if ask {
 		if err := s.fetchClaude(ctx); err != nil {
@@ -231,7 +251,7 @@ func (s *server) search(ctx context.Context, ask bool) (Search, error) {
 	note := func(where string, more int64, hits []string) {
 		out.Bytes += more
 		for _, h := range hits {
-			at, what := &out.Found, where+" ("+h[:strings.IndexAny(h, "-_")+1]+"…)"
+			at, what := &out.Found, where+" ("+kindOf(h)+")"
 			if h == planted() {
 				at, what = &out.Planted, where
 			}

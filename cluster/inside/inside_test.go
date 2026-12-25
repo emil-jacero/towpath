@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -26,7 +27,7 @@ func box(t *testing.T, fail string) (*server, *httptest.Server, func() []string)
 	t.Setenv("PLANNOTATOR_INBOX_PORT", "")
 	var mu sync.Mutex
 	var ran []string
-	s := &server{home: home, state: stateFile(filepath.Join(home, ".inside", "state.json")), terminal: newTerminal(),
+	s := &server{home: home, state: stateFile(filepath.Join(home, ".inside", "state.json")), terminal: newTerminal(), proc: t.TempDir(),
 		run: func(_ context.Context, _ string, argv ...string) (string, error) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -214,6 +215,59 @@ func TestCommandRuns(t *testing.T) {
 	_ = os.RemoveAll(filepath.Join(proc, "8"))
 	if !commandRuns(proc, -1) {
 		t.Error("without the time to look, it must not say that nothing runs")
+	}
+}
+
+func TestARunningCommandCountsAsWork(t *testing.T) {
+	s, web, _ := box(t, "")
+	if err := s.state.write(State{State: "idle"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, said := call(t, "GET", web.URL+"/state", ""); !strings.Contains(said, `"state":"idle"`) || !strings.Contains(said, `"busy":false`) {
+		t.Error("nothing runs:", said)
+	}
+	_ = os.MkdirAll(filepath.Join(s.proc, "8"), 0o700)
+	_ = os.WriteFile(filepath.Join(s.proc, "8", "cmdline"), []byte("/bin/bash\x00-c\x00source /h/.claude/shell-snapshots/s.sh && eval 'npm test'"), 0o600)
+	if _, said := call(t, "GET", web.URL+"/state", ""); !strings.Contains(said, `"state":"works"`) || !strings.Contains(said, `"busy":true`) {
+		t.Error("a command runs:", said)
+	}
+	_ = s.state.write(State{State: "asks-permission"})
+	if _, said := call(t, "GET", web.URL+"/state", ""); !strings.Contains(said, `"state":"asks-permission"`) || !strings.Contains(said, `"busy":true`) {
+		t.Error("a command runs beside the question:", said)
+	}
+}
+
+// What the manager knows of a session comes from these hooks. One that is missing here is never heard of.
+func TestClaudeCodeIsToldToSendEachEvent(t *testing.T) {
+	data, err := os.ReadFile("../images/settings.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings struct {
+		Hooks map[string][]struct {
+			Matcher string
+			Hooks   []struct{ Type, Command string }
+		}
+	}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "Notification", "Stop", "StopFailure", "SessionEnd", "Interrupt", "SubagentStop"} {
+		h := settings.Hooks[event]
+		if len(h) != 1 || h[0].Matcher != "" || len(h[0].Hooks) != 1 || h[0].Hooks[0].Type != "command" || h[0].Hooks[0].Command != "inside hook" {
+			t.Errorf("%s: %+v", event, h)
+		}
+	}
+}
+
+func TestAStateThatCannotBeReadIsNoReasonToBeginAnew(t *testing.T) {
+	f := stateFile(filepath.Join(t.TempDir(), "state.json"))
+	_ = os.WriteFile(string(f), []byte("{half"), 0o600)
+	if s := f.read(); s.State != "failed" || s.Step != "turn" { // with this step the page offers no new try, which would remove the work
+		t.Errorf("%+v", s)
+	}
+	if err := f.event(strings.NewReader(`{"hook_event_name":"UserPromptSubmit"}`)); err != nil || f.read().State != "works" {
+		t.Error("the next hook does not mend it:", err, f.read())
 	}
 }
 

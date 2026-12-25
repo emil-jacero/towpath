@@ -50,7 +50,8 @@ func (f stateFile) read() State {
 	}
 	var s State
 	if err != nil || json.Unmarshal(data, &s) != nil {
-		return State{State: "failed", Error: "the state of the session cannot be read"}
+		// The work is still here, and the next hook writes a new one.
+		return State{State: "failed", Step: "turn", Error: "the state of the session cannot be read. Write to it, or look into its terminal"}
 	}
 	return s
 }

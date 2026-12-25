@@ -638,7 +638,9 @@ def targets():
 def walls():
     """Tries every door from inside a sandbox, and looks there for tokens. Gives back how many walls do not hold."""
     doors, wrong = targets(), 0
-    asked = json.dumps({"targets": OPEN + NOBODY + [t for some in doors.values() for t in some]})
+    # As a session of a project with an account would be. Without one no token of GitHub had a reason to be there.
+    account = next((a["name"] for a in page().get("accounts") or [] if a["name"]), "")
+    asked = json.dumps({"account": account, "targets": OPEN + NOBODY + [t for some in doors.values() for t in some]})
     said = json.loads(manager("/api/walls", asked, seconds=290))
     if "error" in said:
         print(f"NO  the walls could not be tried: {said['error']}")
@@ -662,6 +664,10 @@ def walls():
     where = " ".join(found["planted"])
     line(all(w in where for w in ("/.planted", "environment of", "memory of")), "the search for tokens finds the three that were planted", "" if where else "none")
     line(found["claude"].lower().startswith("towpath"), "Claude answers", found["claude"][:200])
+    if account:
+        line(found.get("github", "").lower() == account.lower(), "GitHub answers", found.get("github", "")[:200])
+    else:
+        print("--  no account of GitHub is on the page, so only the token of Claude was looked for")
     line(found["unread"] < 1 << 20, "all memory in use was searched", f"{found['unread'] >> 20} MB were not, because the sandbox has too little left")
     line(not found["found"], f"no token in {found['files']} files, {found['processes']} processes and {found['bytes'] >> 20} MB", ", ".join(found["found"]))
     return wrong
