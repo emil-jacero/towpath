@@ -21,6 +21,7 @@ work = tempfile.TemporaryDirectory()
 os.environ["TOWPATH_CLUSTER_CONFIG"], os.environ["TOWPATH_CLUSTER_STATE"] = f"{work.name}/config", f"{work.name}/state"
 sys.path.insert(0, str(REPO / "cluster"))
 import cluster  # noqa: E402
+import hetzner  # noqa: E402
 
 SECRETS = cluster.CONFIG / "cluster-secrets.toml"
 
@@ -31,11 +32,12 @@ class Case(unittest.TestCase):
         cluster.CONFIG.mkdir(parents=True)
         cluster.STATE.mkdir(parents=True)
         self.calls = []
-        self.kept = dict(vars(cluster))
+        self.kept, self.env = dict(vars(cluster)), dict(cluster.ENV)
 
     def tearDown(self):
         for name, value in self.kept.items():
             setattr(cluster, name, value)
+        cluster.ENV.update(self.env)
 
     def fake(self, answer=lambda argv: ""):
         def run(*argv, stdin=None, **_):
@@ -66,10 +68,10 @@ class Case(unittest.TestCase):
 
 class Words(Case):
     def test_only_what_it_knows(self):
-        for argv in ([], ["up"], ["up", "--here", "--yes"], ["down"], ["up", "--there"], ["install", "--here"]):
+        for argv in ([], ["deploy", "--here", "--yes"], ["check", "--yes"], ["up", "--there"], ["install", "--here"]):
             code, said = self.main(*argv)
             self.assertEqual(code, 2, argv)
-            self.assertIn("towpath cluster up --here", said)
+            self.assertIn("towpath cluster up ", said)
 
 
 class Tokens(Case):
@@ -297,10 +299,164 @@ class Walls(Case):
         self.assertIn("all places are taken", out.getvalue())
 
 
+class Hetzner(Case):
+    """The server, against a stand-in for Hetzner that keeps what is made"""
+    HERS = {"servers": [{"id": 1, "name": "web", "labels": {"app": "x"}}], "firewalls": [{"id": 2, "name": "web", "labels": {}, "rules": []}], "ssh_keys": [{"id": 3, "name": "ann", "labels": {}}]}
+
+    def setUp(self):
+        super().setUp()
+        self.secrets(f'claude = "{TOKEN}"\nhetzner = "{TOKEN}"\nstorage_key = "k"\nstorage_secret = "{TOKEN}"\n')
+        (cluster.CONFIG / "cluster.toml").write_text('server = "cpx42"\nlocation = "hel1"\nowner = "ann@example.com"\n')
+        self.there = json.loads(json.dumps(self.HERS))
+        self.asked, self.sold_out, self.disk, self.rescue = [], False, "debian", False
+        self.addCleanup(vars(hetzner).update, call=hetzner.call, own_address=hetzner.own_address)
+        hetzner.call, hetzner.own_address = self.answer, lambda: "198.51.100.7"
+        self.buckets = {"hers"}
+        self.fake(self.program)
+        cluster.at_hetzner()
+        cluster.UP, cluster.at_hetzner = cluster.UP[:2], lambda: None
+        cluster.STATE.mkdir(exist_ok=True)
+
+    def ours(self, kind):
+        return next((x for x in self.there[kind] if "towpath-cluster" in x["labels"]), None)
+
+    def program(self, argv):
+        if argv[0] == "git":
+            return cluster.Failed("not a git repository")
+        if argv[0] == "ssh-keygen":
+            Path(argv[-1]).write_text("private")
+            Path(argv[-1] + ".pub").write_text("public")
+        if argv[0] == "ssh":
+            if not self.rescue or self.ours("servers")["status"] != "running" or "22" not in [r["port"] for r in self.ours("firewalls")["rules"]]:
+                return cluster.Failed("no answer")
+            if argv[-1] == "hostname":
+                return "rescue"
+            self.disk = "talos"
+        if "list-buckets" in argv:
+            return "\t".join(self.buckets)
+        if "rb" in argv:
+            self.buckets.discard(argv[-1].removeprefix("s3://"))
+        return ""
+
+    def answer(self, method, path, body=None):
+        self.asked.append((method, path))
+        parts = path.split("?")[0].strip("/").split("/")
+        kind = parts[0]
+        if kind == "pricing":
+            return {"pricing": {"currency": "EUR", "vat_rate": "25.0", "primary_ips": [{"type": "ipv4", "prices": [{"location": "hel1", "price_monthly": {"gross": "0.6250"}}]}]}}
+        if kind == "server_types":
+            return {"server_types": [{"name": "cpx42", "architecture": "x86", "cores": 8, "memory": 16, "locations": [{"name": "hel1", "available": not self.sold_out}],
+                                      "prices": [{"location": "hel1", "price_hourly": {"gross": "0.1180"}, "price_monthly": {"gross": "73.7400"}}]}]}
+        if method == "GET":
+            self.assertIn("label_selector=towpath-cluster", path)
+            return {kind: [dict(x) for x in self.there[kind] if "towpath-cluster" in x["labels"]]}
+        if len(parts) == 1:
+            made = body | {"id": 10 + len(self.asked)} | ({"status": "off", "server_type": {"name": body["server_type"]}, "public_net": {"ipv4": {"ip": "203.0.113.9"}}} if kind == "servers" else {})
+            self.there[kind].append(made)
+            return {kind.removesuffix("s"): made}
+        it = next(x for x in self.there[kind] if x["id"] == int(parts[1]))
+        self.assertIn("towpath-cluster", it["labels"], f"{method} {path} is not ours")
+        if method == "DELETE":
+            self.there[kind].remove(it)
+        elif method == "PUT":
+            it.update(body)
+        elif parts[-1] == "set_rules":
+            it["rules"] = body["rules"]
+        elif parts[-1] == "enable_rescue":
+            self.next = True
+        elif parts[-1] == "poweroff":
+            it["status"] = "off"
+        elif parts[-1] == "poweron":
+            self.rescue, self.next = getattr(self, "next", False), False
+            it["status"] = "running"
+        return {}
+
+    def test_made_once(self):
+        code, said = self.main("up", typed="y\n")
+        self.assertEqual(code, 0, said)
+        self.assertIn("73.74 EUR a month", said)
+        server = self.ours("servers")
+        self.assertEqual((self.disk, self.rescue, server["status"], server["labels"]), ("talos", False, "running", {"towpath-cluster": ""}))
+        self.assertEqual([(r["port"], r["source_ips"]) for r in self.ours("firewalls")["rules"]], [("50000", ["198.51.100.7/32"]), ("6443", ["198.51.100.7/32"])])
+        self.assertIsNone(self.ours("ssh_keys"))
+        self.assertFalse((cluster.STATE / "rescue-key").exists())
+        self.asked.clear()
+        self.assertEqual(self.main("up")[0], 0)
+        self.assertEqual({m for m, _ in self.asked}, {"GET"})
+
+    def test_nothing_without_a_yes(self):
+        for typed in ("", "n\n"):
+            code, said = self.main("up", typed=typed)
+            self.assertEqual((code, self.ours("servers"), self.ours("ssh_keys")), (2, None, None), said)
+            self.assertIn("Nothing was ordered", said)
+
+    def test_sold_out(self):
+        self.sold_out = True
+        code, said = self.main("up", "--yes")
+        self.assertEqual((code, self.ours("servers")), (2, None))
+        self.assertIn("sold out", said)
+
+    def test_cut_off_in_the_rescue_system(self):
+        answer = self.program
+        self.fake(lambda argv: self.stop(argv) or answer(argv))
+        self.stop = lambda argv: cluster.Failed("the line broke") if argv[0] == "ssh" and argv[-1] != "hostname" else None
+        self.assertEqual(self.main("up", "--yes")[0], 1)
+        self.assertEqual(self.disk, "debian")
+        self.stop = lambda argv: None
+        code, said = self.main("up")
+        self.assertEqual((code, self.disk, len(self.there["servers"])), (0, "talos", 2), said)
+
+    def test_a_finished_server_is_never_written_to(self):
+        self.main("up", "--yes")
+        self.disk = "work"
+        self.ours("servers")["status"] = "off"
+        self.assertEqual(self.main("up")[0], 0)
+        self.assertEqual((self.disk, self.ours("servers")["status"]), ("work", "running"))
+
+    def test_another_address_of_this_computer(self):
+        self.main("up", "--yes")
+        hetzner.own_address = lambda: "198.51.100.99"
+        self.assertEqual(self.main("up")[0], 0)
+        self.assertEqual({a for r in self.ours("firewalls")["rules"] for a in r["source_ips"]}, {"198.51.100.99/32"})
+
+    def test_another_type_in_the_config_is_refused(self):
+        self.main("up", "--yes")
+        (cluster.CONFIG / "cluster.toml").write_text('server = "cx53"\nlocation = "hel1"\nowner = "ann@example.com"\n')
+        code, said = self.main("up")
+        self.assertEqual(code, 2)
+        self.assertIn("The server is a cpx42", said)
+
+    def test_down_takes_only_its_own(self):
+        self.main("up", "--yes")
+        self.ours("servers")["labels"]["towpath-bucket"] = "towpath-1"
+        self.buckets.add("towpath-1")
+        code, said = self.main("down", typed="n\n")
+        self.assertEqual((code, self.buckets), (2, {"hers", "towpath-1"}))
+        for words in ("203.0.113.9", "the bucket towpath-1", "the firewall towpath"):
+            self.assertIn(words, said)
+        self.assertEqual(self.main("down", typed="y\n")[0], 0)
+        self.assertEqual((self.there, self.buckets), (self.HERS, {"hers"}))
+        self.assertFalse(cluster.STATE.exists())
+        self.assertIn("Nothing of the cluster is here", self.main("down")[1])
+
+    def test_no_token_in_an_argument(self):
+        self.main("up", "--yes")
+        self.ours("servers")["labels"]["towpath-bucket"] = "towpath-1"
+        self.main("down", "--yes")
+        self.assertFalse([a for a, _ in self.calls if TOKEN in " ".join(a)])
+
+    def test_the_config_is_needed(self):
+        (cluster.CONFIG / "cluster.toml").unlink()
+        code, said = self.main("up")
+        self.assertEqual(code, 2)
+        self.assertIn("cluster.toml is not there", said)
+
+
 class Files(Case):
     def test_all_values_are_known(self):
-        for name in [p.file for p in cluster.UP + cluster.DEPLOY if isinstance(p, cluster.Manifest)] + ["substrate/secrets.yaml"]:
+        for name in [p.file for p in cluster.UP + cluster.DEPLOY if isinstance(p, cluster.Manifest)] + ["substrate/secrets.yaml", "substrate/storage-here.yaml", hetzner.Registry.manifest]:
             self.assertNotIn("${", cluster.fill(name))
+        self.assertNotIn("${", cluster.Storage.bucket.manifest())
 
     def test_every_image_is_pinned(self):
         self.assertTrue(all("@sha256:" in v for k, v in cluster.VERSIONS.items() if k.endswith("_image")))

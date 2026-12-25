@@ -1,5 +1,7 @@
 # What a cluster of Towpath is made of. The version of Plannotator stands in ../installer/versions, as everywhere.
 talos=v1.15.0
+talos_schematic=376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba
+talos_image_sha256=a483d8361544b4cbc307c6db48b136028ad8bc21ff1a756b755ccc1d4cfac0ca
 kubernetes=1.38.0
 substrate=v1.1.0
 substrate_commit=16a64bfcacc70d0c151d3a4be810fe87632f34a5

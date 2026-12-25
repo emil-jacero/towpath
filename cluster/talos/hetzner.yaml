@@ -1,0 +1,8 @@
+# Only for the server at Hetzner.
+#
+# Our own images, until they are public (substrate/registry.yaml).
+apiVersion: v1alpha1
+kind: RegistryMirrorConfig
+name: localhost:5006
+endpoints:
+- url: http://10.96.5.5:5000

@@ -1,24 +1,32 @@
 #!/usr/bin/env python3
 """
-towpath cluster up --here       makes a throwaway cluster with Substrate in Docker on this computer
-towpath cluster deploy --here   puts Towpath into it
-towpath cluster open --here     lets this computer reach the page and the Inbox, until you press Ctrl+C
-towpath cluster check --here    says what differs from what these two make, and tries the walls from inside a sandbox. Changes nothing
-towpath cluster down --here     lists what goes away, waits for a yes, and removes it. --yes: does not wait
+towpath cluster up       makes a cluster with Substrate on a server at Hetzner. Says the price first, and waits for a yes
+towpath cluster deploy   puts Towpath into it
+towpath cluster open     lets this computer reach the page and the Inbox without a tailnet, until you press Ctrl+C
+towpath cluster check    says what differs from what these two make, and tries the walls from inside a sandbox. Changes nothing
+towpath cluster down     lists what goes away, waits for a yes, and removes it
+
+Each of them with --here: a throwaway cluster in Docker on this computer. It costs nothing.
+With --yes, `up` and `down` do not wait.
 """
 # Each part has a question, `ok`, and an action, `do`. An action runs only when the answer is no. So a second run changes
 # nothing, and a run that was cut off is finished by the next one. Ends with 0 done, 1 failed, 2 refused.
-import fcntl, hashlib, json, os, pathlib, shutil, stat, string, subprocess, sys, tempfile, time, tomllib, urllib.error, urllib.request
+import base64, contextlib, fcntl, hashlib, json, os, pathlib, shutil, stat, string, subprocess, sys, tempfile, time, tomllib, urllib.error, urllib.request
+import hetzner
 
 TOP = pathlib.Path(__file__).resolve().parent
 VERSIONS = dict(l.split("=", 1) for l in (TOP / "versions").read_text().splitlines() if "=" in l and l[0] != "#")
 HOME = pathlib.Path.home()
 CONFIG = pathlib.Path(os.environ.get("TOWPATH_CLUSTER_CONFIG", HOME / ".config/towpath"))
 STATE = pathlib.Path(os.environ.get("TOWPATH_CLUSTER_STATE", HOME / ".local/share/towpath-cluster")) / "here"
+HERE = True  # in Docker on this computer. `at_hetzner` changes this and what depends on it
+YES = False  # the person gave their yes with the command
 
 NAME = "towpath-here"
 NODE = NAME + "-controlplane-1"
-REGISTRY, REGISTRY_ADDRESS, IMAGES = NAME + "-registry", "10.78.0.250", "localhost:5005"
+REGISTRY = NAME + "-registry"
+# The registry with our images: its address in the cluster, and its name on this computer and in the images' names.
+REGISTRY_ADDRESS, IMAGES = "10.78.0.250", "localhost:5005"
 SUBNET = "10.78.0.0/24"
 # Where `open` puts the page and the Inbox. Not where the person's own Plannotator may be.
 PAGE, INBOX = 4938, 4939
@@ -85,6 +93,27 @@ def fill(name, **values):
 ENV = {"KUBECONFIG": str(STATE / "kubeconfig"), "TALOSCONFIG": str(STATE / "talosconfig")}
 
 
+def at_hetzner():
+    """From here on everything is about the cluster at Hetzner."""
+    global HERE, STATE, REGISTRY_ADDRESS, IMAGES, UP, DEPLOY
+    HERE, STATE, REGISTRY_ADDRESS, IMAGES = False, STATE.parent / "hetzner", "10.96.5.5", "localhost:5006"
+    ENV.update(KUBECONFIG=str(STATE / "kubeconfig"), TALOSCONFIG=str(STATE / "talosconfig"))
+    UP = [hetzner.Firewall(), hetzner.Server(), Programs(), hetzner.Talos(), UP_ROOM, hetzner.Registry(), hetzner.Storage(), Substrate()]
+
+
+def command(what):
+    return f"towpath cluster {what}" + (" --here" if HERE else "")
+
+
+def asked(question):
+    if YES:
+        return True
+    try:
+        return input(question + " [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
+
+
 def kubectl(*argv, **more):
     return run("kubectl", *argv, env=ENV, **more)
 
@@ -120,12 +149,19 @@ def remembered(what):
 class Programs:
     """The two programs of Substrate, and its manifests with our changes."""
     name = "programs of Substrate"
-    source = STATE / "substrate"
-    # Substrate's atelet fetches the image of a sandbox by itself, and does not ask the node where localhost is.
-    here = f"        - --localhost-registry-replacement={REGISTRY_ADDRESS}:5000\n"
+
+    @property
+    def source(self):
+        return STATE / "substrate"
+
+    @property
+    def flag(self):
+        """Substrate's atelet fetches the image of a sandbox by itself, and does not ask the node where localhost is. And it
+        copies a sleeping session to the storage only after five minutes. A server that starts anew keeps no other copy."""
+        return f"        - --localhost-registry-replacement={REGISTRY_ADDRESS}:5000\n        - --snapshot-upload-delay=10s\n"
 
     def mark(self):
-        return digest(TOP / "substrate/talos.patch", more=VERSIONS["substrate_commit"] + VERSIONS["go_image"] + self.here)
+        return digest(TOP / "substrate/talos.patch", more=VERSIONS["substrate_commit"] + VERSIONS["go_image"] + self.flag)
 
     def ok(self):
         return remembered("programs") == self.mark()
@@ -143,7 +179,7 @@ class Programs:
         flag = "        - --objectstore-plugin-socket=/run/objectstore-plugin/node.sock\n"
         if text.count(flag) != 1:
             raise Failed("the manifest of Substrate's atelet looks different than expected")
-        atelet.write_text(text.replace(flag, flag + self.here))
+        atelet.write_text(text.replace(flag, flag + self.flag))
         with tempfile.TemporaryDirectory(dir=STATE) as tmp:
             tool = pathlib.Path(tmp) / "kubectl-ate"
             run("curl", "-fsSL", "-o", tool, f"https://github.com/agent-substrate/substrate/releases/download/{VERSIONS['substrate']}/kubectl-ate-linux-amd64")
@@ -163,7 +199,7 @@ class Talos:
     name = "Kubernetes on Talos"
 
     def mark(self):
-        return digest(TOP / "talos", more=VERSIONS["talos"] + VERSIONS["kubernetes"])
+        return digest(TOP / "talos/here.yaml", TOP / "talos/node.yaml", more=VERSIONS["talos"] + VERSIONS["kubernetes"])
 
     def answers(self):
         return works("kubectl", "get", "--raw", "/readyz", "--request-timeout=5s", env=ENV)
@@ -229,16 +265,52 @@ class Manifest:
             kubectl(*w, "--timeout=240s", wait=300)
 
 
+class Bucket:
+    """The bucket for the sessions that sleep, and Substrate's login to it."""
+
+    def __init__(self, values):
+        self.values = values
+
+    def manifest(self):
+        # In the form in which Kubernetes gives them back, so that a comparison finds them the same.
+        coded = {k: base64.b64encode(self.values[k].encode()).decode() for k in ("endpoint", "region", "key", "secret")}
+        return fill("substrate/bucket.yaml", bucket=self.values["bucket"], **coded)
+
+    def ok(self):
+        return applied(self.manifest()) and works("kubectl", "wait", "job/bucket", "--namespace", "storage", "--for=condition=Complete", "--timeout=1s", env=ENV)
+
+    def do(self):
+        apply(self.manifest())
+        kubectl("wait", "job/bucket", "--namespace", "storage", "--for=condition=Complete", "--timeout=240s", wait=300)
+
+
+class Storage:
+    """Stands in for a storage like S3. Its login is no secret: no sandbox gets there."""
+    name = "storage"
+    server = Manifest("", "substrate/storage-here.yaml")
+    bucket = Bucket(dict(bucket="sessions", endpoint="http://s3.storage.svc:9000", region="us-east-1", key="towpath-here", secret="towpath-here"))
+
+    def ok(self):
+        return self.server.ok() and self.bucket.ok()
+
+    def do(self):
+        self.server.do()
+        self.bucket.do()
+
+
 class Substrate:
     name = "Substrate"
     # `ate-setup` asks for the last two, although only Google's storage needs them.
-    flags = ["deploy", "ate-system", "--sandbox-classes=gvisor", '--credential-provider={"name":"k8s.io"}', "--snapshot-location=s3://sessions/",
+    flags = ["deploy", "ate-system", "--sandbox-classes=gvisor", '--credential-provider={"name":"k8s.io"}', 
              "--ingress-allowed-spiffe-ids=spiffe://cluster.local/ns/ate-system/sa/atenet-client,spiffe://cluster.local/ns/towpath/sa/manager",
              "--rollout-timeout", "4m", "--image-repo", "ghcr.io/agent-substrate/substrate", "--image-tag", VERSIONS["substrate"],
              "--snapshot-transfer-gsa-name", "unused", "--gcp-project-id", "unused"]
 
+    def where(self):
+        return ["--snapshot-location", f"s3://{'sessions' if HERE else hetzner.Storage().bucket()}/"]
+
     def mark(self):
-        return digest(more=Programs().mark() + json.dumps(self.flags))
+        return digest(more=Programs().mark() + json.dumps(self.flags + self.where()))
 
     def ok(self):
         return remembered("substrate-done") == self.mark() and self.runs()
@@ -253,7 +325,7 @@ class Substrate:
 
     def do(self):
         context = kubectl("config", "current-context").strip()
-        run(STATE / "bin/ate-setup", "--context", context, *self.flags, cwd=Programs.source, wait=900,
+        run(STATE / "bin/ate-setup", "--context", context, *self.flags, *self.where(), cwd=Programs().source, wait=900,
             env={**ENV, "NO_DEV_ENV": "1", "XDG_CACHE_HOME": str(STATE / "cache"), "PATH": f"{STATE / 'bin'}:{os.environ['PATH']}"})
         until("the start of all parts of Substrate", self.runs, 240)
         remember("substrate-done", self.mark())
@@ -290,11 +362,16 @@ class Images:
             run("docker", "rmi", f"{IMAGES}/{name}:{tag}")
 
 
-def tokens():
+HOW = {"claude": "with a token that `claude setup-token` makes", "hetzner": "with an API token of the project at Hetzner, Read & Write",
+       "storage_key": "and storage_secret, with the S3 credentials of the project at Hetzner", "storage_secret": "with the secret key of the S3 credentials",
+       "tailscale": "with an auth key of Tailscale, reusable and ephemeral"}
+
+
+def tokens(*names):
     """The person's tokens. No token is ever printed or stands in an argument."""
     f = CONFIG / "cluster-secrets.toml"
     if not f.exists():
-        raise Refused(f'{f} is not there. It holds one line, claude = "…", with a token that `claude setup-token` makes')
+        raise Refused(f'{f} is not there. It holds one line {names[0]} = "…", {HOW[names[0]]}')
     if f.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
         raise Refused(f"Others on this computer may read {f}. Close it: chmod 600 {f}")
     if works("git", "-C", f.parent, "rev-parse", "--git-dir"):
@@ -303,9 +380,10 @@ def tokens():
         found = tomllib.loads(f.read_text())
     except tomllib.TOMLDecodeError:
         raise Refused(f"{f} cannot be read as TOML")  # its own words could show a part of a token
-    if not isinstance(found.get("claude"), str) or not found["claude"].strip():
-        raise Refused(f"{f} has no line claude = \"…\"")
-    return {"claude": found["claude"].strip()}
+    for name in names:
+        if not isinstance(found.get(name), str) or not found[name].strip():
+            raise Refused(f'{f} has no line {name} = "…", {HOW[name]}')
+    return {name: found[name].strip() for name in names}
 
 
 class Tokens:
@@ -321,7 +399,7 @@ class Tokens:
         # kubectl shows nothing of a Secret when it fails.
         apply("\n---\n".join(map(json.dumps, [
             {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "accounts", "namespace": "towpath"}, "data": {"claude": note}},
-            {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "claude", "namespace": "towpath-tokens"}, "stringData": {"token": tokens()["claude"]}}])))
+            {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "claude", "namespace": "towpath-tokens"}, "stringData": {"token": tokens("claude")["claude"]}}])))
 
 
 class Space:
@@ -403,11 +481,10 @@ class Towpath:
             raise Failed(f"{e}. " + " ".join(self.missing()))
 
 
+UP_ROOM = Manifest("room for Substrate", "substrate/before.yaml")
 UP = [
     Programs(), Talos(), Registry(),
-    Manifest("room for Substrate", "substrate/before.yaml"),
-    Manifest("storage", "substrate/storage-here.yaml", ("wait", "job/bucket", "--namespace", "storage", "--for=condition=Complete")),
-    Substrate(),
+    UP_ROOM, Storage(), Substrate(),
 ]
 DEPLOY = [Images(), Space(), Towpath(), Tokens()]
 
@@ -461,7 +538,7 @@ def targets():
     doors = {}
     def add(what, host, *ports):
         doors.setdefault(what, []).extend(f"{host}:{p}" for p in ports if f"{host}:{p}" not in doors.get(what, []))
-    names = {"ate-system": "Substrate", "towpath": "Towpath's pod", "towpath-sandboxes": "the other sandboxes", "storage": "the storage", "kube-system": "Kubernetes", "default": "Kubernetes"}
+    names = {"ate-system": "Substrate", "towpath": "Towpath's pod", "towpath-sandboxes": "the other sandboxes", "storage": "the storage", "registry": "the registry", "kube-system": "Kubernetes", "default": "Kubernetes"}
     for s in items("services"):
         m, spec = s["metadata"], s["spec"]
         for p in spec.get("ports", []):
@@ -477,9 +554,10 @@ def targets():
         for a in n["status"]["addresses"]:
             if a["type"] != "Hostname":
                 add("the server", a["address"], 443, 6443, 10250, 50000, 50001, 2379)
-    add("the registry", REGISTRY_ADDRESS, 5000, 443)
+    if HERE:
+        add("the registry", REGISTRY_ADDRESS, 5000, 443)
+        add("this computer", SUBNET.replace("0/24", "1"), 22, 80, 443)
     add("the server's metadata", "169.254.169.254", 80, 443)
-    add("this computer", SUBNET.replace("0/24", "1"), 22, 80, 443)
     add("a tailnet", "100.100.100.100", 53, 80, 443)
     return doors
 
@@ -529,52 +607,95 @@ def reach():
         time.sleep(2)  # a new version of Towpath runs in a new pod
 
 
-def down(yes):
-    there = [n for n in (NODE, REGISTRY) if docker_state(n)]
-    if not there and not STATE.exists():
+def open_threads():
+    """The threads that are not closed, or None when the cluster does not say."""
+    try:
+        items = json.loads(kubectl("get", "threads.towpath.jacero.se", "--namespace", "towpath", "--output", "json", "--request-timeout=10s"))["items"]
+    except Failed:
+        return None
+    return [t["metadata"]["name"] for t in items if not t["spec"].get("closed")]
+
+
+def down():
+    if HERE:
+        there = [f"the container {n}" for n in (NODE, REGISTRY) if docker_state(n)] + [f"the network {NAME}"]
+        nothing = len(there) == 1
+    else:
+        there = hetzner.there()
+        nothing = not there
+    if nothing and not STATE.exists():
         print("Nothing of the cluster is here")
         return 0
-    print(f"This goes away: the containers {' and '.join(there) or '(none)'}, the network {NAME}, and the folder {STATE}.")
-    print("Every session in this cluster is lost, with all that it did not bring out. Your tokens in " + str(CONFIG) + " stay.")
-    if not yes:
-        try:
-            if input("Take it away? [y/N] ").strip().lower() not in ("y", "yes"):
-                raise EOFError
-        except EOFError:
-            raise Refused("Nothing was changed")
-    Talos().remove()
-    shutil.rmtree(STATE)
+    print("This goes away:\n" + "\n".join("- " + w for w in there + [f"the folder {STATE}"]))
+    threads = open_threads() if not nothing and pathlib.Path(ENV["KUBECONFIG"]).exists() else []
+    if threads is None:
+        print("The cluster does not answer, so its threads cannot be named. Every session in it is lost.")
+    elif threads:
+        print("These threads are open, and lost with all that they did not bring out:\n" + "\n".join("- " + t for t in threads))
+    print(f"Your tokens in {CONFIG} stay.")
+    if not asked("Take it away?"):
+        raise Refused("Nothing was changed")
+    if HERE:
+        Talos().remove()
+    else:
+        hetzner.remove()
+    shutil.rmtree(STATE, ignore_errors=True)
     print("Gone")
     return 0
 
 
+@contextlib.contextmanager
+def nobody_else():
+    STATE.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with open(STATE.parent / f"{STATE.name}.lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Refused("Another run of this command is at work")
+        yield
+
+
+def images_reachable():
+    """The registry in a cluster at Hetzner can be reached from here only through Kubernetes."""
+    return contextlib.nullcontext() if HERE or not hetzner.Registry().ok() else hetzner.Door()
+
+
 def main(argv):
+    global YES
     what, flags = (argv or [""])[0], set(argv[1:])
-    if what not in ("up", "deploy", "open", "check", "down") or "--here" not in flags or flags - {"--here", "--yes"} or ("--yes" in flags and what != "down"):
+    if what not in ("up", "deploy", "open", "check", "down") or flags - {"--here", "--yes"} or ("--yes" in flags and what not in ("up", "down")):
         print(__doc__.strip(), file=sys.stderr)
         return 2
+    YES = "--yes" in flags
+    if "--here" not in flags:
+        at_hetzner()
     try:
-        if what in ("check", "down"):
-            need("docker", "kubectl", "talosctl", "curl", "opm")
-            return check() if what == "check" else down("--yes" in flags)
         if what == "open":
             need("kubectl")
             if not works("kubectl", "get", "deployment/towpath", "--namespace", "towpath", env=ENV):
-                raise Refused("Towpath does not run here. First: towpath cluster up --here, and then: towpath cluster deploy --here")
+                raise Refused(f"Towpath does not run there. First: {command('up')}, and then: {command('deploy')}")
             return reach()
-        need("docker", "kubectl", "talosctl", "git", "curl", *(["opm"] if what == "deploy" else []))
-        STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
-        with open(STATE.parent / "here.lock", "w") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise Refused("Another run of this command is at work")
-            if what == "deploy":
-                if not Tokens().ok():
-                    tokens()
-                if missing := [p.name for p in UP if not p.ok()]:
-                    raise Refused(f"The cluster is not ready ({', '.join(missing)}). First: towpath cluster up --here")
-            make(UP if what == "up" else DEPLOY)
+        need("docker", "kubectl", "talosctl", "curl", *(["git"] if what in ("up", "deploy") else []), *(["opm"] if what in ("deploy", "check") else []),
+             *(["ssh", "ssh-keygen"] if what == "up" and not HERE else []))
+        if not HERE:
+            hetzner.config()
+            tokens("hetzner", "storage_key", "storage_secret")
+        if what == "check":
+            with images_reachable():
+                return check()
+        with nobody_else():
+            if what == "down":
+                return down()
+            STATE.mkdir(exist_ok=True, mode=0o700)
+            if what == "up":
+                make(UP)
+                return 0
+            if not Tokens().ok():
+                tokens("claude")
+            if missing := [p.name for p in UP if not p.ok()]:
+                raise Refused(f"The cluster is not ready ({', '.join(missing)}). First: {command('up')}")
+            with images_reachable():
+                make(DEPLOY)
         return 0
     except Refused as e:
         print(e, file=sys.stderr)
@@ -589,5 +710,6 @@ def main(argv):
         return 130
 
 
+hetzner.use(sys.modules[__name__])
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))

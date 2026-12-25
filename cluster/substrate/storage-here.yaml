@@ -1,7 +1,7 @@
 # Stands in for a storage like S3, in a throwaway cluster on this computer. Its login is no secret: no sandbox gets there.
 apiVersion: v1
 kind: Namespace
-metadata: {name: storage}
+metadata: {name: storage, labels: {pod-security.kubernetes.io/enforce: privileged}}
 ---
 apiVersion: v1
 kind: Service
@@ -17,29 +17,11 @@ spec:
   template:
     metadata: {labels: {app: s3}}
     spec:
-      securityContext: {runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001}
+      securityContext: {runAsUser: 0, runAsGroup: 0}
       containers:
       - name: s3
         image: ${storage_image}
         env: [{name: RUSTFS_ADDRESS, value: ":9000"}, {name: RUSTFS_VOLUMES, value: /data}, {name: RUSTFS_ACCESS_KEY, value: towpath-here}, {name: RUSTFS_SECRET_KEY, value: towpath-here}]
         volumeMounts: [{name: data, mountPath: /data}]
-      volumes: [{name: data, emptyDir: {}}]
----
-apiVersion: batch/v1
-kind: Job
-metadata: {name: bucket, namespace: storage}
-spec:
-  backoffLimit: 20
-  template:
-    spec:
-      restartPolicy: OnFailure
-      containers:
-      - name: bucket
-        image: ${aws_image}
-        env: [{name: AWS_ACCESS_KEY_ID, value: towpath-here}, {name: AWS_SECRET_ACCESS_KEY, value: towpath-here}, {name: AWS_REGION, value: us-east-1}, {name: AWS_ENDPOINT_URL, value: "http://s3.storage.svc:9000"}]
-        command: [sh, -c, "aws s3api head-bucket --bucket sessions || aws s3api create-bucket --bucket sessions || { sleep 3; exit 1; }"]
----
-apiVersion: v1
-kind: Secret
-metadata: {name: towpath-s3, namespace: ate-system}
-data: {AWS_ENDPOINT_URL: aHR0cDovL3MzLnN0b3JhZ2Uuc3ZjOjkwMDA=, AWS_REGION: dXMtZWFzdC0x, AWS_ACCESS_KEY_ID: dG93cGF0aC1oZXJl, AWS_SECRET_ACCESS_KEY: dG93cGF0aC1oZXJl}
+      # On the disk of the node: a restart of the node begins a new pod, with new empty folders.
+      volumes: [{name: data, hostPath: {path: /var/local/towpath/storage, type: DirectoryOrCreate}}]
