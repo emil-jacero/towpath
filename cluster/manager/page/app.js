@@ -168,12 +168,16 @@ function drawThreads() {
     : [h("p", {class: "m"}, ...(names.length ? ["None yet. Write above what you want to have at the end."] : ["First ", h("a", {href: "#add"}, "add a project"), ", which says what repos a thread gets."]))]))
 }
 
+// The model stays as it was picked last, in this browser.
+$("start").model.value = localStorage.getItem("model") || ""
+$("start").model.onchange = e => localStorage.setItem("model", e.target.value)
+
 $("start").onsubmit = async e => {
   e.preventDefault()
   const f = e.target
   f.querySelector("button").disabled = true
   try {
-    await ask("POST", "/api/threads", {Project: f.project.value, Idea: f.idea.value})
+    await ask("POST", "/api/threads", {Project: f.project.value, Idea: f.idea.value, Model: f.model.value})
     f.idea.value = ""
     $("start-wrong").textContent = ""
   } catch (e) { $("start-wrong").textContent = e.message }

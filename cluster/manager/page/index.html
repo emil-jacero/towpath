@@ -21,7 +21,15 @@
     <section class="panel">
       <header><h2>Start a thread</h2></header>
       <form id="start">
-        <select name="project" aria-label="Project" required></select>
+        <div class="two">
+          <select name="project" aria-label="Project" required></select>
+          <select name="model" aria-label="Model">
+            <option value="">Claude Code's own choice</option>
+            <option value="opus">Opus</option>
+            <option value="sonnet">Sonnet</option>
+            <option value="haiku">Haiku</option>
+          </select>
+        </div>
         <textarea name="idea" aria-label="Idea" placeholder="What do you want to have at the end?" required></textarea>
         <button class="btn pri">Start</button>
       </form>
