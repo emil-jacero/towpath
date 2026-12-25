@@ -52,6 +52,14 @@ _Avoid_: Layer
 What sort of result a thread makes, such as a software change, an operation or a text. It says what counts as proof. A repo can name kinds of its own in its settings, and say who reviews and ships each.
 _Avoid_: Category, domain
 
+**OpenSpec change**:
+A folder in the repo that says exactly what one piece of the work does: why, the behaviour with its scenarios, the design and the tasks. It is written only where the settings ask for it, and archived in Ship. The plan says the same in short, and is what the person approves.
+_Avoid_: Proposal, spec
+
+**Thin whole**:
+The first piece of software work: one simple case through everything, from what the user does to what is kept.
+_Avoid_: Walking skeleton, tracer bullet, slice
+
 **Session**:
 One conversation of an agent, from its start to its end. A thread can have many.
 _Avoid_: Thread, run

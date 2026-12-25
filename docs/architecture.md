@@ -47,7 +47,7 @@ The question to ask is: *if the agent gets this wrong once, can you take it back
 | --- | --- | --- |
 | **Installer** | Puts Towpath and its Plannotator on the computer, in a fixed version. Checks them, updates them, removes them. Asks for a lowest version of what the computer brings itself | A program |
 | **Guides** | One short text for each phase: what to reach, what must hold, and why | Text |
-| **Forms** | One short pattern each for the journal, a question, a message, a plan, a report and the text of a pull request. One more says how far the agent goes by itself | Text |
+| **Forms** | One short pattern each for the journal, a question, a message, a plan, a report and the text of a pull request. One more says how far the agent goes by itself, and one how an OpenSpec change is written and archived | Text |
 | **Guards** | Stop an act that cannot be taken back | Small programs that Claude Code and git call before an act |
 | **Settings** | Say how Towpath behaves in one repo: how far the agent goes by itself, how many helpers it uses, who reviews and ships, which model builds and verifies, where decisions are kept. Every field is in [the reference](configuration.md) | The file `towpath.toml` in the repo, and one program that reads it |
 | **Parts** | Hold large work together: the list of its parts, their agents, the watcher, the check of the whole and the way out. [Large work](large-work.md) says how it is used | One program, `parts.py`, with `agent.py` and `permission.py` beside it, one guide and one form |
@@ -68,6 +68,8 @@ These limits keep a change in one place from spreading. The first one answers th
 - **Only the forms know how Plannotator writes a question.** A guide says "ask", and never how. When Plannotator changes its format, one form changes. When Plannotator is off, the same question goes to the chat.
 - **The form of `autonomy` says what each step means.** A guide names a step only where the agent does something else at that very place, such as the command to type at `phases`. So a new step changes the form, and the places that `grep -rn autonomy guides` shows.
 - **Only the form for a pull request knows how GitHub is told about it.** A guide says when it is opened and what it shows.
+- **Only the form `openspec.md` knows how an OpenSpec change is written, shown and archived.** The guides say when, and no program of Towpath reads or writes one. That the list of a large work can stand in an OpenSpec store is another matter, and `parts.py` knows that.
+- **Who writes the tests does not know how the code will look.** The helper gets the plan, the change and its piece, and nothing else.
 - **One program reads the settings,** `repo.py`, for the guides and for the guards. So the two cannot understand the file differently.
 - **Only `parts.py` knows how the agents of [large work](large-work.md) are reached,** where their list is kept and how the overview is set. A guide says "tell part 3", and never how.
 - **Only `agent.py` knows which program an agent is,** and how it is started, woken and stopped. `parts.py` asks it, and sees a number and a state.
@@ -88,7 +90,7 @@ These limits keep a change in one place from spreading. The first one answers th
 | The thread folder, outside every repo | The journal, the plan, evidence, reports and saved sessions of one thread | For good, because later analysis reads it |
 | `~/.towpath/to-archive/` | Which conversations of finished threads wait until the person has read or answered them | Until they are archived, or the person wants something else |
 | `~/.towpath/allowed/`, outside every repo and thread folder | What the person allowed a thread by their press | Until the thread ends. Then it moves into the thread folder |
-| The project | Decisions, glossary, standards, how to start and try it, and its settings for Towpath | As long as the project |
+| The project | Decisions, glossary, standards, how to start and try it, and its settings for Towpath. With OpenSpec also its specs, and one change for each piece of work | As long as the project |
 | This repo | The example recordings, all research and all experiments | For good |
 
 ### The thread folder
@@ -132,10 +134,12 @@ sequenceDiagram
     A->>T: the plan
     P->>A: gate 1: the plan is right
     Note over A,T: a new session can take over here
-    A->>T: Build, piece by piece
+    A->>K: for each piece: an OpenSpec change, where the repo wants it
+    A->>T: Build, piece by piece, the tests first
     Note over A,T: and here
-    A->>T: Verify: use the result, and report
+    A->>T: Verify: hold it to the plan, use it, look at tests, specs and docs, and report
     Note over A,T: and here
+    A->>K: archive the changes, so that the specs follow
     P->>A: gate 2: the result is right
     A->>K: decisions that later threads need
     A->>T: findings, copies of the sessions and the messages
@@ -188,6 +192,11 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | How many helpers work is a setting of its own with four steps, and the two checks are the default | Fresh eyes find what the builder does not see. In one trial more helpers took longer and cost more, and the main conversation stayed smaller where helpers built |
 | A model or an effort that is named for a phase always means a helper | A running session cannot change its own model. Who wants no helper sets the name to `session` |
 | The copies at the end of a thread are always made, and `archive` says only whether the conversation leaves the list. One with something unread stays | Claude Code deletes old sessions. At `full`, the summary in the conversation is all that the person gets |
+| The plan is a form of our own, and OpenSpec changes hold the detail where a repo wants them. Not OpenSpec as the plan | The person approves something short, and it fits work that is not software. The repo still keeps what was asked and designed, and its specs follow |
+| Each piece has a change of its own, written just before it is built | It rests on what is there, and not on a guess |
+| Ship archives the changes, before the person reviews. Not Build, and not after the yes | Until then a repair corrects the open change. The yes holds for one exact version, and an archive afterwards would make another one |
+| Another agent writes the tests, before the code. The builder may correct one that is wrong, and says so | It cannot copy a mistake from the code. A lock on test files in Idea to Code once blocked a fix |
+| Verify has a third job, for tests, specs and documents | The two others are not told to look there. [Whether it is worth its price](../research/tests-specs-and-docs.md) is looked at after five real threads |
 | Idea and Ship have no model of their own | Idea's session runs already when it reads the file, and Ship is mostly a talk with the person |
 | A guide sets up the file with the person. It asks four things and shows the whole file. When the defaults fit, there is no file | The setup of Idea to Code asked about 30 questions for each repo |
 | No setting is taken from `i2c.yaml` | It belongs to another tool. In trials the agent weighed the two against each other, and once did not ship because of it |
@@ -204,7 +213,6 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 
 | Point | What I lean to | What it waits for |
 | --- | --- | --- |
-| **The plan: OpenSpec, or a form of our own?** OpenSpec is made for software. In two measured threads of Idea to Code its folder had 954 and 2,275 lines, for 515 and 1,551 lines of product | A plan of our own that fits every kind of work. A software project may still keep its specs with OpenSpec | A comparison of both on the same two tasks |
 | **One set of guides, or one for each kind of work?** | One set, in which the kind of work says what counts as proof | The first thread that is not software |
 | **How the commands are named.** A command named just `ship` is not loaded, because Claude Code has [one of its own](https://code.claude.com/docs/en/skills) | `/towpath-idea`, `/towpath-build`, `/towpath-verify`, `/towpath-ship`, and `/towpath-setup` for the settings of a repo | The design of the interfaces |
 | **The language of the programs** | `sh`, and Python where a file with structure is read or changed. The installer and the guards are made so | What the eval suite must do |
