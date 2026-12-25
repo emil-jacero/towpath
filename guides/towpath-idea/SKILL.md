@@ -1,8 +1,7 @@
 ---
 name: towpath-idea
-description: Towpath, phase 1. Take an idea to a plan that the person approves.
+description: Towpath, phase 1. Take an idea to a plan that the person approves. Only when the person writes /towpath-idea, also as the first words of a message from the Plannotator Inbox, never for an ordinary request.
 argument-hint: "[an idea in your own words, or the name of a thread]"
-disable-model-invocation: true
 hooks:
   PreToolUse:
     - matcher: "Bash|Monitor|Agent"
@@ -30,6 +29,8 @@ Start or open the thread as [the journal form](../towpath-forms/journal.md) says
 
 Read what the project already knows: its decisions, its words, its standards, how it is started and tried. Then look at the thing itself. A question that a file can answer costs the person's attention for nothing. When the idea claims something, such as a cause or a limit, check it before you build on it.
 
+When the settings say `build.openspec` = `write` or `approve`, look now whether [OpenSpec is there](../towpath-forms/openspec.md).
+
 Where the settings say `helpers = pieces`, give each larger search, such as reading through many files or a topic on the web, to a helper of the type `towpath-worker`, and keep what it found with its places.
 
 ## One thread, or a main thread with parts
@@ -49,7 +50,7 @@ Settle each level before the next, because a new answer above makes the ones bel
 | **Product design** | Who it is for, and what goes wrong for them today. What a normal day with it looks like. What it does, told as one of them using it, and every way that this can end: what does each person see then, and for how long? What it leaves out. What must never happen. How anybody will see that it worked |
 | **Architecture design** | The parts, and what each may know about the others. What exists already and is used. What is kept, where, and who may change it. What happens when a part fails. Where each part can be tried alone |
 | **Program design** | Each new part as the others see it: names, what goes in and comes out, what it refuses |
-| **The order of the work** | Pieces that each give something to look at, the riskiest first, and what proves each one |
+| **The order of the work** | Pieces that each give something to look at, the riskiest first, and what proves each one. For software, [the plan form](../towpath-forms/plan.md) says how they are cut |
 
 For work that is not software the levels are the same: the parts of a move are its stages, the parts of a text are its chapters.
 

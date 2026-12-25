@@ -8,7 +8,6 @@ The running list of subjects to look into before they are designed. What Towpath
 | --- | --- | --- | --- |
 | A harder example for Verify | Every try finds all 8 faults in the laundry room, so it cannot show whether a change to the guide helps. Find one whose faults are missed half of the time. A candidate is the installer as it stood after Build, commit `6e80d49`: ten real faults are known. Most need Docker to be seen, and a session under test has none. | [The first guides](experiments/first-guides/README.md), [the first real thread](experiments/first-real-thread/README.md) | 2026-12-22 |
 | A fair test of the Idea guide | It was changed after seeing the laundry room. Try it on a project that it was not written against, and up to the finished plan. | [The first guides](experiments/first-guides/README.md) | 2026-12-22 |
-| The plan: OpenSpec or a form of our own | Write the plan of the same two tasks both ways, a small one and a large one, and compare what the person must read and what the agent uses. | [First sketch](first-sketch-2026-12-21.md) | 2026-12-22 |
 | The second example | Which work that is not software makes a good recorded thread. The owner wants one of each, and the software one first. | | 2026-12-22 |
 | How results are compared | What the eval suite measures: known faults found, questions asked, time that the person waits or is waited for, and tokens. | [How many runs it takes](eval-tools.md#how-many-runs-a-comparison-needs) | 2026-12-22 |
 | `/goal` in Build | Whether it keeps the agent going to a stated end, and how a person starts it with little effort. | [Advice from Anthropic](advice-from-anthropic.md) | 2026-12-22 |
@@ -17,12 +16,14 @@ The running list of subjects to look into before they are designed. What Towpath
 | One thread with several changes | How the thread folder holds several changes in several repos, and what each change needs from the whole, and what can go on at the same time. | [Issue 3](https://github.com/emil-jacero/towpath/issues/3), [the Software Factory](https://github.com/emil-jacero/loom-design/blob/main/docs/software-factory.md#a-thread-with-several-changes) | 2026-12-22 |
 | Work that is not software | Take one real operations task and one text through the four phases, and see where they do not fit. | [What Towpath is](../docs/what-towpath-is.md#not-only-software) | 2026-12-22 |
 | What moves over from Idea to Code | Which skills are good as they are. Each is held against the advice on rules, and changed little. | [What to remove](idea-to-code/what-to-remove.md) | 2026-12-22 |
+| Tests, specs and documents | **Due after five real software threads.** Whether the third helper of Verify finds what the others do not, and whether tests from another agent are worth their time. What to count stands in the note. | [What there was before](tests-specs-and-docs.md) | 2026-12-25 |
 | Before this repo is public | Read every research note for private names and for numbers that say too much. The notes on Idea to Code name other projects of the owner. | | 2026-12-22 |
 
 ## Settled
 
 | Subject | Result | Where it is written | Settled |
 | --- | --- | --- | --- |
+| The plan: OpenSpec or a form of our own | Both, without a comparison: a short plan that the person approves, and an OpenSpec change for each piece where a repo wants it | [Decided](../docs/architecture.md#decided) | 2026-12-25 |
 | Verify in one session or two | Two jobs. On a hard case each finds real faults that the other misses | [The first guides](experiments/first-guides/README.md#one-job-or-two) | 2026-12-22 |
 | The four phases on real work | They work. Five gaps in the guides were closed | [The first real thread](experiments/first-real-thread/README.md) | 2026-12-22 |
 | All four phases from files alone | They can | [The first guides](experiments/first-guides/README.md) | 2026-12-22 |
