@@ -14,6 +14,7 @@ import shlex
 import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -95,10 +96,25 @@ class ClaudeCode:
         for pattern in (f"*/{session}.jsonl", f"*/{session}/subagents/**/*.jsonl"):
             for file in projects.glob(pattern):
                 try:
-                    written.append(file.stat().st_mtime)
+                    written.append(self.last_record(file))
                 except OSError:
                     pass
         return max(0, time.time() - max(written)) if written else None
+
+    def last_record(self, file):
+        """When the session did something last. A message that arrives is written down also when nothing reads it, as one of the watcher
+        to a session that hangs, so that does not count. When the end of the file tells nothing, it is when it was written"""
+        with open(file, "rb") as records:
+            records.seek(max(0, file.stat().st_size - 262144))
+            lines = records.read().splitlines()
+        for line in reversed(lines):
+            try:
+                record = json.loads(line)
+                if record["type"] != "queue-operation":
+                    return datetime.fromisoformat(record["timestamp"].replace("Z", "+00:00")).timestamp()
+            except (ValueError, KeyError, TypeError, AttributeError):
+                pass
+        return file.stat().st_mtime
 
     def wake(self, id, seconds=40):
         """Starts a stopped one again in the same session, and says what it does then"""
