@@ -55,7 +55,7 @@ Name them in your idea, such as `/towpath-idea Lead the threads step-files and g
 
 ## When an agent stops
 
-A small program, the watcher, compares the list with what the agents do. When an agent stands still while its part is at work by the list, it tells the main agent within two minutes. An agent whose helper is at work does not count as standing still. The watcher does the same when a part waits for you and nothing is open for you any more, and when only the main agent can go on and does not. The part goes on from its files, with the same agent or a new one. When the main agent does not help either, the watcher writes to you, once.
+A small program, the watcher, compares the list with what the agents do. When an agent stands still while its part is at work by the list, it tells the main agent within two minutes. An agent that waits for its own helper or command does not count as standing still. When one of them works and writes nothing for an hour, the watcher tells the main agent once, and you only when the main agent does nothing about it. The watcher does the same when a part waits for you and nothing is open for you any more, and when only the main agent can go on and does not. The part goes on from its files, with the same agent or a new one. When the main agent does not help either, the watcher writes to you. It writes to you once about one part while that part stays in one stage of the list.
 
 **After you closed the terminal of the main agent,** or the next day, type `/towpath-lead <name of the thread>` in a new session in the folder of the workspace. It goes on from the list.
 
