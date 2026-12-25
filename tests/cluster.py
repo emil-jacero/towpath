@@ -349,6 +349,8 @@ class Hetzner(Case):
             self.disk = "talos"
         if "list-buckets" in argv:
             return "\t".join(self.buckets)
+        if "s3" in argv and "--only-show-errors" in argv and "rm" not in argv:
+            return cluster.Failed("Unknown options: --only-show-errors")  # as the real one says
         if "rb" in argv:
             self.buckets.discard(argv[-1].removeprefix("s3://"))
         return ""

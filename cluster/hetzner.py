@@ -325,7 +325,8 @@ class Storage:
         aws = lambda *argv, **more: c.run("docker", "run", "--rm", *(x for k in login for x in ("--env", k)), c.VERSIONS["aws_image"], *argv, env=login, **more)
         there = lambda: v["bucket"] in aws("s3api", "list-buckets", "--query", "Buckets[].Name", "--output", "text").split()
         if there():
-            aws("s3", "rb", "--force", "--only-show-errors", f"s3://{v['bucket']}", wait=1800)
+            aws("s3", "rm", "--recursive", "--only-show-errors", f"s3://{v['bucket']}", wait=1800)
+            aws("s3", "rb", f"s3://{v['bucket']}")
             if there():
                 raise c.Failed(f"The bucket {v['bucket']} is still there")
 
