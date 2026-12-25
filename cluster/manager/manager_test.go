@@ -31,6 +31,8 @@ type fake struct {
 	asked func() // what happens while a session is asked what it does
 	walls func() string
 	mute  map[string]bool // it never says what it does
+	acts  []string        // which sandbox was told to act as whom
+	goes  func()          // what happens while a sandbox is removed
 
 	reverted, vain int
 	// passes takes the connection of a terminal.
@@ -38,6 +40,12 @@ type fake struct {
 }
 
 func (f *fake) Create(_ context.Context, n, _ string) error { return f.set(n, false) }
+func (f *fake) Act(_ context.Context, n, account string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.acts = append(f.acts, n+" "+account)
+	return nil
+}
 func (f *fake) Sleep(ctx context.Context, n string) error {
 	if f.falls != nil {
 		f.falls()
@@ -89,6 +97,9 @@ func (f *fake) set(n string, on bool) error {
 	return nil
 }
 func (f *fake) Delete(_ context.Context, n string) error {
+	if f.goes != nil {
+		f.goes()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.awake, n)
@@ -1116,5 +1127,65 @@ func TestWhoIsOpenedDoesNotOvertakeWhoWaits(t *testing.T) {
 	w.turns(1)
 	if got := w.placeOf(waits); got != working {
 		t.Errorf("the one that waited longest got %d", got)
+	}
+}
+
+func TestClosingHoldsNobodyUp(t *testing.T) {
+	w := build(t)
+	w.Places = 3
+	a, b, c := w.thread(), w.thread(), w.thread()
+	w.nap(c)
+	var gone sync.WaitGroup
+	gone.Add(2)
+	going, end := make(chan struct{}), make(chan struct{})
+	go func() { gone.Wait(); close(going) }()
+	w.box.goes = func() { gone.Done(); <-end }
+	w.kept.mu.Lock()
+	for _, l := range []*live{a, b} {
+		k := w.kept.threads[l.Name]
+		k.Closed = true
+		w.kept.threads[l.Name] = k
+	}
+	w.kept.mu.Unlock()
+	turned := make(chan struct{})
+	go func() { w.turns(1); close(turned) }()
+	select {
+	case <-going: // both are being removed at the same time
+	case <-time.After(5 * time.Second):
+		t.Fatal("one waits for the other")
+	}
+	woke := make(chan error, 1)
+	go func() { woke <- w.read(t.Context(), c, "a person opened it") }()
+	select {
+	case err := <-woke:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("who opened a question waited until the others were closed")
+	}
+	if err := w.read(t.Context(), a, "a window that is still open"); err != nil && !errors.Is(err, errCloses) {
+		t.Error(err)
+	}
+	close(end)
+	<-turned
+	if len(w.threads) != 1 || w.placeOf(c) == asleep {
+		t.Errorf("%d threads are left, and the opened one has place %d", len(w.threads), w.placeOf(c))
+	}
+}
+
+func TestAnAccountThatIsNamedLaterCounts(t *testing.T) {
+	w := build(t)
+	l := w.thread()
+	w.turns(2)
+	was := len(w.box.acts)
+	p := w.kept.projects["house"]
+	p.Account = "ann"
+	w.kept.mu.Lock()
+	w.kept.projects["house"] = p
+	w.kept.mu.Unlock()
+	w.turns(2)
+	if got := w.box.acts[was:]; len(got) != 1 || got[0] != l.Status.Sandbox+" ann" {
+		t.Errorf("after the account was named: %v", got)
 	}
 }

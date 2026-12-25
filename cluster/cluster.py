@@ -405,6 +405,7 @@ def tokens(*names, maybe=None):
 class Tokens:
     """The first tokens. Later ones are entered on the page, and this leaves them alone."""
     name = "tokens"
+    there = "there already, and not compared with your file. To change one, open Settings on the page"
 
     def ok(self):
         return works("kubectl", "get", "secret", "claude", "--namespace", "towpath-tokens", "--output", "name", env=ENV)
@@ -566,7 +567,7 @@ def wanted(parts):
 def make(parts):
     for p in parts:
         if p.ok():
-            print(f"· {p.name}: as it should be", flush=True)
+            print(f"· {p.name}: {getattr(p, 'there', 'as it should be')}", flush=True)
             continue
         began = time.monotonic()
         print(f"· {p.name} …", flush=True)
@@ -683,7 +684,7 @@ def open_threads():
         items = json.loads(kubectl("get", "threads.towpath.jacero.se", "--namespace", "towpath", "--output", "json", "--request-timeout=10s"))["items"]
     except Failed:
         return None
-    return [t["metadata"]["name"] for t in items if not t["spec"].get("closed")]
+    return [" · ".join(dict.fromkeys(n for n in (t.get("status", {}).get("title"), t["metadata"]["name"]) if n)) for t in items if not t["spec"].get("closed")]
 
 
 def down():
@@ -755,6 +756,8 @@ def main(argv):
             hetzner.config()
             tokens("hetzner", "storage_key", "storage_secret")
         if what == "check":
+            if not (STATE / "bin/kubectl-ate").exists():
+                raise Refused(f"There is no cluster that this computer knows of. First: {command('up')}")
             with images_reachable():
                 return check()
         with nobody_else():

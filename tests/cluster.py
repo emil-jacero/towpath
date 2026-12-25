@@ -178,8 +178,16 @@ class Parts(Case):
         self.assertEqual((code, done), (2, []))
         self.assertIn("Substrate", said)
 
+    def test_check_without_a_cluster(self):
+        self.fake()
+        code, said = self.main("check", "--here")
+        self.assertEqual(code, 2)
+        self.assertIn("First: towpath cluster up --here", said)
+
     def test_check_changes_nothing(self):
         self.fake()
+        (cluster.STATE / "bin").mkdir(parents=True)
+        (cluster.STATE / "bin/kubectl-ate").touch()
         done = []
         cluster.UP, cluster.DEPLOY = [self.Part("a", True, done)], [self.Part("b", False, done)]
         code, said = self.main("check", "--here")
@@ -421,6 +429,13 @@ class Hetzner(Case):
         self.ours("servers")["public_net"]["firewalls"] = []
         self.assertEqual(self.main("up")[0], 0)
         self.assertEqual(len(self.ours("servers")["public_net"]["firewalls"]), 1)
+
+    def test_nothing_is_ordered_when_the_storage_does_not_answer(self):
+        real = self.program
+        self.fake(lambda argv: cluster.Failed("InvalidAccessKeyId") if "list-buckets" in argv else real(argv))
+        code, said = self.main("up", "--yes")
+        self.assertEqual((code, self.there), (2, self.HERS))
+        self.assertIn("InvalidAccessKeyId", said)
 
     def test_a_port_that_answers_from_outside(self):
         self.addCleanup(setattr, hetzner, "address", hetzner.address)

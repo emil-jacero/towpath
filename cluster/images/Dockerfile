@@ -78,7 +78,7 @@ ARG PLANNOTATOR
 ARG PLANNOTATOR_COMMIT
 COPY guides /towpath/guides
 COPY installer /towpath/installer
-COPY --chown=agent:agent cluster/images/settings.json .claude/settings.json
+COPY --chown=agent:agent cluster/images/settings.json cluster/images/CLAUDE.md .claude/
 USER root
 RUN chown agent:agent .claude
 USER agent

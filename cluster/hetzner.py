@@ -172,6 +172,7 @@ class Server:
         needs = c.PLACES * c.MEMORY / 1024 + 3
         if kind["memory"] < needs:
             raise c.Refused(f"{kind['name']} has {kind['memory']:.0f} GB, and Towpath needs {needs:.0f}")
+        Storage().answers()
         self.agreed(kind, want["location"])
         Firewall().do()
         key = Key().make()
@@ -325,12 +326,26 @@ class Storage:
             call("PUT", f"/servers/{server['id']}", {"labels": server["labels"] | {BUCKET: "towpath-" + secrets.token_hex(6)}})
         c.Bucket(self.values()).do()
 
-    def remove(self):
-        """Empties the bucket and removes it."""
+    def aws(self, *argv, **more):
         v = self.values()
         login = {"AWS_ACCESS_KEY_ID": v["key"], "AWS_SECRET_ACCESS_KEY": v["secret"], "AWS_REGION": v["region"], "AWS_ENDPOINT_URL": v["endpoint"]}
-        aws = lambda *argv, **more: c.run("docker", "run", "--rm", *(x for k in login for x in ("--env", k)), c.VERSIONS["aws_image"], *argv, env=login, **more)
-        there = lambda: v["bucket"] in aws("s3api", "list-buckets", "--query", "Buckets[].Name", "--output", "text").split()
+        return c.run("docker", "run", "--rm", *(x for k in login for x in ("--env", k)), c.VERSIONS["aws_image"], *argv, env=login, **more)
+
+    def names(self):
+        return self.aws("s3api", "list-buckets", "--query", "Buckets[].Name", "--output", "text").split()
+
+    def answers(self):
+        """Before anything is ordered."""
+        try:
+            self.names()
+        except c.Failed as e:
+            raise c.Refused(f"The storage at {self.values()['endpoint']} does not answer to `storage_key` and `storage_secret`. Nothing was made. "
+                            f"The keys must belong to the same project, and not every location of Hetzner has Object Storage. It says: {e}")
+
+    def remove(self):
+        """Empties the bucket and removes it."""
+        v, aws = self.values(), self.aws
+        there = lambda: v["bucket"] in self.names()
         if there():
             aws("s3", "rm", "--recursive", "--only-show-errors", f"s3://{v['bucket']}", wait=1800)
             aws("s3", "rb", f"s3://{v['bucket']}")

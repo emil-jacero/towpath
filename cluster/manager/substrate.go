@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -30,6 +31,8 @@ var errFull = errors.New("no place is free")
 type Sandboxes interface {
 	// Create makes one that sleeps. Its calls to GitHub get the token of the account, when one is named.
 	Create(ctx context.Context, name, account string) error
+	// Act lets one that is there act as another account, or as none.
+	Act(ctx context.Context, name, account string) error
 	// Wake comes back when the sandbox runs. It gives errFull when there is no room.
 	Wake(ctx context.Context, name string) error
 	Sleep(ctx context.Context, name string) error
@@ -151,19 +154,47 @@ func (s *substrate) Create(ctx context.Context, name, account string) error {
 		return err
 	}
 	// Without a policy of its own a sandbox reaches nothing at all.
+	policy, err := s.policyFor(account)
+	if err == nil {
+		_, err = s.control.CreateActorEgressPolicy(ctx, &ateapi.CreateActorEgressPolicyRequest{Actor: s.ref(name), EgressPolicy: policy})
+	}
+	if err != nil {
+		return errors.Join(err, s.Delete(context.WithoutCancel(ctx), name))
+	}
+	return nil
+}
+
+func (s *substrate) policyFor(account string) (*ateapi.EgressPolicy, error) {
 	policy := proto.Clone(s.egress).(*ateapi.EgressPolicy)
 	if account != "" {
 		rules := &ateapi.EgressPolicy{}
 		if err := protojson.Unmarshal([]byte(strings.ReplaceAll(gitHubRules, "SECRET", tokensNamespace+"/"+secretOf(account))), rules); err != nil {
-			return errors.Join(err, s.Delete(context.WithoutCancel(ctx), name))
+			return nil, err
 		}
 		policy.Rules = append(rules.Rules, policy.Rules...)
 	}
 	policy.Metadata = &ateapi.ResourceMetadata{Atespace: s.atespace, Name: "default"}
-	if _, err = s.control.CreateActorEgressPolicy(ctx, &ateapi.CreateActorEgressPolicyRequest{Actor: s.ref(name), EgressPolicy: policy}); err != nil {
-		return errors.Join(err, s.Delete(context.WithoutCancel(ctx), name))
+	return policy, nil
+}
+
+func (s *substrate) Act(ctx context.Context, name, account string) error {
+	policy, err := s.policyFor(account)
+	if err != nil {
+		return err
 	}
-	return nil
+	is, err := s.control.GetActorEgressPolicy(ctx, &ateapi.GetActorEgressPolicyRequest{Actor: s.ref(name), Name: "default"})
+	if err != nil {
+		return err
+	}
+	policy.Metadata = is.GetMetadata() // Substrate replaces one only when its number is given
+	if proto.Equal(is, policy) {
+		return nil
+	}
+	_, err = s.control.UpdateActorEgressPolicy(ctx, &ateapi.UpdateActorEgressPolicyRequest{Actor: s.ref(name), EgressPolicy: policy})
+	if err == nil {
+		log.Printf("%s acts as %q on GitHub now", name, account)
+	}
+	return err
 }
 
 func (s *substrate) Wake(ctx context.Context, name string) error {

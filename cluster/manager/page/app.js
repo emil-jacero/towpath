@@ -122,9 +122,14 @@ function stateOf(t) {
     case "waits-for-a-place": return [chip("q", "waits for a place"), line("since " + since, t.reads && "can be read meanwhile")]
     case "failed": return [chip("bad", "failed"), line(t.step === "turn" ? "Claude could not go on" : "at the step: " + t.step, "since " + since)]
     case "closed": return [chip("q", "closed"), since + " ago"]
-    default: return t.awake ? [chip("q", "has nothing to do"), "since " + since] : [chip("q", "sleeps"), "since " + since]
+    default:
+      if (silent(t)) return [chip("wait", "has stopped"), line("it wrote nothing to the Inbox, so look into its terminal", "since " + since, rest)]
+      return t.awake ? [chip("q", "has nothing to do"), "since " + since] : [chip("q", "sleeps"), "since " + since]
   }
 }
+
+// A session that stopped without ever having written to the Inbox may have asked something in its terminal.
+const silent = t => t.state === "idle" && t.session && !t.talk
 
 const refusedToken = t => t.state === "failed" && t.step === "turn" && /oauth|authenticat|api key|\b401\b/i.test(t.error)
 const refusedGitHub = t => t.state === "failed" && t.step.startsWith("clone") && /authentication failed|invalid username|\b40[13]\b/i.test(t.error)
@@ -142,7 +147,7 @@ function threadRow(t) {
     h("div", {}, mark, h("span", {class: "m"}, words + (t.terminal ? " · terminal open" : ""))),
     open && h("div", {class: "a"},
       t.session && h("a", {class: waits ? "btn pri" : "btn", href: inbox, target: "_blank", rel: "noopener"}, waits ? "Answer" : "Inbox"),
-      t.session && h("a", {class: t.state === "asks-permission" ? "btn pri" : "btn", href: `/terminal/${encodeURIComponent(t.name)}/`}, "Terminal"),
+      t.session && h("a", {class: t.state === "asks-permission" || silent(t) ? "btn pri" : "btn", href: `/terminal/${encodeURIComponent(t.name)}/`}, "Terminal"),
       t.retry && btn("Try again", () => act(() => ask("POST", `/api/threads/${encodeURIComponent(t.name)}/retry`)), true),
       btn("Close", () => close(t))),
     why && h("p", {class: "words"}, why),
@@ -160,7 +165,8 @@ function drawThreads() {
   const pick = $("start").project, was = pick.value
   const names = all.projects.filter(p => !p.leaves).map(p => p.name)
   pick.replaceChildren(...names.map(n => h("option", {value: n}, n)))
-  if (names.includes(was)) pick.value = was
+  const last = was || localStorage.getItem("project")
+  if (names.includes(last)) pick.value = last
   $("start").querySelector("button").disabled = !names.length
   const open = all.threads.filter(t => t.state !== "closed")
   $("threads-count").textContent = all.threads.length ? `${open.length} open · ${all.threads.length - open.length} closed` : ""
@@ -168,7 +174,8 @@ function drawThreads() {
     : [h("p", {class: "m"}, ...(names.length ? ["None yet. Write above what you want to have at the end."] : ["First ", h("a", {href: "#add"}, "add a project"), ", which says what repos a thread gets."]))]))
 }
 
-// The model stays as it was picked last, in this browser.
+// The project and the model stay as they were picked last, in this browser.
+$("start").project.onchange = e => localStorage.setItem("project", e.target.value)
 $("start").model.value = localStorage.getItem("model") || ""
 $("start").model.onchange = e => localStorage.setItem("model", e.target.value)
 

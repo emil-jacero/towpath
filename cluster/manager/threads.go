@@ -66,6 +66,8 @@ type live struct {
 	loss   string    // what the person is told about that
 	owes   time.Time // since when it has not answered what it does. Zero: it has
 	looks  bool      // it is being asked just now
+	leaves bool      // it is being closed, and nobody moves it any more
+	acts   *string   // the GitHub account that its sandbox acts as. Nil: not looked at yet
 	given  bool      // its sandbox is broken and cannot be taken back, so it waits until a person tries again
 }
 
@@ -142,7 +144,7 @@ func (m *Manager) Run(ctx context.Context, every time.Duration) {
 
 // Turn does once all that there is to do. With `compare` it also asks Substrate which sandboxes run.
 func (m *Manager) Turn(ctx context.Context, compare bool) error {
-	errs := []error{m.gather(ctx), m.store.Tend(ctx)}
+	errs := []error{m.gather(ctx), m.store.Tend(ctx), m.act(ctx)}
 	m.mu.Lock()
 	compare, m.odd = compare || m.odd, false
 	m.mu.Unlock()
@@ -217,6 +219,16 @@ func (m *Manager) gather(ctx context.Context) error {
 	}
 	var errs []error
 	there := map[string]bool{}
+	// All at once, because Substrate takes seconds to remove a sandbox.
+	var closing sync.WaitGroup
+	ends := func(t Thread, l *live) {
+		closing.Go(func() {
+			if err := m.close(ctx, t, l); err != nil {
+				log.Print(err) // it is taken up again at the next turn
+			}
+		})
+	}
+	defer closing.Wait()
 	for _, t := range kept {
 		m.mu.Lock()
 		l := m.threads[t.Name]
@@ -225,7 +237,7 @@ func (m *Manager) gather(ctx context.Context) error {
 		case t.Closed && t.Status.State == Closed && l == nil:
 			errs = append(errs, m.store.Forget(ctx, t.Name))
 		case t.Closed:
-			errs = append(errs, m.close(ctx, t, l))
+			ends(t, l)
 		case l == nil:
 			errs = append(errs, m.add(ctx, t))
 		default:
@@ -235,7 +247,7 @@ func (m *Manager) gather(ctx context.Context) error {
 	}
 	for _, l := range m.all() {
 		if !there[l.Name] {
-			errs = append(errs, m.close(ctx, l.Thread, l))
+			ends(l.Thread, l)
 		}
 	}
 	return errors.Join(errs...)
@@ -331,12 +343,12 @@ func (m *Manager) Retry(ctx context.Context, name string) error {
 	return nil
 }
 
-// close takes the sandbox away. The thread stays in the store, unless it was removed there.
+// close takes the sandbox away. The thread stays in the store, unless it was removed there. It does not hold m.moves, so that
+// others wake and sleep meanwhile. Its place is free when the sandbox is gone.
 func (m *Manager) close(ctx context.Context, t Thread, l *live) error {
-	m.moves.Lock()
-	defer m.moves.Unlock()
 	if l != nil {
 		m.mu.Lock()
+		l.leaves, l.wants = true, time.Time{}
 		l.cancel() // first, because one that does not answer would hold its box
 		m.mu.Unlock()
 		l.box.Lock()
@@ -598,10 +610,13 @@ func (m *Manager) callFor(ctx context.Context, long time.Duration, sandbox, meth
 
 // sleep puts a session to sleep when `still` holds, asked at the last moment. The caller holds m.moves.
 func (m *Manager) sleep(ctx context.Context, l *live, still func() bool) error {
+	if m.closes(l) { // whoever closes it holds its box for as long as that takes
+		return nil
+	}
 	l.box.Lock()
 	defer l.box.Unlock()
 	m.mu.Lock()
-	goes, quiet := l.place != asleep && still(), l.quiet
+	goes, quiet := l.place != asleep && !l.leaves && still(), l.quiet
 	m.mu.Unlock()
 	if !goes {
 		return nil
@@ -647,8 +662,14 @@ func (m *Manager) sleep(ctx context.Context, l *live, still func() bool) error {
 
 // wake gives a session a place. The caller holds m.moves and made sure that the place is free.
 func (m *Manager) wake(ctx context.Context, l *live, to place, why string) error {
+	if m.closes(l) {
+		return errCloses
+	}
 	l.box.Lock()
 	defer l.box.Unlock()
+	if m.closes(l) {
+		return errCloses
+	}
 	m.mu.Lock()
 	was := l.place
 	if was != asleep {
@@ -683,6 +704,40 @@ func (m *Manager) wake(ctx context.Context, l *live, to place, why string) error
 	m.mu.Unlock()
 	log.Printf("%s woke in %s: %s", l.Name, time.Since(began).Round(time.Millisecond), why)
 	return nil
+}
+
+var errCloses = errors.New("the thread is being closed")
+
+func (m *Manager) closes(l *live) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return l.leaves
+}
+
+// act lets each sandbox act as the GitHub account that its project names now. A person can name one, or another one, while
+// its sessions are at work.
+func (m *Manager) act(ctx context.Context) error {
+	var errs []error
+	for _, l := range m.all() {
+		m.mu.Lock()
+		box, acts, leaves := l.Status.Sandbox, l.acts, l.leaves
+		m.mu.Unlock()
+		p, there, err := m.store.Project(ctx, l.Project)
+		if err != nil || !there || box == "" || leaves || acts != nil && *acts == p.Account {
+			errs = append(errs, err)
+			continue
+		}
+		if err := m.boxes.Act(ctx, box, p.Account); err != nil {
+			errs = append(errs, fmt.Errorf("%s does not act as %q yet: %w", l.Name, p.Account, err))
+			continue
+		}
+		m.mu.Lock()
+		if l.Status.Sandbox == box {
+			l.acts = &p.Account
+		}
+		m.mu.Unlock()
+	}
+	return errors.Join(errs...)
 }
 
 // strays puts sandboxes back to sleep that run although nobody here woke them. Substrate wakes one for any request, and it

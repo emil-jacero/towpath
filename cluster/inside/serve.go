@@ -153,10 +153,20 @@ func (s *server) getState(w http.ResponseWriter, _ *http.Request) {
 	answer(w, 200, now)
 }
 
-// goesOn runs Claude Code with the first words. A person can end it in the terminal, and must not lose the session by that.
+// goesOn runs Claude Code with the first words. A person can end it in the terminal, and must not lose the session by that: it
+// starts again in the same conversation, so that an answer in the Inbox reaches it. Only one that ends at once waits for a key.
 const goesOn = `words=$1; shift
+began=$SECONDS
 claude "$@" -- "$words"
-while printf '\nClaude Code has ended. Press Enter to go on in the same conversation. ' && read -r _; do claude --continue "$@"; done`
+while :; do
+  if [ $((SECONDS - began)) -lt 5 ]; then
+    printf '\nClaude Code has ended. Press Enter to go on in the same conversation. ' && read -r _ || exit
+  else
+    printf '\nClaude Code has ended. It starts again in the same conversation.\n'
+  fi
+  began=$SECONDS
+  claude --continue "$@"
+done`
 
 // begin does the steps of a start, one after the other. The last one hands over to the hooks of Claude Code.
 func (s *server) begin(in Start) {
