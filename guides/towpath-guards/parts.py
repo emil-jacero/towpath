@@ -2003,7 +2003,7 @@ def watch(folder):
             by_hand(folder, main_inbox, hand, due, log)
             looked = now if due else looked
         stage = stages(kept)
-        known = heard_by_person(folder, stage, waits_over(kept, there, main_inbox, woke))
+        known = heard_by_person(folder, stage, waits_over(kept, there, main_inbox))
         still = standing(kept, there, main_inbox, said, woke)
         for who in [w for w in since if w not in still]:
             del since[who]
@@ -2189,10 +2189,10 @@ def note_told(folder, who, stage):
         print(who, stage, sep="\t", file=file)
 
 
-def waits_over(kept, there, main_inbox, woke):
+def waits_over(kept, there, main_inbox):
     """Whose long wait is over, so that the next one is a new one. A part: it wrote something. The main agent writes also
-    when it only looks at what it waits for, so for it: nothing runs under it any more"""
-    parts = {f"{n} long" for n, mine in kept["parts"].items() if mine.get("agents") and waited(there.get(mine["agents"][-1]), woke) is None}
+    when it only looks at what it waits for, so for it: nothing runs under it any more. A computer that slept ends no wait"""
+    parts = {f"{n} long" for n, mine in kept["parts"].items() if mine.get("agents") and waited(there.get(mine["agents"][-1]), 0) is None}
     return parts | (set() if any(a.get("busy") for a in leads(kept, there, main_inbox)) else {"main long"})
 
 

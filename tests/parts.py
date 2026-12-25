@@ -1960,6 +1960,10 @@ def once_per_stage():
 
 def who_waits():
     """What of a part waits for the person, in a thread that all parts share"""
+    part = {"parts": {"1": {"agents": ["a"]}, "2": {"agents": ["b"]}}}
+    there = {"a": {"state": "working", "silent": program.LONG + 1}, "b": {"state": "working", "silent": 1}}
+    if program.waits_over(part, there, "msg_1") != {"2 long", "main long"}:   # also right after a sleep, when nothing counts as a long wait yet
+        wrong.append(f"a wait that goes on counts as over: {program.waits_over(part, there, 'msg_1')}")
     kept, n = {"sessions": {"s-main": "main", "own-1": "1", "own-2": "2"}}, iter(range(99))
     def agent(session, text, state=None, to=None, id=None, **file):
         return {"id": id or f"m{next(n)}", "author": {"kind": "agent", "session": session}, "body": text, "reply_to": to, "questions": [{"state": state, "prompt": "Which?", "sent_reply_id": "pick" if state == "sent" else None}] if state else [],
