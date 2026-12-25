@@ -51,6 +51,7 @@ The question to ask is: *if the agent gets this wrong once, can you take it back
 | **Guards** | Stop an act that cannot be taken back | Small programs that Claude Code and git call before an act |
 | **Settings** | Say how Towpath behaves in one repo: how far the agent goes by itself, how many helpers it uses, who reviews and ships, which model builds and verifies, where decisions are kept. Every field is in [the reference](configuration.md) | The file `towpath.toml` in the repo, and one program that reads it |
 | **Parts** | Hold large work together: the list of its parts, their agents, the watcher, the check of the whole and the way out. [Large work](large-work.md) says how it is used | One program, `parts.py`, with `agent.py` and `permission.py` beside it, one guide and one form |
+| **Cluster** | Runs threads in a Kubernetes cluster: a command that makes one, a manager with a page, and a sandbox for each thread. [Towpath in a cluster](in-a-cluster.md) says how it is used, [the module](../cluster/module/README.md) how it gets into a cluster of your own | The folder `cluster/`: Python for the command, Go for the manager and the program in the sandbox, an OPM module |
 | **Helper type** | `towpath-worker`: does one job of a phase, such as the whole of Build or one piece of it, with the model that the settings name. It talks with the agent that started it, never with the person | Text, with the guards and the keeper in its head |
 | **Keepers** | Save what must not be lost, such as the state of the thread before a conversation is shortened | Small programs. Claude Code or a guide calls them at fixed moments |
 | **Thread folder** | Everything about one piece of work | Files |
@@ -80,6 +81,9 @@ These limits keep a change in one place from spreading. The first one answers th
 - **Only the installer knows that Plannotator runs in a container.** For everything else it is the command `plannotator`.
 - **Project knowledge knows nothing of Towpath.** The one file that does is `towpath.toml`. The rest is plain text that a person or another tool can read, and it stays useful if Towpath is removed.
 - **A guide does not name another guide's inside.** What one phase hands to the next is in the thread folder, and nowhere else.
+- **In a cluster, only the manager starts, wakes and puts to sleep.** The Inbox there can start no session, and a sandbox knows of no other one.
+- **A sandbox holds no token.** Substrate's gateway puts them in on the way out, and the manager can write a token but not read it.
+- **`towpath cluster` knows Hetzner and Talos, and the module does not.** So the module fits into a cluster that somebody else made.
 - **The eval suite uses Towpath as a person's computer would.** It has no back door, so what it measures is what people get.
 
 ## Where things are kept
@@ -209,6 +213,24 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | What a thread wants stands in its folder, and what the person allowed stands outside of it | The agent writes in the thread folder all the time. A wish there is not a permission |
 | No field for the name of the main branch | The server knows it |
 
+About [Towpath in a cluster](in-a-cluster.md):
+
+| Decision | Why |
+| --- | --- |
+| Each session runs in a sandbox of [Substrate](https://github.com/agent-substrate/substrate), with its Inbox and its terminal in it | It has walls of its own, and sleeps without costing memory. A question can wait for days |
+| Substrate has to be there before Towpath. The module does not bring it | Others may use it too. Without it the pod cannot start, so the message stands in the terminal of who installs, and not on the page |
+| Projects and threads are objects of Kubernetes, and the manager keeps no list of its own | One truth for the page, `kubectl` and a cluster that is kept in git. It survives a restart without code of ours |
+| A project has one or more repos, and one GitHub account | The gateway tells hosts apart, not repos. So one session cannot act as two accounts on github.com |
+| Sessions act as the person's own GitHub account. Only the guides keep one from merging its own pull request | The person decided it. A second account, whose work the person approves, can come later |
+| One thread is one agent there. `parts.py` refuses to start others | Plannotator would start them inside the sandbox of the main thread. The manager would not see them, and could put it to sleep while they work |
+| Three places for work and one more for reading. Who waits gets a place in the order of the answers | The person wanted about three, and no more than the server can hold. A question must open also when all three work |
+| Whether a session works is told by the hooks of Claude Code, and by its processes for commands | Nothing else knows it. An interruption and a helper in the background each have an event of their own, and both were missed at first |
+| The page and the Inbox join the tailnet through Tailscale's library in the manager | Beside a pod without a network device, Tailscale's own program passes every port on to it. So each device of the tailnet could have gone around the login |
+| Claude Code is in neither image. Each sandbox fetches the version that Towpath names | Its makers keep all rights. So both images can be public |
+| The first process of a sandbox clears away what has ended | Git leaves many processes behind. In a real thread they made the session too slow to answer |
+| Close deletes the journal, the plan and the evidence with the sandbox, and the page says so before | The person decided it for now. [Keeping them](https://github.com/emil-jacero/towpath/issues/35) comes together with saving work for a lost server |
+| A server at Hetzner is made and removed with one command each, and never updated in place | It is for development and tests, and holds nothing that must last |
+
 ## Open points
 
 | Point | What I lean to | What it waits for |
@@ -218,3 +240,7 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | **The language of the programs** | `sh`, and Python where a file with structure is read or changed. The installer and the guards are made so | What the eval suite must do |
 | **`/goal` of Claude Code** keeps the agent going until something is true. A person has to type it | Try it for Build, where "done" can be stated | An experiment |
 | **How much one thread reads of the project knowledge** | Little: an index first, and the rest when it is needed | The recordings of the eval suite |
+| **Docker for a session in a cluster** | A pod of its own beside the sandbox, reached over the network | [#22](https://github.com/emil-jacero/towpath/issues/22) |
+| **Which websites a session in a cluster may reach.** Today it is every one over HTTPS | A list for each thread | [#24](https://github.com/emil-jacero/towpath/issues/24) |
+| **Old templates in Substrate.** Each new image or setting makes one, and nobody removes the old ones | The manager removes those that no session uses | Somebody whose storage they fill |
+| **A session in a cluster that wants to wake itself,** by a loop or a planned time, sleeps through it | The manager reads the time from Claude Code's `Stop` event, and wakes it then | The first thread that needs it |
