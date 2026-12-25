@@ -34,10 +34,12 @@ type web struct {
 	owner    string // the login at Tailscale of the only person who gets an answer in the tailnet
 	open     bool   // loopback answers. Else only the tailnet does
 	leave    func(context.Context) error
-	gotty    string // the folder with the files of the terminal
-	github   string
-	about    map[string]string // for the page
-	windows  windows
+
+	computers *computers
+	gotty     string // the folder with the files of the terminal
+	github    string
+	about     map[string]string // for the page
+	windows   windows
 }
 
 // owned lets only the owner in. `who` says who is calling, and never by what the caller wrote.
@@ -115,6 +117,8 @@ func (w *web) routes() http.Handler {
 	mux.HandleFunc("PUT /api/accounts/{kind}", w.saveAccount)
 	mux.HandleFunc("DELETE /api/accounts/github/{name}", w.removeAccount)
 	mux.HandleFunc("DELETE /api/tailnet", w.leaveTailnet)
+	mux.HandleFunc("POST /api/computers", w.linkComputer)
+	mux.HandleFunc("DELETE /api/computers/{port}", w.unlinkComputer)
 
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		h := rw.Header()
@@ -295,7 +299,7 @@ func (w *web) state(rw http.ResponseWriter, r *http.Request) {
 	if r.TLS != nil { // it came through the tailnet
 		inbox = "https://" + strings.TrimSuffix(r.Host, ":443") + inboxDoor
 	}
-	reply(rw, http.StatusOK, map[string]any{"needs": append([]Need{}, needs...), "ready": ready, "projects": ps, "threads": ts, "accounts": accounts, "inbox": inbox, "tailnet": w.inTailnet(), "about": w.about,
+	reply(rw, http.StatusOK, map[string]any{"needs": append([]Need{}, needs...), "ready": ready, "projects": ps, "threads": ts, "accounts": accounts, "inbox": inbox, "tailnet": w.inTailnet(), "computers": w.computers.list(), "about": w.about,
 		"places": map[string]any{"all": w.Places, "taken": taken, "idle": w.Idle.Seconds(), "memory": w.Memory()}})
 }
 

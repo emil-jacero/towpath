@@ -117,6 +117,8 @@ func (t tailnet) once(ctx context.Context, w *web, page, inbox http.Handler) err
 	w.mu.Lock()
 	w.leave = ask.Logout
 	w.mu.Unlock()
+	w.computers.through(s.Dial)
+	defer w.computers.through(nil)
 	select {
 	case <-ctx.Done():
 		return ctx.Err()

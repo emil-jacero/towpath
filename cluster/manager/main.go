@@ -58,7 +58,11 @@ func main() {
 	}, serveOn)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
-	page := &web{Manager: m, accounts: store, owner: *owner, open: *open, gotty: *gotty, github: "https://api.github.com",
+	others := &computers{file: filepath.Join(filepath.Dir(*hub), "computers.json"), hub: inbox(*hub), listen: serveOn}
+	if err := others.open(); err != nil {
+		log.Fatal(err)
+	}
+	page := &web{Manager: m, computers: others, accounts: store, owner: *owner, open: *open, gotty: *gotty, github: "https://api.github.com",
 		about: map[string]string{"version": *version, "memory": strconv.Itoa(*memory)}}
 	routes, window := page.routes(), page.inbox(os.Getenv("PLANNOTATOR_INBOX_PORT"))
 	mux.Handle("/", page.local(routes))

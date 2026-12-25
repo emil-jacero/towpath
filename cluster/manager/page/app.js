@@ -343,6 +343,11 @@ function drawSettings() {
       })))
   }
   $("accounts").replaceChildren(row("Claude", "claude", claude), ...known.filter(a => a.name).map(a => row("GitHub: " + a.name, "github", a)))
+  $("computers").hidden = !all.tailnet.wanted
+  $("computers-list").replaceChildren(...all.computers.map(c => h("div", {class: "row"}, h("div", {}, h("span", {class: "t"}, c.name)), h("div", {}, h("span", {class: "m"}, new URL(c.address).host)),
+    h("div", {class: "a"}, btn("Unlink", async () => {
+      if (await sure(`Unlink ${c.name}? Its threads stay there, and leave this Inbox.`, "Unlink")) act(() => ask("DELETE", "/api/computers/" + c.port))
+    })))))
   const {all: n, idle} = all.places
   $("about").replaceChildren(...[["Places", `${n} to work, 1 to read`], ["Memory of a session", all.about.memory + " MiB"], ["Sleeps after", some(Math.round(idle / 6) / 10, "minute") + " of doing nothing"], ["Version", all.about.version]]
     .filter(([, v]) => v).flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]))
@@ -356,6 +361,17 @@ $("token").onsubmit = async e => {
   field.value = "" // it stays nowhere on the page, also when it is refused
   e.target.querySelector("button").disabled = true
   try { await ask("PUT", "/api/accounts/" + entering, {Token: token}); leave() } catch (e) { $("token-wrong").textContent = "Not kept: " + e.message }
+  e.target.querySelector("button").disabled = false
+  load()
+}
+
+$("computer").onsubmit = async e => {
+  e.preventDefault()
+  const field = e.target.code, code = field.value
+  field.value = ""
+  $("computer-wrong").textContent = ""
+  e.target.querySelector("button").disabled = true
+  try { await ask("POST", "/api/computers", {Code: code}) } catch (e) { $("computer-wrong").textContent = e.message }
   e.target.querySelector("button").disabled = false
   load()
 }

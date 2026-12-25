@@ -72,7 +72,7 @@ func byHeader(r *http.Request) (string, error) {
 
 // pageOf gives the page at one of its two doors: the tailnet of an owner, or loopback.
 func pageOf(w *world, owner string) (*web, *httptest.Server) {
-	page := &web{Manager: w.Manager, accounts: &purse{kept: map[string]string{}}, owner: owner, open: owner == "", gotty: w.TempDir()}
+	page := &web{Manager: w.Manager, computers: &computers{}, accounts: &purse{kept: map[string]string{}}, owner: owner, open: owner == "", gotty: w.TempDir()}
 	door := page.local(page.routes())
 	if owner != "" {
 		door = page.owned(byHeader, page.routes())

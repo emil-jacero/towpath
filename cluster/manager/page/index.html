@@ -66,6 +66,15 @@
       <p class="wrong" id="token-wrong" role="alert"></p>
       <p><button class="btn" type="button" id="add-account">Add a GitHub account</button></p>
     </section>
+    <section class="panel" id="computers" hidden>
+      <header><h2>Your other Inboxes</h2><span>their threads stay there, and whoever holds this cluster can read and answer them</span></header>
+      <div id="computers-list"></div>
+      <form id="computer" class="fields">
+        <label>Code of the other computer<span class="m">Give this command there. The code holds for 10 minutes: <code>plannotator inbox link --offer --tailscale</code></span><input name="code" type="password" autocomplete="off" placeholder="plannotator://link?…" required></label>
+        <div class="do"><button class="btn pri">Link</button></div>
+      </form>
+      <p class="wrong" id="computer-wrong" role="alert"></p>
+    </section>
     <section class="panel"><header><h2>This install</h2></header><dl class="kv" id="about"></dl><p class="m">Set where Towpath was installed, not here.</p></section>
   </section>
 </main>
