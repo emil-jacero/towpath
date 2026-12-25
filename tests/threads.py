@@ -44,6 +44,11 @@ CASES = [
     *((f"at once: {pair}", FULL + AGENT, [O + pair], {pair.split("=")[0]: pair.split("=")[1].replace(",", ", ")}, set()) for pair in (
         "autonomy=phases", "ask=spending,security", "ship.shipped_by=person", "ship.release.dedicated=person", "ship.release.unified=person", "ship.release.titles=feat*,fix*",
         "helpers=none", "helpers=pieces", "archive=yes", "archive=no", "build.model=haiku", "build.effort=low", "verify.model=fable", "verify.effort=max", "design.decisions=docs/adr/", "design.words=WORDS.md")),
+    # a yes to each change of OpenSpec: only leaving it is looser
+    *((f"openspec, {before} to {now}: waits", f'[default.build]\nopenspec = "{before}"\n', [O + f"build.openspec={now}"], {"build.openspec": before}, {"build.openspec"}) for before, now in (("approve", "write"), ("approve", "none"))),
+    *((f"openspec, {before} to {now}: at once", f'[default.build]\nopenspec = "{before}"\n', [O + f"build.openspec={now}"], {"build.openspec": now}, set()) for before, now in (("none", "write"), ("none", "approve"), ("write", "none"), ("write", "approve"))),
+    ("openspec, pressed", '[default.build]\nopenspec = "approve"\n', [O + "build.openspec=write", P], {"build.openspec": "write"}, set()),
+    *((f"at once: {pair}", None, [O + pair], {pair.split("=")[0]: pair.split("=")[1]}, set()) for pair in ("build.tests=first", "build.tests=free", "verify.tests_and_docs=none")),
     ("no helpers, where the repo names a model", '[default.build]\nmodel = "sonnet"\n[default.verify]\neffort = "high"\n', [O + "helpers=none build.model=session verify.effort=session"], {"helpers": "none", "build.model": "that of the session", "verify.effort": "that of the session"}, set()),
     ("another list of the same length is looser", '[default]\nask = ["spending"]\n', [O + "ask=security"], {"ask": "spending, security"}, {"ask"}),
     ("the same value as the repo waits for nothing", None, [O + "autonomy=gates ask=" + SIX.replace(" ", "")], {"autonomy": "gates", "ask": SIX}, set()),

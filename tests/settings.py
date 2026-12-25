@@ -20,6 +20,7 @@ PROGRAM = REPO / "guides/towpath-guards/repo.py"
 SIX = "irreversible, spending, decided, security, breaking, dependency"
 DEFAULTS = {
     "autonomy": "gates", "ask": SIX, "helpers": "checks", "archive": "ask",
+    "build.openspec": "none", "build.tests": "separate", "verify.tests_and_docs": "helper",
     "ship.review": "guided", "ship.shipped_by": "person", "ship.way": "pull-request", "ship.release.dedicated": "person", "ship.release.unified": "person",
     "ship.release.branches": "none", "ship.release.titles": "none", "design.decisions": "the place in use, else docs/decisions.md", "design.words": "the place in use, else docs/words.md",
 } | {f"{phase}.{field}": "that of the session" for phase in ("build", "verify") for field in ("model", "effort")}
@@ -36,9 +37,12 @@ helpers = "build"
 [default.build]
 model = "sonnet"
 effort = "high"
+openspec = "write"
+tests = "first"
 [default.verify]
 model = "opus"
 effort = "max"
+tests_and_docs = "none"
 [default.ship]
 review = "approval"
 shipped_by = "agent"
@@ -60,7 +64,7 @@ decisions = "docs/adr/"
 words = "GLOSSARY.md"
 """
 IS_WORKSPACE = {"workspace.questions": "main", "workspace.at_once": "2", "workspace.list": "file"}
-IS_EVERY = {"autonomy": "design", "ask": "dependency, spending", "helpers": "build", "build.model": "sonnet", "build.effort": "high", "verify.model": "opus", "verify.effort": "max", "ship.review": "approval", "ship.shipped_by": "agent", "ship.way": "push",
+IS_EVERY = {"autonomy": "design", "ask": "dependency, spending", "helpers": "build", "build.model": "sonnet", "build.effort": "high", "verify.model": "opus", "verify.effort": "max", "build.openspec": "write", "build.tests": "first", "verify.tests_and_docs": "none", "ship.review": "approval", "ship.shipped_by": "agent", "ship.way": "push",
             "ship.release.dedicated": "agent", "ship.release.unified": "person", "ship.release.branches": "release-please--*", "ship.release.titles": "feat*, fix*", "design.decisions": "docs/adr/", "design.words": "GLOSSARY.md"}
 
 # what it is, the text, the kind that is asked for, what differs from a repo without a file, what is named as not understood
@@ -129,6 +133,16 @@ CASES = [
     ("a kind takes the model of the repo away", '[default.build]\nmodel = "sonnet"\neffort = "low"\n' + DOCS + '[docs.build]\nmodel = "session"\n', "docs", {"build.effort": "low"}, []),
     *((f"archive = {value}", f'[default]\narchive = "{value}"\n' + LOOSE, "default", IS_LOOSE | {"archive": value}, []) for value in ("ask", "yes", "no")),
     ("a wrong value of archive in one kind", '[default]\narchive = "yes"\n' + DOCS + 'archive = true\n', "docs", {}, ["docs.archive"]),
+    *((f"{field} = {value}", f'[default.{field.split(".")[0]}]\n{field.split(".")[1]} = "{value}"\n' + LOOSE, "default", IS_LOOSE | {field: value}, [])
+      for field, good in (("build.openspec", ("none", "write", "approve")), ("build.tests", ("separate", "first", "free")), ("verify.tests_and_docs", ("helper", "none"))) for value in good),
+    # a wrong letter must not take a yes away from the person
+    *((f"openspec = {value}", f'[default.build]\nopenspec = {value}\n' + LOOSE, "default", IS_LOOSE | {"build.openspec": "approve"}, ["default.build.openspec"]) for value in ('"aprove"', '"Approve"', "true", '["approve"]')),
+    ("a wrong letter in openspec in one kind", '[default.build]\nopenspec = "write"\n' + DOCS + '[docs.build]\nopenspec = "nothing"\n', "docs", {"build.openspec": "approve"}, ["docs.build.openspec"]),
+    ("the same leaves the other work alone", '[default.build]\nopenspec = "write"\n' + DOCS + '[docs.build]\nopenspec = "nothing"\n', "default", {"build.openspec": "write"}, ["docs.build.openspec"]),
+    ("a kind without changes of OpenSpec", '[default.build]\nopenspec = "approve"\n' + DOCS + '[docs.build]\nopenspec = "none"\n', "docs", {}, []),
+    ("a kind takes openspec from the default", '[default.build]\nopenspec = "approve"\n' + DOCS, "docs", {"build.openspec": "approve"}, []),
+    ("a wrong letter in tests and in the third job", '[default.build]\ntests = "seperate"\n[default.verify]\ntests_and_docs = "yes"\n', "default", {}, ["default.build.tests", "default.verify.tests_and_docs"]),
+    ("tests_and_docs in the wrong phase", '[default.build]\ntests_and_docs = "none"\n', "default", {}, ["default.build.tests_and_docs"]),
     ("helpers in [default.build]", '[default]\nautonomy = "full"\n[default.build]\nhelpers = "none"\n', "default", {"autonomy": "full"}, ["default.build.helpers"]),
     ("ask in [default.ship]", '[default.ship]\nask = ["spending"]\n', "default", SLOW, ["default.ship.ask"]),
     *((f"autonomy in [{table}]", f'[{table}]\nautonomy = "phases"\n', "default", SLOW, [name]) for table, name in
@@ -323,6 +337,10 @@ def reference(top):
     for names, says in rows:
         for name in names:
             good, ends = repo.ALL[name], re.findall(r'`"([^"]+)"`', says)
+            if name == "build.openspec":
+                if set(ends) != set(good) or any(repo.looser(name, a, b) != (a == "approve" != b) for a in good for b in good):
+                    wrong.append(f"the reference is wrong about what is looser: {name}: {says}")
+                continue
             if isinstance(good, tuple) and (len(ends) != 2 or not repo.looser(name, *(ends if says.startswith("a step") else ends[::-1])) or repo.looser(name, *(ends[::-1] if says.startswith("a step") else ends))):
                 wrong.append(f"the reference is wrong about what is looser: {name}: {says}")
             if not isinstance(good, tuple) and (not repo.looser(name, ["a", "b"], ["a"]) or repo.looser(name, ["a"], ["a", "b"]) != ("any other" in says)):
@@ -330,6 +348,8 @@ def reference(top):
     for field in ("helpers", "archive"):
         if f'| A value of `{field}` that is not known | `"{repo.DEFAULTS[field]}"` for that kind |' not in text:
             wrong.append(f"the reference is wrong about a mistake in {field}")
+    if '| A value of `openspec` that is not known | `"approve"` for that kind |' not in text:
+        wrong.append("the reference is wrong about a mistake in openspec")
     # the list of the setup guide: each field with its values, its default in bold, and the day on which it came
     rows = re.findall(r"^\| ((?:`[a-z._]+`(?:, )?)+) \| (.*?) \| .* \| (\d{4}-\d\d-\d\d)(?:, `\w+` \d{4}-\d\d-\d\d)? \|$", (REPO / "guides/towpath-setup/settings.md").read_text(), re.M)
     listed = {name: values for names, values, _ in rows for name in re.findall(r"`([a-z._]+)`", names)}

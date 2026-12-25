@@ -42,8 +42,8 @@ ASK = ["irreversible", "spending", "decided", "security", "breaking", "dependenc
 MODEL = {"model": ("opus", "sonnet", "haiku", "fable", "session"), "effort": ("low", "medium", "high", "xhigh", "max", "session")}   # "session" names none, and takes the place of one that is named further out
 FIELDS = {
     "<kind>": {"autonomy": ("phases", "gates", "design", "full"), "ask": ASK, "helpers": ("none", "checks", "build", "pieces"), "archive": ("ask", "yes", "no")},   # these stand in [default] or a kind of work itself
-    "build": MODEL,
-    "verify": MODEL,
+    "build": MODEL | {"openspec": ("none", "write", "approve"), "tests": ("separate", "first", "free")},
+    "verify": MODEL | {"tests_and_docs": ("helper", "none")},
     "ship": {"review": ("guided", "approval", "automated"), "shipped_by": WHO, "way": ("pull-request", "push")},
     "ship.release": {"dedicated": WHO, "unified": WHO, "branches": LIST, "titles": LIST},
     "design": {"decisions": PLACE, "words": PLACE},
@@ -54,8 +54,9 @@ ALL = {("" if table == "<kind>" else table + ".") + field: good for table, field
 WORKSPACE = {"questions": "main", "at_once": 2, "list": "file"}
 PLACES = {"issue": (r"[\w.-]+/[\w.-]+", "owner/repo"), "store": (r"\w[\w.-]*", "the name of a store")}
 CAREFUL = {"ship.review": "guided", "ship.shipped_by": "person", "ship.release.dedicated": "person", "ship.release.unified": "person"}
-DEFAULTS = {"autonomy": "gates", "ask": ASK, "helpers": "checks", "archive": "ask"} | CAREFUL | {"ship.way": "pull-request", "ship.release.branches": [], "ship.release.titles": []}
+DEFAULTS = {"autonomy": "gates", "ask": ASK, "helpers": "checks", "archive": "ask", "build.openspec": "none", "build.tests": "separate", "verify.tests_and_docs": "helper"} | CAREFUL | {"ship.way": "pull-request", "ship.release.branches": [], "ship.release.titles": []}
 SLOW = {"autonomy": "phases", "ask": ASK}   # counts when one of the two, or what may have been meant as it, was not understood
+WRONG = {"build.openspec": "approve"}   # what a value that was not understood counts as, where the default would take a yes away from the person
 EMPTY = "the server does not say which branch is its main one, as when it is still empty"
 NOT_A_KIND = ("idea", "build", "verify", "ship", "release")   # somebody forgot what stands before it
 
@@ -167,6 +168,8 @@ class Settings:
             elif fits(good, value):
                 out[field] = value
             else:
+                if f"{table}.{field}" in WRONG:
+                    out[field] = WRONG[f"{table}.{field}"]
                 self.mistake(f"{where}.{field}", f"{json.dumps(value, ensure_ascii=False, default=str)} is not " + wanted(good), careful)
         return out
 
@@ -299,10 +302,11 @@ def workspace(folder):
 
 ROOT = Path(os.path.realpath(Path.home() / ".towpath"))
 SAYS = {   # for the card: what a field is about, and what a value means to the person
-    "autonomy": "How far the agent goes by itself", "ask": "What it always asks you", "ship.review": "Your look at the result", "ship.shipped_by": "Who brings it out", "ship.way": "How it goes out",
+    "autonomy": "How far the agent goes by itself", "ask": "What it always asks you", "build.openspec": "Your yes to each OpenSpec change", "ship.review": "Your look at the result", "ship.shipped_by": "Who brings it out", "ship.way": "How it goes out",
     "ship.release.dedicated": "Who makes a release", "ship.release.unified": "Who ships work that makes a release", "ship.release.branches": "Branch names that mark a release", "ship.release.titles": "Titles that mark a release",
     ("autonomy", "phases"): "you decide what a user notices, approve the plan and start each phase", ("autonomy", "gates"): "you decide what a user notices, and approve the plan",
     ("autonomy", "design"): "you decide the outline and approve a short plan, the agent decides the rest", ("autonomy", "full"): "the agent decides, and does not wait for your yes to the plan",
+    ("build.openspec", "approve"): "you approve each change before it is built", ("build.openspec", "write"): "the changes are written, and nobody asks you", ("build.openspec", "none"): "no changes are written",
     ("ship.review", "guided"): "you go through the changes", ("ship.review", "approval"): "you read a summary and say yes", ("ship.review", "automated"): "nobody looks before it is out",
     ("ship.way", "push"): "straight to the main branch, where no checks are waited for", ("ship.way", "pull-request"): "by a pull request",
 }
@@ -321,6 +325,8 @@ def looser(name, before, now):
         return bool(set(before) - set(now))   # work with such a title went to the person
     if name == "ship.release.branches":
         return set(before) != set(now)   # one less is no release any more, and one more needs no review where the agent makes releases
+    if name == "build.openspec":
+        return before == "approve" != now   # whether changes are written at all gives nobody more freedom
     return name in SAYS and good.index(now) > good.index(before)
 
 

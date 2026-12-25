@@ -34,6 +34,7 @@ This is not a thread: make no thread folder and no journal. Where a form names o
 - Where decisions and words are kept.
 - What `AGENTS.md`, `CLAUDE.md` or the README say about merging, releasing and asking.
 - Whether there is an `i2c.yaml`. [More below](#a-repo-with-an-i2cyaml).
+- Whether there is a folder `openspec`. [More below](#a-repo-with-openspec).
 - Run `towpath check --newer` when this computer has the command. When it names a newer Towpath, your first message says so, with the command. It may bring settings that this guide does not know. **Never run the update yourself:** it changes the whole computer, also for the person's other work.
 
 ## Talk with the person
@@ -105,6 +106,12 @@ Large work across repos is led from there, and the table `[workspace]` says how.
 - **One question:** where the parts put their questions, `workspace.questions`. Walk one piece of work through both choices that two of these repos would share. The other three fields go into the list of what you would write without asking.
 - **When the folder is a git repo with a server,** all goes on as above.
 - **Else the file on the disk counts.** Send the whole file for approval all the same. After their yes write it there, with no branch, no pull request and no button. Then run `repo.py settings` in the folder and look that it prints what they approved. In a git repo without a server, only `[workspace]` counts from the disk: when the file holds more, it goes to the main branch too, as [above](#bring-it-out).
+
+## A repo with OpenSpec
+
+- **Suggest `build.openspec = "write"`** in the list of what you would write without asking, with what it brings: the repo keeps what was asked and designed for each piece of work, and its specs follow. Name `"approve"` beside it, for who wants to read each change first. When the repo has the folder and nobody has used it for months, say that and suggest nothing.
+- **Look for the program too.** When this computer has no `openspec` and the repo pins none, say so: the setting needs it.
+- **List the lines that nobody follows any more.** OpenSpec hands `context` and `rules` of `openspec/config.yaml` to every agent. Lines there, and in `AGENTS.md`, that belong to another way of working, such as the gates, skills, commands and slices of Idea to Code, are left out by the agents of Towpath, and each one has to be told apart from the rules of the project every time. One list with file and line, and what stays. Change none of it: cleaning them is work of its own, and you offer it as a thread.
 
 ## A repo with an `i2c.yaml`
 
