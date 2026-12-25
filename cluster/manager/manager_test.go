@@ -146,6 +146,9 @@ func (f *fake) Do(n string, r *http.Request) (*http.Response, error) {
 	}
 	if state == "" {
 		state = "idle"
+		if fail == "/start" { // nothing was started in it
+			state = "waiting"
+		}
 	}
 	body, code := io.ReadCloser(io.NopCloser(strings.NewReader("{}"))), 200
 	switch {
@@ -742,6 +745,39 @@ func TestAStartThatIsCutOffLeavesNoSecondSandbox(t *testing.T) {
 	}
 }
 
+// "waiting" can also mean that the file with the state is gone. Once an Inbox is linked there was a session, and its work is there.
+func TestASessionThatForgetsItsStateKeepsItsSandbox(t *testing.T) {
+	w := build(t)
+	l := w.thread()
+	first := l.Status.Sandbox
+	w.says(l, "waiting")
+	w.turns(4)
+	if s := w.state(l); !s.Linked || s.Sandbox != first || len(w.box.awake) != 1 {
+		t.Errorf("%+v %v", s, w.box.awake)
+	}
+}
+
+func TestAStartThatIsCutOffWaitsThroughAnotherRestart(t *testing.T) {
+	w := build(t)
+	w.kept.threads["cut"] = Thread{Name: "cut", Project: "house", Idea: "a door", Began: time.Now(), Status: Status{Sandbox: "t-first", Port: firstPort, State: Starting}}
+	w.box.awake["t-first"], w.box.state["t-first"] = false, "waiting"
+	w.poor = true // so there is no place for it
+	w.turns(2)
+	if s := w.kept.threads["cut"].Status; s.State != WaitsForPlace || s.Sandbox != "t-first" {
+		t.Fatalf("%+v", s)
+	}
+	for range 2 {
+		w.shut()
+		w.open()
+		w.turns(2)
+	}
+	w.poor = false
+	w.turns(4)
+	if s := w.kept.threads["cut"].Status; !s.Linked || s.Sandbox == "t-first" || len(w.box.awake) != 1 {
+		t.Errorf("%+v %v", s, w.box.awake)
+	}
+}
+
 func TestNoSandboxIsMadeThatNobodyWroteDown(t *testing.T) {
 	w := build(t)
 	w.kept.shut = true
@@ -767,7 +803,8 @@ func TestASandboxThatCouldNotBeRemovedKeepsItsName(t *testing.T) {
 	if len(w.box.awake) != 1 || first == "" {
 		t.Fatalf("%+v %v", w.state(l), w.box.awake)
 	}
-	w.box.fail, w.box.stays, w.box.state[first] = "", false, "waiting"
+	w.says(l, "waiting")
+	w.box.fail, w.box.stays = "", false
 	if s := w.state(l); s.State == Failed {
 		if err := w.Retry(t.Context(), l.Name); err != nil {
 			t.Fatal(err)

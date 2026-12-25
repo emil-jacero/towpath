@@ -234,6 +234,9 @@ func (s *server) search(ctx context.Context, ask, gitHub bool) (Search, error) {
 			login = "failed: " + err.Error()
 		}
 		out.GitHub = strings.TrimSpace(login)
+		// Git logs in another way than the API, and only when GitHub asks for it, as for a repo that is not there. That this
+		// fails says nothing.
+		_, _ = s.run(ctx, s.home, "git", "ls-remote", "https://github.com/towpath-asks/no-such-repo")
 	}
 	said := make(chan string, 1)
 	if ask {

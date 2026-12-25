@@ -262,6 +262,9 @@ func (m *Manager) add(ctx context.Context, t Thread) error {
 	if t.Status.Sandbox != "" {
 		if t.Status.State == WaitsForPlace {
 			l.doing.State = Idle // what it waited for knocks again
+			if !t.Status.Linked {
+				l.doing.State = Starting // its start was cut off, see compare
+			}
 		}
 		shut, err := m.listen(t.Status.Port, m.between(l, t.Status.Sandbox, t.Status.Port))
 		if err != nil {
@@ -579,11 +582,12 @@ func (m *Manager) look(ctx context.Context, l *live) error {
 	if now.Busy {
 		l.quiet = time.Now()
 	}
-	box := l.Status.Sandbox
+	// Who is linked had a session, and then "waiting" only means that the file with its state is gone.
+	box, never := l.Status.Sandbox, now.State == "waiting" && !l.Status.Linked
 	link := !l.Status.Linked && now.State != "starting" && now.State != "waiting" && (now.State != Failed || now.Step == "turn")
 	tired := time.Since(l.quiet) >= m.Idle && l.wants.IsZero()
 	m.mu.Unlock()
-	if now.State == "waiting" {
+	if never {
 		return m.begin(ctx, l, box)
 	}
 	if link {
