@@ -147,7 +147,8 @@ func questions(port int) (n int, talk string) {
 		Sections []struct {
 			ID      string
 			Threads []struct {
-				ID string `json:"thread_id"`
+				ID     string `json:"thread_id"`
+				Unsent struct{ Picks int }
 			}
 		}
 	}
@@ -155,8 +156,10 @@ func questions(port int) (n int, talk string) {
 		return 0, ""
 	}
 	for _, s := range list.Sections {
-		waits := s.ID == "stopped" || s.ID == "holding" || s.ID == "waiting"
+		open := s.ID == "stopped" || s.ID == "holding" || s.ID == "waiting"
 		for _, t := range s.Threads {
+			// The Inbox takes a question for answered once a choice is picked. The session hears of it when it is sent.
+			waits := open || t.Unsent.Picks > 0
 			if waits && n == 0 || talk == "" {
 				talk = t.ID
 			}

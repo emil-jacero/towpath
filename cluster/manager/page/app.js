@@ -165,7 +165,7 @@ function drawThreads() {
   const open = all.threads.filter(t => t.state !== "closed")
   $("threads-count").textContent = all.threads.length ? `${open.length} open · ${all.threads.length - open.length} closed` : ""
   $("threads-list").replaceChildren(...(all.threads.length ? [...open, ...all.threads.filter(t => t.state === "closed")].map(threadRow)
-    : [h("p", {class: "m"}, names.length ? "None yet. Write above what you want to have at the end." : "First add a project, which says what repos a thread gets.")]))
+    : [h("p", {class: "m"}, ...(names.length ? ["None yet. Write above what you want to have at the end."] : ["First ", h("a", {href: "#add"}, "add a project"), ", which says what repos a thread gets."]))]))
 }
 
 $("start").onsubmit = async e => {
@@ -273,7 +273,7 @@ function found(p, c) {
   const at = "https://github.com/" + c.name
   const lines = c.error ? line("✗", c.error) : [
     ...(c.push ? line("✓", "A session can clone it, and push a branch to it") : line(p.account ? "!" : "✓", "A session can clone it, and not push to it")),
-    ...(c.guarded === "yes" ? line("✓", "Its main branch takes changes only by a rule") : !c.push ? line("–", c.guarded === "no" ? "Its main branch has no rule. That matters once a session can push" : "GitHub does not say whether its main branch has a rule") :
+    ...(c.guarded === "yes" ? line("✓", "A rule on GitHub guards its main branch") : !c.push ? line("–", c.guarded === "no" ? "Its main branch has no rule. That matters once a session can push" : "GitHub does not say whether its main branch has a rule") :
       c.guarded === "no" ? line("!", "Its main branch has no rule. A session could merge without you. ", h("a", {href: at + "/settings/rules", target: "_blank", rel: "noopener noreferrer"}, "Set one on GitHub"))
         : line("!", "GitHub does not say whether its main branch has a rule")),
     ...(c.setup ? line("✓", "Set up with ", h("code", {}, c.setup)) : line("–", "Names no command to set it up, so a session starts with the bare repo")),
@@ -349,7 +349,7 @@ function drawSettings() {
       if (await sure(`Unlink ${c.name}? Its threads stay there, and leave this Inbox.`, "Unlink")) act(() => ask("DELETE", "/api/computers/" + c.port))
     })))))
   const {all: n, idle} = all.places
-  $("about").replaceChildren(...[["Places", `${n} to work, 1 to read`], ["Memory of a session", all.about.memory + " MiB"], ["Sleeps after", some(Math.round(idle / 6) / 10, "minute") + " of doing nothing"], ["Version", all.about.version]]
+  $("about").replaceChildren(...[["Places", `${n} for sessions that work, 1 more to read what a sleeping one asked`], ["Memory of a session", all.about.memory + " MiB"], ["Sleeps after", some(Math.round(idle / 6) / 10, "minute") + " of doing nothing"], ["Version", all.about.version]]
     .filter(([, v]) => v).flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]))
 }
 

@@ -11,7 +11,8 @@ With --yes, `up` and `down` do not wait.
 """
 # Each part has a question, `ok`, and an action, `do`. An action runs only when the answer is no. So a second run changes
 # nothing, and a run that was cut off is finished by the next one. Ends with 0 done, 1 failed, 2 refused.
-import base64, contextlib, fcntl, hashlib, json, os, pathlib, shutil, stat, string, subprocess, sys, tempfile, time, tomllib, urllib.error, urllib.request
+import sys; sys.dont_write_bytecode = True  # `towpath update` refuses a clone with files of its own
+import base64, contextlib, fcntl, hashlib, json, os, pathlib, shutil, stat, string, subprocess, tempfile, time, tomllib, urllib.error, urllib.request
 import hetzner
 
 TOP = pathlib.Path(__file__).resolve().parent
@@ -364,7 +365,7 @@ class Images:
 
 HOW = {"claude": "with a token that `claude setup-token` makes", "hetzner": "with an API token of the project at Hetzner, Read & Write",
        "storage_key": "and storage_secret, with the S3 credentials of the project at Hetzner", "storage_secret": "with the secret key of the S3 credentials",
-       "tailscale": "with an auth key of Tailscale, reusable and ephemeral"}
+       "tailscale": "with an auth key of Tailscale: reusable, ephemeral, pre-approved"}
 
 
 def manager(path, body, *more, seconds=30):
@@ -557,6 +558,11 @@ def need(*tools):
         raise Refused(f"talosctl must be {VERSIONS['talos']}, as the cluster")
 
 
+def wanted(parts):
+    """Without a name for the tailnet, as on this computer, there is nothing to say about one."""
+    return [p for p in parts if not isinstance(p, Tailnet) or p.values()]
+
+
 def make(parts):
     for p in parts:
         if p.ok():
@@ -572,7 +578,7 @@ def make(parts):
 
 def check():
     wrong = 0
-    for p in UP + DEPLOY:
+    for p in UP + wanted(DEPLOY):
         try:
             fine, why = p.ok(), "is not as it should be"
         except Refused as e:
@@ -659,7 +665,7 @@ def walls():
 
 
 def reach():
-    print(f"The page: http://localhost:{PAGE}   Ctrl+C ends this, and Towpath goes on without it", flush=True)
+    print(f"The page:  http://localhost:{PAGE}\nThe Inbox: http://localhost:{INBOX}\nCtrl+C ends this, and Towpath goes on without it", flush=True)
     while True:
         try:
             kubectl("port-forward", "--namespace", "towpath", "deployment/towpath", f"{PAGE}:8080", f"{INBOX}:8081", wait=None)
@@ -753,6 +759,7 @@ def main(argv):
             STATE.mkdir(exist_ok=True, mode=0o700)
             if what == "up":
                 make(UP)
+                print(f"The cluster is ready. Next: {command('deploy')}")
                 return 0
             if not Tokens().ok():
                 tokens("claude")
@@ -761,9 +768,11 @@ def main(argv):
             if missing := [p.name for p in UP if not p.ok()]:
                 raise Refused(f"The cluster is not ready ({', '.join(missing)}). First: {command('up')}")
             with images_reachable():
-                make(DEPLOY)
+                make(wanted(DEPLOY))
             if at := Tailnet().said().get("address"):
                 print(f"The page, for {Tailnet().values()['owner']} alone: {at}")
+            else:
+                print(f"Towpath runs. Next, to reach its page: {command('open')}")
         return 0
     except Refused as e:
         print(e, file=sys.stderr)

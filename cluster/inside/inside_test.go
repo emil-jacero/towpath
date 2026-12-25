@@ -269,11 +269,11 @@ func TestThreadOf(t *testing.T) {
 
 func TestQuestions(t *testing.T) {
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, `{"sections":[{"id":"quiet","threads":[{"thread_id":"q"}]},{"id":"stopped","threads":[{"thread_id":"s"}]},{"id":"waiting","threads":[{"thread_id":"w"},{"thread_id":"v"}]}]}`)
+		_, _ = io.WriteString(w, `{"sections":[{"id":"quiet","threads":[{"thread_id":"q","unsent":null}]},{"id":"new","threads":[{"thread_id":"p","unsent":{"reply_at":null,"picks":1,"comments":0}},{"thread_id":"n","unsent":{"reply_at":null,"picks":0,"comments":0}}]},{"id":"stopped","threads":[{"thread_id":"s"}]},{"id":"waiting","threads":[{"thread_id":"w"},{"thread_id":"v"}]}]}`)
 	}))
 	defer web.Close()
 	port, _ := strconv.Atoi(web.URL[strings.LastIndex(web.URL, ":")+1:])
-	if n, talk := questions(port); n != 3 || talk != "s" {
+	if n, talk := questions(port); n != 4 || talk != "p" {
 		t.Error(n, talk)
 	}
 }

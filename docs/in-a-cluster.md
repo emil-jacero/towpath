@@ -57,6 +57,8 @@ The first two use the command `towpath cluster`. When Towpath is not installed o
    towpath cluster deploy --here
    ```
 
+   In our trials the first took four minutes and the second one and a half. The first time takes longer, because all images are fetched.
+
 4. Open the way to it, and leave this running:
 
    ```sh
@@ -99,7 +101,7 @@ The same programs are needed, and `ssh`. You also need an account at [Hetzner](h
    towpath cluster deploy
    ```
 
-The last line is the address of the page, `https://towpath.<your tailnet>.ts.net`. The Inbox is at port 8443 there. Both work on each of your devices that is in the tailnet.
+From the order to the page it took seven and a half minutes in our trials. The last line is the address of the page, `https://towpath.<your tailnet>.ts.net`. The Inbox is at port 8443 there. Both work on each of your devices that is in the tailnet.
 
 **The server costs until `towpath cluster down` has removed it,** also while it is switched off. That command lists what goes away and waits for your yes. It removes only what `towpath cluster` made.
 
@@ -123,22 +125,27 @@ With `--here` each is about the cluster on your computer. They end with 0 done, 
 
 1. **Make a project:** Projects, Add a project. It has a name, and one or more repos such as `owner/repo`. The page says of each repo whether a session can clone it and push to it. For a public repo you need no GitHub account, but then a session cannot push.
 2. **Start:** Threads, pick the project, write what you want to have at the end, and press Start. The session gets a fresh copy of the repos and begins with the phase [Idea](what-towpath-is.md).
-3. **Answer** its questions in the Inbox. It sleeps after five minutes in which nothing happens, and wakes when you open its question.
+3. **Answer** its questions: press Answer, pick a choice in the Inbox, and then **Send** at the bottom. A choice alone is only a draft. A session sleeps after five minutes in which neither it nor you do anything there, and wakes when you open its question.
 4. **Look in** with Terminal. There you also answer when the page says "asks permission". A session does not sleep while its terminal is open.
 5. **Merge** its pull request on GitHub, and press Close. Its sandbox goes then, with everything in it that was not pushed.
 
 | The page says | What it means |
 | --- | --- |
+| starts | The sandbox starts, gets the repos, and runs their command for the tools. Half a minute without such a command |
 | works | Claude answers, or a command of it runs |
-| waits for you | A question stands in the Inbox |
+| waits for you | A question stands in the Inbox, or your answer is not sent yet |
 | waits for a place | Three sessions work already. The next one gets its turn in the order of the answers |
 | asks permission | Open the terminal |
-| sleeps | It waits for nothing. Write to it in the Inbox, or open its terminal, and it wakes |
+| has nothing to do, sleeps | It is done and asked nothing. Write to it in the Inbox, or open its terminal. Else press Close |
 | failed | The reason stands beside it. Where another try can help, there is a button for it |
 
 **Tools for a repo:** a sandbox has git, gh, python3, Node.js and [mise](https://mise.jdx.dev). Whatever else your repo needs, a command of yours can bring at the start of each thread. Name it in [`towpath.toml`](configuration.md#cluster).
 
-**Projects and threads are objects of Kubernetes,** `projects.towpath.jacero.se` and `threads.towpath.jacero.se` in the namespace `towpath`. A change with `kubectl` shows on the page, and the other way round.
+**Projects and threads are objects of Kubernetes,** `projects.towpath.jacero.se` and `threads.towpath.jacero.se` in the namespace `towpath`. A change with `kubectl` shows on the page, and the other way round. `towpath cluster` leaves your own `~/.kube/config` alone. For `kubectl` in its cluster, give this first, with `hetzner` in place of `here` for the server:
+
+```sh
+export KUBECONFIG=~/.local/share/towpath-cluster/here/kubeconfig
+```
 
 ## The threads of your laptop in the same Inbox
 
