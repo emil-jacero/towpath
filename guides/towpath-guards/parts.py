@@ -79,6 +79,7 @@ WORKS, THERE, APPROVED = ("building", "checking"), ("ready", "out"), r"can start
 BETWEEN, CHANGED = "## What passes between the parts", "## Changed on the way"
 ALONE = ("design", "full")   # the steps of `autonomy` at which a part can decide by itself
 LINES, LETTERS = 12, 80   # what a checklist of the Inbox holds
+EACH = "build.openspec"   # a part that decides by itself does not wait for the person's yes to each change either
 PRESS = "waits for you: your press on the card"   # the state of a part that is to decide by itself, until it may
 ASKS = {   # the critical decisions of `ask`, as the card says them
     "irreversible": "what cannot be undone or what others see", "spending": "money", "decided": "a change of what you decided", "security": "access and what is stored about people",
@@ -1038,6 +1039,8 @@ def alone(thread, which, back=False, autonomy=None, ask=None, kind=None):
         with repo.alone(Path(mine["repo"]), mine["folder"]) as own:
             step = autonomy or (mine.get("alone") and own.wants.get("autonomy")) or "full"   # what nobody names stays as it is
             new = {"autonomy": step} | ({"ask": ask} if ask is not None else {})
+            if repo.read(Path(mine["repo"]), of_kind[n])[1][EACH] == "approve" and own.wants.get(EACH, "approve") == "approve":
+                new[EACH] = "write"
             before = mine.setdefault("before", {})
             for field in new:
                 allowed = own.allowed.get(of_kind[n], {})
@@ -1073,7 +1076,8 @@ def still_asks(thread, n):
     ask = list(wants.get("ask", values["ask"]))
     if wants.get("autonomy") == "design" and "decided" not in ask:
         ask.append("decided")
-    return "; ".join(ASKS[a] for a in ASKS if a in ask) or "nothing"
+    each = ["each OpenSpec change before it is built, as you wanted for this part"] if wants.get(EACH, values[EACH]) == "approve" else []
+    return "; ".join([ASKS[a] for a in ASKS if a in ask] + each) or "nothing"
 
 
 def card(thread, parts, waits):
@@ -1294,7 +1298,7 @@ def start(thread, n, **how):
         raise Stop(f"a session is at work on {Path(mine['folder']).name} (it is {now[0]}), and two agents must not share a thread. When it is done, the person closes it. Then start the part")
     worktree(thread, parts, p)
     part_folder(thread, p)
-    if mine.get("alone") and not mine.get("agents") and {"autonomy", "ask"} & set(own_way(thread, n)[1]):
+    if mine.get("alone") and not mine.get("agents") and {"autonomy", "ask", EACH} & set(own_way(thread, n)[1]):
         raise Stop(f"part {n} is to decide by itself, and the person has not pressed the card for it. Start it after the press. When they would rather be asked: alone {n} not")
     unhold(thread, [n])
     p = thread.read().part(n)

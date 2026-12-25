@@ -36,6 +36,7 @@ The checklist at the bottom of the main thread shows each part. The list itself 
 You settle the high level, and see the work again when the whole is ready.
 
 - **One press starts it.** The main thread sends a card: each part, what its repo says today, what the part may do afterwards, and what you are still asked about. In a repo with several kinds of work it holds for the kind that the card names. The press covers the parts on that card and no other. A part that comes later needs its own. Where the file of a repo gives this freedom already, no press is needed.
+- **It covers your yes to OpenSpec changes too.** Where a repo says `openspec = "approve"`, the card has a line for it, and such a part writes its changes without waiting for you. Where the repo does not ask for it and you wanted it for that one part, it stays, and the card says that.
 - **You hear from such a part only about [critical decisions](configuration.md#how-far-the-agent-goes-kind)** that `ask` names, such as security or money. Everything else it decides, and writes down.
 - **You review it with the whole.** The summary at the end names what the parts decided and a user would notice. Where the repo wants a guided review, there is one over all repos of these parts, or one each for code, tests and docs when there is much to see. Your yes or your press is the first one for them, and nothing goes out before it.
 - **For less freedom,** say which decisions should still come to you, or `design` in place of `full`: then also what changes the plan of the whole.

@@ -1122,6 +1122,53 @@ def freedom():
     t.no("the yes from before", "out", "1", "why=the plan says so", "approved=msg_early", says="is older")
 
 
+def changes_of_specs():
+    """Where the person approves each OpenSpec change, a part that decides by itself does not wait for that. The card says it"""
+    t = Try(TEXT)
+    t.repos("greeter", "page", "bot")
+    for name, text in (("greeter", '[default.build]\nopenspec = "approve"\n'), ("page", '[default.build]\nopenspec = "write"\n'), ("bot", '[default]\nautonomy = "full"\n[default.build]\nopenspec = "approve"\n[docs]\nwhen = "Only text changes"\n[docs.build]\nopenspec = "none"\n')):
+        sh(t.space / name, f"git pull -q origin main; printf '%s' '{text}' > towpath.toml; git add .; git commit -qm settings; git push -q origin main")
+    t.ok("make", "make", str(t.home / "text.md"))
+    row = "| Your yes to each OpenSpec change | `approve`: you approve each change before it is built | `write`: the changes are written, and nobody asks you |"
+
+    def counts(n, repo, value, kind="default"):
+        global count
+        count += 1
+        said = sh(t.space / repo, f"HOME={t.home} GIT_CONFIG_GLOBAL={t.home}/gitconfig {PROGRAM.parent}/repo.py settings --thread greetings-{n} --kind {kind}")
+        if f"\nbuild.openspec = {value}\n" not in said:
+            wrong.append(f"part {n} in {repo}, for work of the kind {kind}: openspec is not {value}: {said}")
+
+    said = t.ok("the card names it", "alone", "1", says=[row, "| How far the agent goes by itself |"], steps=False)
+    counts(1, "greeter", "approve")
+    t.press("the press", said)
+    counts(1, "greeter", "write")
+    t.ok("a smaller step keeps it, with no new press", "alone", "1", "autonomy=design", says=["may decide by itself already (design)"], steps=False)
+    counts(1, "greeter", "write")
+    if "OpenSpec" in t.ok("nobody asked before", "alone", "2", steps=False):
+        wrong.append("the card takes away a yes that nobody wanted")
+    counts(2, "page", "write")
+    # the person wants the yes to each change in this one part, which its repo does not ask for: that is stricter, so it stays, and the card says it
+    sh(t.space / "page", f"HOME={t.home} GIT_CONFIG_GLOBAL={t.home}/gitconfig {PROGRAM.parent}/repo.py override --thread greetings-2 build.openspec=approve")
+    said = t.ok("an own wish stands on the card", "alone", "2", says=["each OpenSpec change before it is built, as you wanted for this part"], steps=False)
+    if row in said:
+        wrong.append(f"the card takes away what the person wanted for this part: {said}")
+    t.press("the press", said)
+    counts(2, "page", "approve")
+    # a repo whose file lets the agent decide all but this
+    said = t.ok("only the yes to the changes is left", "alone", "3", "kind=default", says=["Part 3 waits for the person's press", row], steps=False)
+    if "How far the agent goes" in said:
+        wrong.append(f"the card asks for what the file allows already: {said}")
+    t.no("nobody has pressed yet", "start", "3", says="the person has not pressed the card")
+    t.press("the press", said)
+    counts(3, "bot", "write")
+    t.ok("start", "start", "3")
+    t.ok("taken back", "alone", "1", "not", steps=False)
+    counts(1, "greeter", "approve")
+    if row not in t.ok("and more needs a new press", "alone", "1", steps=False):
+        wrong.append("a part got back without a press that it does not wait for the yes to a change")
+    counts(1, "greeter", "approve")
+
+
 def edges():
     """Threads that were there: what is taken for closed, how it is given back, and that never two agents work in one place"""
     t = Try(TEXT.replace("bot: answers with the greeting", "bot: answers with the greeting (the thread on-main)"))
@@ -2005,7 +2052,7 @@ def watcher():
 
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPoolExecutor(8) as pool:
-    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (who_waits,), (rows_leave,))
+    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (changes_of_specs,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (who_waits,), (rows_leave,))
             if not sys.argv[1:] or job.__name__ in sys.argv[1:]]
     try:
         for job in jobs:

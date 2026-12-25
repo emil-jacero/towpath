@@ -31,6 +31,7 @@ This is part of the result, so that the person sees it and it goes out with the 
 - **Words** that got a fixed meaning.
 - **How to start and try the project,** when that changed or was hard to find out.
 - **Open points** from `findings.md` that are about the project, where the project keeps such things.
+- **The OpenSpec changes of this work,** last of all: archive them as [their form](../towpath-forms/openspec.md#in-ship-before-the-review) says.
 
 Decisions and words go where the settings of this thread say, under `design`. When they name no place, use the one that the project has, else `docs/decisions.md` and `docs/words.md`.
 

@@ -23,10 +23,13 @@ archive = "ask"
 [default.build]
 model = "sonnet"            # example. Not set: the model of the session
 effort = "high"             # example. Not set: the effort of the session
+openspec = "none"
+tests = "separate"
 
 [default.verify]
 model = "opus"              # example. Not set: the model of the session
 effort = "high"             # example. Not set: the effort of the session
+tests_and_docs = "helper"
 
 [default.ship]
 review = "guided"
@@ -140,11 +143,11 @@ A helper is a second agent that the agent starts for one job. It begins without 
 | Field | Values | Default | Description |
 | --- | --- | --- | --- |
 | `helpers` | `"none"` | | The agent that you talk with does everything, the checks too. The report says that nobody looked with fresh eyes, and no second agent checks a guided review |
-| | `"checks"` | yes | It builds. Two helpers check the result, one against the plan, and one by using it. One more holds each guided review against the change before you get it. The two values below do that too |
+| | `"checks"` | yes | It builds. Helpers check the result, one against the plan, one by using it, and for software [a third one](#the-third-job-kindverify) the tests, specs and documents. One more holds each guided review against the change before you get it. The two values below do that too |
 | | `"build"` | | Another helper builds, and one more repairs what the checks find |
 | | `"pieces"` | | One helper for each piece of the plan, one after the other, one for the repairs, and one for each larger search in Idea. The searches can run at the same time |
 
-- **More helpers** take longer and cost more, because each one reads the plan again. With `"build"` and `"pieces"`, the conversation that you have stays smaller, which is meant for long work. In one trial of a small change, one run for each value, `"none"` took 12 minutes, `"checks"` 14, `"build"` 23 and `"pieces"` 44, and `"pieces"` cost three times as much as `"none"`.
+- **More helpers** take longer and cost more, because each one reads the plan again. With `"build"` and `"pieces"`, the conversation that you have stays smaller, which is meant for long work. In one trial of a small change, one run for each value, `"none"` took 12 minutes, `"checks"` 14, `"build"` 23 and `"pieces"` 44, and `"pieces"` cost three times as much as `"none"`. That was before there was [a helper for the tests](#before-the-code-kindbuild) and a third one in Verify.
 - **The check of a guided review** took 3 to 4 minutes for a small change and 16 for a large one, with 110,000 to 190,000 tokens each time. A second look at the corrections comes on top. The message with the review says whether a second agent checked it. When it says nothing of that, ask. It has the model and the effort of `verify`, where they are named. It makes a review better, and not certain: in a trial with ten known mistakes it found four of them, and four new ones.
 - **Fewer helpers** are quicker and cheaper. With `"none"`, the one who built the work also checks it, and sees less of its own faults.
 - A model or an effort that is named [for a phase](#kindbuild-kindverify) always means that a helper does that phase, also with `"none"` and `"checks"`. The value `"session"` there takes such a name away, for a kind of work or for one thread.
@@ -158,6 +161,32 @@ A helper is a second agent that the agent starts for one job. It begins without 
 | `effort` | `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"`, `"session"` | that of the session | Effort of that model. Not every model has every level. `"session"` as above |
 
 With one of them set to anything but `"session"`, helpers do that phase, whatever `helpers` says. The repairs of Verify run with the settings of `build`. With none set, `helpers` alone says who does the work, and a helper has the model of the session.
+
+## Before the code: `[<kind>.build]`
+
+| Field | Values | Default | Description |
+| --- | --- | --- | --- |
+| `openspec` | `"none"` | yes | Towpath writes no OpenSpec changes. It touches the specs of the repo only when the repo's own rules ask for it |
+| | `"write"` | | Each piece of the plan that changes behaviour gets an OpenSpec change of its own, just before it is built: proposal, specs, design and tasks. Ship archives them, just before you review the result |
+| | `"approve"` | | The same, and each change waits for your yes before anything of it is built |
+| `tests` | `"separate"` | yes | Another agent writes the tests of each piece before the code, from the plan and the change, and sees them fail |
+| | `"first"` | | The agent that builds writes the tests first, and sees them fail |
+| | `"free"` | | The agent decides whether and when it writes tests |
+
+- **The plan stays what you approve,** at each value. A change holds the detail, and stays in the repo as a record. When a change would need something else than the plan says, the plan has turned out wrong, and `autonomy` says whether you are asked.
+- **`openspec` needs OpenSpec** in the repo, set up, and its program on the computer. Towpath brings neither. When one is missing, the agent tells you at the start.
+- **`"approve"` waits at every value of `autonomy`,** also at `"full"`, as the review does. Only a part of large work that you let [decide by itself](large-work.md#when-the-parts-decide-by-themselves) does not wait. The card for that press says so.
+- **`"separate"` costs one more agent for each piece.** It holds for software, where a test can hold what a piece does. With `helpers = "none"` there is no other agent, so it counts as `"first"`.
+- **The agent that builds may correct a test that is wrong.** It writes down which one and why, and Verify looks at it.
+
+## The third job: `[<kind>.verify]`
+
+| Field | Values | Default | Description |
+| --- | --- | --- | --- |
+| `tests_and_docs` | `"helper"` | yes | A third helper of Verify asks whether each test would notice its fault, whether the specs say what the code does, and which documents are no longer true |
+| | `"none"` | | Nobody is told to look at that |
+
+It holds for software. With `helpers = "none"`, the agent that you talk with does it.
 
 ## `[<kind>.ship]`
 
@@ -260,13 +289,14 @@ A thread can differ from the file. Tell the agent in your own words, such as "as
 | --- | --- |
 | `autonomy` | a step from `"phases"` towards `"full"` |
 | `ask` | a list in which a name is missing that the file has |
+| `build.openspec` | `"write"` or `"none"` in place of `"approve"` |
 | `ship.review` | a step from `"guided"` towards `"automated"` |
 | `ship.shipped_by`, `ship.release.dedicated`, `ship.release.unified` | `"agent"` in place of `"person"` |
 | `ship.way` | `"push"` in place of `"pull-request"` |
 | `ship.release.branches` | any other list. One pattern less hides a release, and one more lets work go out without a review where the agent makes releases |
 | `ship.release.titles` | a list in which a pattern is missing that the file has |
 
-`helpers`, `archive`, `build.model`, `build.effort`, `verify.model`, `verify.effort`, `design.decisions` and `design.words` are never looser.
+`helpers`, `archive`, `build.model`, `build.effort`, `build.tests`, `verify.model`, `verify.effort`, `verify.tests_and_docs`, `design.decisions` and `design.words` are never looser.
 
 - **In large work,** one press can cover [several parts](large-work.md#when-the-parts-decide-by-themselves). The card names each of them.
 - **A press holds** for the values that the button showed, for that kind of work, in that thread, until it ends. When a value changes before you press, the button does nothing and says so.
@@ -298,7 +328,8 @@ The agent names each one to the person.
 | Anything in `ask` that is not one of the six names, or no list | All six for that kind |
 | A value of `helpers` that is not known | `"checks"` for that kind |
 | A value of `archive` that is not known | `"ask"` for that kind |
-| A field or value under `build`, `verify`, `design`, `workspace` or `cluster` that is not known | The default of that field |
+| A value of `openspec` that is not known | `"approve"` for that kind |
+| Any other field or value under `build`, `verify`, `design`, `workspace` or `cluster` that is not known | The default of that field |
 | `list = "issue"` or `"store"` without a fitting `place` | `list = "file"` |
 | A field or value under `ship` that is not known | For that kind, the person reviews and ships |
 | A kind without `when` | For that kind, the person reviews and ships |

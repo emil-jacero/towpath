@@ -45,6 +45,8 @@ own=$(realpath "$HOME")/.claude
 talk=$(IFS=:; for d in $PATH; do case $d in "$state"/*) ;; *) if [ -x "$d/plannotator" ]; then echo "$d/plannotator"; break; fi;; esac; done)
 # Runs side by side must not share a temp folder, and a long path breaks the sandbox.
 TMPDIR=$(mktemp -d "${TMPDIR:-/tmp}/tp.XXXXXX"); export TMPDIR CLAUDE_CODE_TMPDIR="$TMPDIR"
+# Else Claude Code stops the helpers ten minutes after the last word of the session that started them.
+export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
 start=$(date +%s)
 bwrap --dev-bind / / --tmpfs "$own/skills" --tmpfs "$own/rules" --tmpfs "$own/plugins" \
   --ro-bind-try /dev/null "$own/CLAUDE.md" --tmpfs "$here" ${talk:+--ro-bind /dev/null "$(realpath "$talk")"} --chdir "$state" \
