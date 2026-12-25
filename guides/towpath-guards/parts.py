@@ -1076,7 +1076,8 @@ def still_asks(thread, n):
     ask = list(wants.get("ask", values["ask"]))
     if wants.get("autonomy") == "design" and "decided" not in ask:
         ask.append("decided")
-    return "; ".join(ASKS[a] for a in ASKS if a in ask) or "nothing"
+    each = ["each OpenSpec change before it is built, as you wanted for this part"] if wants.get(EACH, values[EACH]) == "approve" else []
+    return "; ".join([ASKS[a] for a in ASKS if a in ask] + each) or "nothing"
 
 
 def card(thread, parts, waits):

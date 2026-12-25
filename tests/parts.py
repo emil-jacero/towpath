@@ -1139,6 +1139,13 @@ def changes_of_specs():
     if "OpenSpec" in t.ok("nobody asked before", "alone", "2", steps=False):
         wrong.append("the card takes away a yes that nobody wanted")
     counts(2, "page", "write")
+    # the person wants the yes to each change in this one part, which its repo does not ask for: that is stricter, so it stays, and the card says it
+    sh(t.space / "page", f"HOME={t.home} GIT_CONFIG_GLOBAL={t.home}/gitconfig {PROGRAM.parent}/repo.py override --thread greetings-2 build.openspec=approve")
+    said = t.ok("an own wish stands on the card", "alone", "2", says=["each OpenSpec change before it is built, as you wanted for this part"], steps=False)
+    if row in said:
+        wrong.append(f"the card takes away what the person wanted for this part: {said}")
+    t.press("the press", said)
+    counts(2, "page", "approve")
     # a repo whose file lets the agent decide all but this
     said = t.ok("only the yes to the changes is left", "alone", "3", "kind=default", says=["Part 3 waits for the person's press", row], steps=False)
     if "How far the agent goes" in said:
