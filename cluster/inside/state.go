@@ -32,6 +32,9 @@ type State struct {
 	Talk      string   `json:"talk,omitempty"`      // the conversation to open: one that waits, else the newest
 	Terminal  bool     `json:"terminal,omitempty"`  // somebody looks at the terminal
 	Notes     []string `json:"notes,omitempty"`     // what went wrong at the start and did not stop it
+
+	// Helpers says that the turn of Claude itself has ended, and that helpers of it go on in the background. Only for the hooks.
+	Helpers bool `json:"helpers,omitempty"`
 }
 
 // firstWords is the step of a session that was started and has not taken in the words of the person yet. It works already.
@@ -76,19 +79,37 @@ func (f stateFile) write(s State) error {
 // event turns an event of Claude Code into a state.
 func (f stateFile) event(in io.Reader) error {
 	var e struct {
-		Event        string `json:"hook_event_name"`
-		Notification string `json:"notification_type"`
-		Source       string `json:"source"`
-		Said         string `json:"last_assistant_message"`
+		Event        string                      `json:"hook_event_name"`
+		Notification string                      `json:"notification_type"`
+		Source       string                      `json:"source"`
+		Said         string                      `json:"last_assistant_message"`
+		Agent        string                      `json:"agent_id"` // the helper that it is about. Empty: Claude itself
+		Tasks        []struct{ ID, Type string } `json:"background_tasks"`
 	}
 	if err := json.NewDecoder(in).Decode(&e); err != nil {
 		return err
 	}
 	next, now := "", f.read()
+	// When the last helper is done, Claude Code tells Claude, and a turn begins again. A command in the background is seen by
+	// its process, see commandRuns.
+	others := false
+	for _, t := range e.Tasks {
+		others = others || t.ID != e.Agent && (t.Type == "subagent" || t.Type == "teammate" || t.Type == "workflow")
+	}
+	helpers := false
 	switch e.Event {
 	case "StopFailure":
 		return f.write(State{State: "failed", Step: "turn", Error: e.Said})
-	case "Stop", "SessionEnd":
+	case "Stop":
+		next = "idle"
+		if others {
+			next, helpers = "works", true
+		}
+	case "SubagentStop":
+		if now.Helpers && !others {
+			next = "idle"
+		}
+	case "Interrupt", "SessionEnd": // a person pressed Esc. A helper that goes on is heard of at its next step
 		next = "idle"
 	case "SessionStart":
 		// It also comes when Claude Code makes its memory shorter in the middle of its work, and before it has read the first
@@ -98,16 +119,17 @@ func (f stateFile) event(in io.Reader) error {
 		}
 	case "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure":
 		next = "works"
+		helpers = e.Agent != "" && (now.Helpers || now.State == "idle")
 	case "Notification":
 		if e.Notification == "permission_prompt" {
-			next = "asks-permission"
+			next, helpers = "asks-permission", now.Helpers
 		}
 	}
 	// The same state again keeps its time, so that "since" says when it began.
-	if next == "" || now.State == next && now.Step == "" {
+	if next == "" || now.State == next && now.Step == "" && now.Helpers == helpers {
 		return nil
 	}
-	return f.write(State{State: next})
+	return f.write(State{State: next, Helpers: helpers})
 }
 
 var phase = regexp.MustCompile(`(?m)^\*\*Next:\*\*[^\n]*?\b(Idea|Build|Verify|Ship|Lead)\b`)

@@ -165,6 +165,21 @@ func TestHooks(t *testing.T) {
 		{`{"hook_event_name":"PostToolUse"}`, "works"},
 		{`{"hook_event_name":"Stop"}`, "idle"},
 		{`{"hook_event_name":"Something new"}`, "idle"},
+		// A person presses Esc. No Stop comes then.
+		{`{"hook_event_name":"UserPromptSubmit"}`, "works"},
+		{`{"hook_event_name":"Interrupt","source":"user","reason":"stop"}`, "idle"},
+		// The turn of Claude ends, and two helpers go on in the background.
+		{`{"hook_event_name":"UserPromptSubmit"}`, "works"},
+		{`{"hook_event_name":"SubagentStop","agent_id":"z","background_tasks":[]}`, "works"}, // one that Claude waited for
+		{`{"hook_event_name":"Stop","background_tasks":[{"id":"a","type":"subagent"},{"id":"b","type":"subagent"}]}`, "works"},
+		{`{"hook_event_name":"PreToolUse","agent_id":"a"}`, "works"},
+		{`{"hook_event_name":"Notification","notification_type":"permission_prompt"}`, "asks-permission"},
+		{`{"hook_event_name":"PostToolUse","agent_id":"a"}`, "works"},
+		{`{"hook_event_name":"SubagentStop","agent_id":"a","background_tasks":[{"id":"a","type":"subagent"},{"id":"b","type":"subagent"}]}`, "works"},
+		{`{"hook_event_name":"SubagentStop","agent_id":"b","background_tasks":[{"id":"b","type":"subagent"},{"id":"c","type":"shell"}]}`, "idle"},
+		{`{"hook_event_name":"PreToolUse","agent_id":"b"}`, "works"}, // one that went on after an Esc
+		{`{"hook_event_name":"SubagentStop","agent_id":"b","background_tasks":[]}`, "idle"},
+		{`{"hook_event_name":"Stop","background_tasks":[{"id":"c","type":"shell"}]}`, "idle"}, // its process is looked for
 		{`{"hook_event_name":"StopFailure","last_assistant_message":"401 Invalid bearer token"}`, "failed"},
 		{`{"hook_event_name":"UserPromptSubmit"}`, "works"},
 	} {

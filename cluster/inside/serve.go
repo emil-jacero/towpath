@@ -141,6 +141,7 @@ func (s *server) getState(w http.ResponseWriter, _ *http.Request) {
 	if now.Step == firstWords {
 		now.Step = "" // only the hooks need to know
 	}
+	now.Helpers = false
 	now.Thread, now.Phase = threadOf(s.home)
 	now.Questions, now.Talk = questions(port)
 	now.Terminal = s.terminal.open.Load() > 0

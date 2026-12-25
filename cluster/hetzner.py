@@ -136,6 +136,10 @@ class Firewall:
             waited(call("POST", "/firewalls", {"name": NAME, "labels": {LABEL: ""}, "rules": self.rules(*more)}))
 
 
+def where(server):
+    return server["location"]["name"]
+
+
 class Server:
     name = "server"
 
@@ -143,6 +147,8 @@ class Server:
         server = only("servers")
         if server and server["server_type"]["name"] != config()["server"]:
             raise c.Refused(f"The server is a {server['server_type']['name']}, and cluster.toml says {config()['server']}. Take the cluster away first: towpath cluster down")
+        if server and where(server) != config()["location"]:
+            raise c.Refused(f"The server stands in {where(server)}, and cluster.toml says {config()['location']}. Take the cluster away first: towpath cluster down")
         return bool(server) and UNFINISHED not in server["labels"] and server["status"] == "running"
 
     def do(self):
@@ -306,7 +312,8 @@ class Storage:
 
     def values(self):
         t = c.tokens("storage_key", "storage_secret")
-        place = config()["location"]
+        server = only("servers")
+        place = where(server) if server else config()["location"]  # the bucket was made beside the server, whatever the config says by now
         return dict(bucket=self.bucket(), endpoint=f"https://{place}.your-objectstorage.com", region=place, key=t["storage_key"], secret=t["storage_secret"])
 
     def ok(self):

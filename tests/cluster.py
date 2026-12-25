@@ -185,6 +185,7 @@ class Parts(Case):
         code, said = self.main("check", "--here")
         self.assertEqual((code, done), (1, []))
         self.assertIn("NO  b", said)
+        self.assertIn("the walls around the sandboxes were not tried", said)
 
     def test_two_at_once(self):
         self.fake()
@@ -368,7 +369,7 @@ class Hetzner(Case):
             self.assertIn("label_selector=towpath-cluster", path)
             return {kind: [dict(x) for x in self.there[kind] if "towpath-cluster" in x["labels"]]}
         if len(parts) == 1:
-            made = body | {"id": 10 + len(self.asked)} | ({"status": "off", "server_type": {"name": body["server_type"]}, "public_net": {"ipv4": {"ip": "203.0.113.9"}, "firewalls": [{"id": f["firewall"], "status": "applied"} for f in body["firewalls"]]}} if kind == "servers" else {})
+            made = body | {"id": 10 + len(self.asked)} | ({"status": "off", "location": {"name": body["location"]}, "server_type": {"name": body["server_type"]}, "public_net": {"ipv4": {"ip": "203.0.113.9"}, "firewalls": [{"id": f["firewall"], "status": "applied"} for f in body["firewalls"]]}} if kind == "servers" else {})
             self.there[kind].append(made)
             return {kind.removesuffix("s"): made}
         it = next(x for x in self.there[kind] if x["id"] == int(parts[1]))
@@ -456,6 +457,25 @@ class Hetzner(Case):
         code, said = self.main("up")
         self.assertEqual(code, 2)
         self.assertIn("The server is a cpx42", said)
+
+    def test_another_location_in_the_config_is_refused_and_the_bucket_is_still_found(self):
+        self.main("up", "--yes")
+        self.ours("servers")["labels"]["towpath-bucket"] = "towpath-1"
+        (cluster.CONFIG / "cluster.toml").write_text('server = "cpx42"\nlocation = "fsn1"\nowner = "ann@example.com"\n')
+        code, said = self.main("up")
+        self.assertEqual(code, 2)
+        self.assertIn("The server stands in hel1", said)
+        self.assertEqual(hetzner.Storage().values()["endpoint"], "https://hel1.your-objectstorage.com")
+
+    def test_down_from_another_address_says_how_to_see_the_threads(self):
+        self.main("up", "--yes")
+        Path(cluster.ENV["KUBECONFIG"]).write_text("")
+        hetzner.own_address = lambda: "198.51.100.99"
+        real = self.program
+        self.fake(lambda argv: cluster.Failed("no answer") if "kubectl" in argv[0] else real(argv))
+        code, said = self.main("down", typed="n\n")
+        self.assertEqual(code, 2)
+        self.assertIn("answer no and run that again", said)
 
     def test_down_takes_only_its_own(self):
         self.main("up", "--yes")

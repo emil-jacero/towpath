@@ -1095,3 +1095,26 @@ func TestInboxStartedAnewWhileAThreadIsWokenForTheOldOne(t *testing.T) {
 		return a.listed.After(w.hubSince) && b.listed.After(w.hubSince) && a.place == asleep && b.place == asleep
 	})
 }
+
+func TestWhoIsOpenedDoesNotOvertakeWhoWaits(t *testing.T) {
+	w := build(t)
+	w.Places = 2
+	a, b := w.thread(), w.thread()
+	w.nap(b)
+	w.Places = 1
+	w.says(a, "works")
+	w.turns(1)
+	waits := w.thread()
+	w.says(a, "idle")
+	w.nap(a) // its place is free, and nobody has got it yet
+	if err := w.read(t.Context(), b, "a person opened it"); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.placeOf(b); got != reading {
+		t.Errorf("the opened one got %d, wanted the place for reading", got)
+	}
+	w.turns(1)
+	if got := w.placeOf(waits); got != working {
+		t.Errorf("the one that waited longest got %d", got)
+	}
+}

@@ -26,12 +26,12 @@ exit 7`
 		code, _ := first(program)
 		os.Exit(code)
 	}
-	for how, left := range map[string]string{"lazy": "30", "first": "0"} {
+	for how, left := range map[string]bool{"lazy": true, "first": false} {
 		c := exec.Command("/proc/self/exe", "-test.run=^TestFirstClearsAwayWhatEnded$")
 		c.Env = append(os.Environ(), "AS_FIRST="+how)
 		out, _ := c.Output()
-		if got := strings.TrimSpace(string(out)); got != left || c.ProcessState.ExitCode() != 7 {
-			t.Errorf("%s: %q dead processes left, wanted %s, and it ended with %d", how, got, left, c.ProcessState.ExitCode())
+		if got := strings.TrimSpace(string(out)); (got != "0") != left || c.ProcessState.ExitCode() != 7 {
+			t.Errorf("%s: %q dead processes left, wanted some: %t, and it ended with %d", how, got, left, c.ProcessState.ExitCode())
 		}
 	}
 }

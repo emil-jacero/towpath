@@ -117,12 +117,11 @@ func (m *Manager) reachesKubernetes(ctx context.Context) (bool, error) {
 
 // Missing says what Substrate still has to allow. It makes the template of the sandboxes itself, once it may.
 func (s *substrate) Missing(ctx context.Context) (needs []Need) {
-	me := "system:serviceaccount:" + homeNamespace + ":manager"
 	if _, err := s.control.GetAtespace(ctx, &ateapi.GetAtespaceRequest{Atespace: &ateapi.ObjectRef{Name: s.atespace}}); err != nil {
 		switch status.Code(err) {
 		case codes.PermissionDenied, codes.NotFound:
 			needs = append(needs, Need{What: "Substrate has no space for Towpath, or does not let Towpath work in it.",
-				Do: fmt.Sprintf(`kubectl ate create atespace %s; echo '{"bindings": [{"role": "editor", "members": ["user:%s"]}]}' | kubectl ate create access-policy --atespace %[1]s --filename -`, s.atespace, me)})
+				Do: fmt.Sprintf(`kubectl ate create atespace %s; %s`, s.atespace, s.policy())})
 		default:
 			return []Need{{What: "Substrate does not answer: " + status.Convert(err).Message()}}
 		}
@@ -138,6 +137,11 @@ func (s *substrate) Missing(ctx context.Context) (needs []Need) {
 	return needs
 }
 
+// policy is the command that lets the manager work in its space.
+func (s *substrate) policy() string {
+	return fmt.Sprintf(`echo '{"bindings": [{"role": "editor", "members": ["user:system:serviceaccount:%s:manager"]}]}' | kubectl ate create access-policy --atespace %s --filename -`, homeNamespace, s.atespace)
+}
+
 // makeTemplate gives nil once a sandbox can be made from it.
 func (s *substrate) makeTemplate(ctx context.Context) *Need {
 	is, err := s.control.GetActorTemplate(ctx, &ateapi.GetActorTemplateRequest{ActorTemplate: s.ref(s.template.GetMetadata().GetName())})
@@ -145,7 +149,8 @@ func (s *substrate) makeTemplate(ctx context.Context) *Need {
 		is, err = s.control.CreateActorTemplate(ctx, &ateapi.CreateActorTemplateRequest{ActorTemplate: s.template})
 	}
 	if status.Code(err) == codes.PermissionDenied {
-		return &Need{What: "Towpath may look into its space in Substrate, and not work there. It needs the role editor in the atespace " + s.atespace + "."}
+		return &Need{What: "Towpath may look into its space in Substrate, and not work there. It needs the role editor in the atespace " + s.atespace + ". The command replaces the rule of that space, which is Towpath's alone.",
+			Do: fmt.Sprintf(`kubectl ate delete access-policy --atespace %s; %s`, s.atespace, s.policy())}
 	}
 	if err != nil {
 		return &Need{What: "Substrate does not take the sandbox of Towpath: " + status.Convert(err).Message()}

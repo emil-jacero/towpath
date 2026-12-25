@@ -590,7 +590,9 @@ def check():
         wrong += bool(open_ones)
         print(f"NO  from the internet these ports of the server answer: {', '.join(map(str, open_ones))}" if open_ones else
               f"ok  from the internet no port of the server answers but {' and '.join(hetzner.DOORS)}, and these only this computer", flush=True)
-    if not wrong:
+    if wrong:
+        print("NO  the walls around the sandboxes were not tried, because the cluster is not as it should be", flush=True)
+    else:
         wrong = walls()
     return 1 if wrong else 0
 
@@ -698,6 +700,8 @@ def down():
     threads = open_threads() if not nothing and pathlib.Path(ENV["KUBECONFIG"]).exists() else []
     if threads is None:
         print("The cluster does not answer, so its threads cannot be named. Every session in it is lost.")
+        if not HERE and not hetzner.Firewall().ok():
+            print("It lets in only the internet address that this computer had when `towpath cluster up` last ran. To see the threads first, answer no and run that again.")
     elif threads:
         print("These threads are open, and lost with all that they did not bring out:\n" + "\n".join("- " + t for t in threads))
     print(f"Your tokens in {CONFIG} stay.")

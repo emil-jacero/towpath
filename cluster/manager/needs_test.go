@@ -113,7 +113,7 @@ func TestWhatSubstrateStillHasToAllow(t *testing.T) {
 		"the first start":      {control: control{template: no(codes.NotFound)}, want: []string{"first time", ""}, made: 1},
 		"it still starts":      {control: control{status: &ateapi.ActorTemplateStatus{}}, want: []string{"first time", ""}},
 		"it does not start":    {control: control{status: broken}, want: []string{"no such image", ""}},
-		"only a viewer":        {control: control{template: no(codes.NotFound), create: no(codes.PermissionDenied)}, want: []string{"role editor", ""}, made: 1},
+		"only a viewer":        {control: control{template: no(codes.NotFound), create: no(codes.PermissionDenied)}, want: []string{"role editor", "delete access-policy"}, made: 1},
 		"it refuses the image": {control: control{template: no(codes.NotFound), create: no(codes.InvalidArgument)}, want: []string{"does not take", ""}, made: 1},
 	} {
 		code, said = 404, "actor towpath/nobody not found"

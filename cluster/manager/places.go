@@ -102,7 +102,7 @@ func (m *Manager) read(ctx context.Context, l *live, why string) error {
 		return nil
 	}
 	m.mu.Lock()
-	free := m.taken(working) < m.Places
+	free := m.taken(working)+m.waiting() < m.Places // who waits for a place comes first
 	m.mu.Unlock()
 	if free && m.Memory() {
 		return m.wake(ctx, l, working, why)
