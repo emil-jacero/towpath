@@ -6,7 +6,7 @@
 Claude Code calls it as a hook when a command of that part needs a permission. Nobody calls it by hand. A command runs only
 after the person picked "Allow once" for exactly this command. Whatever else happens, this program never allows:
 
-- An answer of another agent, a question that was closed, or words beside the two choices: denied, and the part hears why.
+- An answer of another agent, a question that was closed, or words beside a pick, also beside "Allow once": denied, and the part hears why.
 - A command that cannot be shown to the person as it will run: denied.
 - An Inbox that is off: the part waits, and the question is sent when the Inbox is back.
 - A fault in here: denied.
@@ -22,6 +22,7 @@ import signal
 import subprocess
 import sys
 import time
+import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -31,9 +32,9 @@ from repo import Stop  # noqa: E402
 
 YES, NO = "Allow once", "Deny"
 EVERY = float(os.environ.get("TOWPATH_ASKS") or 3)   # seconds between two looks at the answer
-LONG, MANY, WIDE = 3000, 60, 66   # letters and lines that a card shows, and letters of one line. What is longer stands in a file
+LONG, MANY, WIDE = 3000, 60, 66   # letters and lines that a card shows, and columns of one line. What is longer stands in a file
 SIGNS = ("PLANNOTATOR_SESSION_TAG", "PLANNOTATOR_SESSION_PROJECT", "CLAUDE_CODE_SESSION_ID")   # by these Plannotator knows who writes
-HIDDEN = re.compile("[\0-\x08\x0b-\x1f\x7f-\x9f\xad\u034f\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\u3164\ufe00-\ufe0f\ufeff\uffa0\U000e0000-\U000e007f\U000e0100-\U000e01ef]")
+HIDDEN = re.compile("[\0-\x08\x0b-\x1f\x7f-\xa0\xad\u034f\u061c\u115f\u1160\u1680\u180e\u2000-\u200f\u2028-\u202f\u205f-\u2069\u2800\u3000\u3164\ufe00-\ufe0f\ufeff\uffa0\U000e0000-\U000e007f\U000e0100-\U000e01ef]")
 BREAKS = re.compile(r"^\s*(:::|~~~|[-*+] \[)|^\W*(Recommended|Suggested|Why|Stopped|Holds up|Stakes|Shows|Details|Replaces|Goal|Assumes|Reversible|Where|Before|After|Pros|Cons|Prototype|Context)\W*:|```", re.M | re.I)   # what could end the card or the frame around the command, or reads as a line of the card
 GAP = re.compile(r"[ \t]{9,}")   # behind it the card would show nothing, although the line goes on
 ON = "↪ "   # begins what belongs to the line above
@@ -53,15 +54,26 @@ def plain(text):
     return HIDDEN.sub(lambda c: f"⟨U+{ord(c[0]):04X}⟩", text)
 
 
+def room(before, line):
+    """How many letters of the line fit behind what stands before. A tab is drawn up to eight columns wide, and some letters two"""
+    at = len(before)
+    for i, letter in enumerate(line):
+        at = at + 8 - at % 8 if letter == "\t" else at + 1 + (unicodedata.east_asian_width(letter) in "WF")
+        if at > WIDE:
+            return max(i, 1)
+    return len(line)
+
+
 def seen(text):
     """The text as a person reads it. The card does not break a line, and hides what is too far to the right. So it is broken here, and a long gap says how long it is"""
     out = []
     for line in GAP.sub(lambda c: f"⟨{len(c[0])} {'tabs' if set(c[0]) == {chr(9)} else 'spaces'}⟩", plain(text)).split("\n"):
         before = ""
-        while len(before + line) > WIDE:
-            cut = WIDE - len(before)
-            while line[cut - 1] == " " and cut > 1:   # the Inbox drops a space at the end of a line, and then the card would not be as meant
+        while (cut := room(before, line)) < len(line):
+            while line[cut - 1] in " \t" and cut > 1:   # the Inbox drops a space at the end of a line, and then the card would not be as meant
                 cut -= 1
+            if (word := line.rfind(" ", max(cut - 24, 1), cut + 1)) > 0 and line[:word].strip():   # rather between two words
+                cut = len(line[:word].rstrip(" \t"))
             out.append(before + line[:cut])
             before, line = ON, line[cut:]
         out.append(before + line)
@@ -109,7 +121,7 @@ def card(n, number, event, file):
                       *(["Some of its characters cannot be seen. They stand there as ⟨U+…⟩.", ""] if plain(whole) != whole else []),
                       *([f"A line that begins with {ON.strip()} goes on from the one above. ⟨…⟩ says how long a gap is.", ""] if shown != plain(whole) else []),
                       f"Stopped: part {n} waits for this", "",
-                      f"- [ ] {YES} — it runs one time", f"- [ ] {NO} — it does not run. What you write beside it goes to the part", ":::"])
+                      f"- [ ] {YES} — it runs one time. With a note beside it, it does not run yet: the part reads the note first", f"- [ ] {NO} — it does not run. What you write beside it goes to the part", ":::"])
     return body, prompt, shown
 
 
@@ -137,15 +149,20 @@ def verdict(question, found):
     """None while the person has not answered, else (allowed, the words for the part)"""
     if question["state"] in ("open", "picked"):   # picked and not sent can still be changed
         return None
-    answer, reply = question.get("answer") or {}, found.get(question.get("sent_reply_id")) or {}
+    answer, reply = question.get("answer") or {}, found.get(question.get("sent_reply_id"))
     words = " ".join(str(answer[k]) for k in ("other", "text", "note") if answer.get(k))
     if question["state"] != "sent" or answer.get("skipped"):
         return False, "The person closed the question without an answer, so it does not run."
+    if reply is None:
+        return False, "The record of the answer could not be read, so nobody knows whose it is, and it does not run. Run it again, and the person is asked once more."
     if (question.get("picked_by") or {}).get("id") != "person" or reply.get("coordinator_note"):
         return False, "Somebody else than the person answered. That does not count, so it does not run."
-    if answer.get("selected") == [YES] and not answer.get("other") and not answer.get("text"):
-        return True, words
-    return False, "The person said no." + (f" Their words: {words}" if words else "")
+    if answer.get("selected") == [YES] and not words:
+        return True, ""
+    if answer.get("selected") == [YES]:   # it can be a condition, and with a yes no word reaches the part
+        return False, f"The person allowed it and wrote something beside it, so it has not run yet: {words}. Do what they say. When the command is still right then, run it again, and they are asked once more."
+    no = "The person said no." if answer.get("selected") == [NO] else f'The person did not pick "{YES}", so it has not run.'
+    return False, no + (f" Their words: {words}" if words else "")
 
 
 def take_back(thread, message, why):

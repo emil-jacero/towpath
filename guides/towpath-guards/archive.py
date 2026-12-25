@@ -167,6 +167,14 @@ class Conversation:
             # a read with no session is one of this program: the Inbox notes that too, and no agent saw the words
             self.reached = {id for id, m in records.items() if (m.get("read_by_agent") or {}).get("session") or (m.get("delivery") or {}).get("state") == "delivered"}
             self.asked = sum(q["state"] == "open" for q in records[self.ids[self.closing]].get("questions") or []) if self.closing >= 0 else 0   # in that last message
+            whole = self.whole["thread"]["messages"]
+            last = max((i for i, m in enumerate(whole) if m["author"]["kind"] == "person"), default=-1)
+            # The Inbox counts a file that waits for a yes as an open question, also when the person said the yes in words
+            answered = sum(bool(f.get("needs_approval")) for m in whole[:last + 1] if m["author"]["kind"] == "agent" for f in m.get("attachments") or [])
+            self.questions = max(self.questions - answered, sum(q.get("state") == "open" for m in whole for q in m.get("questions") or []))
+            # A pick on a question that a program asked. That program has read it, and no agent will
+            by_whom = [(q.get("sent_reply_id"), bool(m["author"].get("session"))) for m in whole for q in m.get("questions") or [] if m["author"]["kind"] == "agent"]
+            self.reached |= {id for id, _ in by_whom if id and not any(session for other, session in by_whom if other == id)}
             self.records = records
         except Stop as e:
             self.fault = str(e)

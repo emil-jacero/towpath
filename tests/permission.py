@@ -114,8 +114,10 @@ def answers():
              ("deny", "said no", {"answer": NO}),
              ("deny", "Their words: not before Friday", {"answer": {"answer": {"selected": ["Deny"], "note": "not before Friday"}}}),
              ("deny", "Their words: only the old one", {"answer": {"answer": {"selected": [], "other": "only the old one"}}}),
-             ("deny", "Their words: but not all", {"answer": {"answer": {"selected": ["Allow once"], "other": "but not all"}}}),
-             ("deny", "said no", {"answer": {"answer": {"selected": ["Allow once", "Deny"]}}}),
+             ("deny", "has not run yet: but not all", {"answer": {"answer": {"selected": ["Allow once"], "other": "but not all"}}}),
+             ("deny", "has not run yet: tell part 3 first", {"answer": {"answer": {"selected": ["Allow once"], "note": "tell part 3 first"}}}),
+             ("deny", "nobody knows whose it is", {"answer": YES | {"sent_reply_id": "msg_not_there"}}),
+             ("deny", "did not pick", {"answer": {"answer": {"selected": ["Allow once", "Deny"]}}}),
              ("deny", "without an answer", {"answer": {"answer": {"selected": [], "skipped": True}}}),
              ("deny", "without an answer", {"answer": {"answer": None, "state": "closed"}}),
              ("deny", "without an answer", {"answer": YES | {"state": "superseded"}}),
@@ -181,6 +183,11 @@ def tricks():
     for words in ("a" * 65 + " " + "b" * 90, "a" * 60 + "   " + "b" * 80, "ab " * 60 + "c", "a " * 200 + "c"):   # the Inbox drops a space at the end of a line
         shown = program.seen(words).split("\n")
         assert not any(line.endswith(" ") for line in shown) and max(map(len, shown)) <= 66 and "".join(line.removeprefix("↪ ") for line in shown) == words, shown
+    for words in ("echo ok" + "\ta" * 22 + "\t; rm -rf ~/x", "\t" * 8 + "x" * 60, "漢" * 90, "a\tb" * 40):   # what is drawn wider than one column
+        shown = program.seen(words).split("\n")
+        assert all(len(line.expandtabs(8)) + line.count("漢") <= 66 and not line.endswith("\t") for line in shown) and "".join(line.removeprefix("↪ ") for line in shown) == words, shown
+    for blank in "\u00a0\u1680\u2003\u200a\u202f\u205f\u2800\u3000":   # it looks like a space, and the shell takes it for a letter
+        assert program.seen(f"rm a{blank}/b") == f"rm a⟨U+{ord(blank):04X}⟩/b", blank
     t = Try(answer=NO)
     t.ask({"tool_name": "Write", "tool_input": {"file_path": "/etc/x", "content": "a\nfile_path: /home"}, "cwd": "/house"})
     assert "use Write?" in t.calls()[0]["body"] and "\n    file_path: /home" in t.calls()[0]["body"], t.calls()

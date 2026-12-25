@@ -172,6 +172,22 @@ def of_an_agent(h):
     assert h.state() == "quiet" and "and one more thing" in out and "Close it" not in out, out
 
 
+def yes_in_words(h):
+    """A file that the person approved in words is no open question, and a pick that a program has read needs no answer. A file after their words still waits"""
+    file, got = {"attachments": [{"id": "att_1", "name": "plan.md", "needs_approval": True}]}, {"delivery": {"state": "delivered"}}
+    h.agent("My plan waits for your yes.", file, questions=1)
+    h.says("yes, build it", got)
+    h.writes({"kind": "agent"}, "May part 2 run this?", {}, {"by_program": True, "questions": [{"state": "sent", "sent_reply_id": f"m{len(json.loads((h.at / 'inbox.json').read_text())['messages']) + 2}"}]})
+    h.says("Answered 1 question.")
+    h.agent("Look at this too.", file, questions=2)
+    code, out = h.end(*YES)
+    assert h.state() == "quiet" and "an open question" in out and "The person wrote" not in out, out
+    h.says("yes", got)
+    h.agent("Done.")
+    code, out = h.end(*YES)
+    assert not code and h.state() == "archived", out
+
+
 def commands(out):
     """What the program offers to run, without its own name"""
     return [line.split()[1:] for line in out.splitlines() if "--answer" in line]
@@ -537,7 +553,7 @@ def two_folders(h):
     assert not code and {p.read_text() for p in h.saved.glob("*.jsonl")} == {"one\ntwo\n", "in a worktree\n"}, out
 
 
-CHECKS = [in_the_main_thread, of_an_agent, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
+CHECKS = [in_the_main_thread, of_an_agent, yes_in_words, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
 
 
 def judge(check, top):

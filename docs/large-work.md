@@ -24,10 +24,11 @@ The checklist at the bottom of the main thread shows each part. The list itself 
 **When a part needs your permission for a command,** a card comes into the main thread: which part, in which folder, and the whole command.
 
 - It runs only when you pick "Allow once" on that card, and one time only. There is no "always".
+- With a note beside "Allow once" it does not run yet: the part reads your note, does what it says, and asks again.
 - "Deny" stops it. What you write beside it goes to the part.
 - A command that does not fit into the card stands in a file beside it. What cannot be seen, such as a hidden character or a long gap, is named.
 - Words to the main agent do not count, also when they say yes. Neither does the answer of another agent.
-- While the Inbox is off, the part waits. When a part is stopped, its card is taken back.
+- While the Inbox is off, the part waits. When a part is stopped or dropped, its card is taken back.
 - The main agent is your own session. What it asks a permission for, it asks in its own window.
 
 ## When the parts decide by themselves
@@ -97,7 +98,9 @@ The row of a part leaves the list when three things are true: the part is out or
 | Not with the coordinators of Plannotator, which hide such rows too | They are experimental and off by default, and their rules let them answer parts in your name |
 | The parts do not start before `/swarm` | Only you can begin a swarm, and without it nobody reaches them |
 | A permission question names no agent as its writer | Else your next plain reply in the thread would go to that part, and not to the main agent |
-| Words of the watcher to the main agent go to its session, and not only to the thread | Plannotator gives what is written only to a thread to the agent that wrote there last. In a trial that was a part |
+| The watcher speaks behind the ghost, to the main agent by its name. So Plannotator counts it as a member of the swarm | What is written only to a thread goes to the agent that wrote there last, and in a trial that was a part. What is written only to a session can open a second row |
+| An open question counts for the part that it belongs to | All parts share one thread. In a trial an old question of one part hid that another one stood still |
+| A note beside "Allow once" stops the command | It can be a condition, such as "but first tell part 3", and with a yes no word can reach the part |
 | No "always allow" on that card | It would last beyond the command that you read. In auto mode few cards come |
 | All parts are designed at once, and a part builds when what it needs is ready | The person can settle everything while they think about it. What parts give each other shows early |
 | The list stands in one place: a file, an issue or an entry of a store. Only the main agent writes it | In earlier work the same agreement stood in nine journals, and they drifted apart |

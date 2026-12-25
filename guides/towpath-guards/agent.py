@@ -24,6 +24,8 @@ ASKS = Path(__file__).resolve().parent / "permission.py"
 # What the session of the main agent put there about itself. With it, the new agent would write to the person as the main agent.
 OF_THE_CALLER = re.compile(r"CLAUDECODE|CLAUDE_(PID|EFFORT)|CLAUDE_CODE_(SESSION|CHILD|ENTRYPOINT|EXECPATH|MESSAGING|STARTER|SSE).*|AI_AGENT|PLANNOTATOR_(SESSION|LAUNCH).*")
 
+SECRET = re.compile(r"KEY|TOKEN|SECRET|PASSW|CREDENTIAL|AUTH")   # what is written down holds none of these
+
 
 class ClaudeCode:
     """A session of Claude Code in the background. `id` is the short name that `claude agents` shows"""
@@ -45,7 +47,7 @@ class ClaudeCode:
         file = Path(main) / "agents" / f"{n}.json"
         file.parent.mkdir(mode=0o700, exist_ok=True)
         # A session in the background does not get all of this from the call, so it stands here.
-        env = {k: v for k, v in os.environ.items() if (k == "PATH" or k.startswith(("PLANNOTATOR_", "TOWPATH_"))) and not OF_THE_CALLER.fullmatch(k)}
+        env = {k: v for k, v in os.environ.items() if (k == "PATH" or k.startswith(("PLANNOTATOR_", "TOWPATH_"))) and not OF_THE_CALLER.fullmatch(k) and not SECRET.search(k)}
         hook = {"type": "command", "command": f"exec {shlex.quote(str(ASKS))} {shlex.quote(str(main))} {n}", "timeout": 345600}   # four days, the most that there is
         file.write_text(json.dumps({"env": env, "permissions": {"allow": ["mcp__plannotator__plannotator_inbox"]}, "hooks": {"PermissionRequest": [{"matcher": "*", "hooks": [hook]}]}}, indent=1))
         file.chmod(0o600)
