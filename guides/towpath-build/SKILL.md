@@ -35,7 +35,19 @@ With a helper, you talk with the person:
 
 - Start it with the Agent tool, as the type `towpath-worker`, with `build.model` and `build.effort` when they are named, and without them else. Give it the path of the thread folder, of the project and of this guide, and nothing about what you expect.
 - Pass its question on as it stands, and hand the answer to the same helper. When it is gone, a new one goes on from the files.
+- When something comes [before the code](#before-the-code-of-each-piece), let the helper build one piece, and go on with the same one after the tests of the next.
 - When it is done, look for yourself that each of its pieces is committed and proved, that nothing is left uncommitted, and that the report stands. Only then start the next one.
+
+## Before the code of each piece
+
+A plan without the part "Product design" is an older one. Leave this section out then.
+
+- **The change,** when `build.openspec` is `write` or `approve`: write it as [its form](../towpath-forms/openspec.md) says.
+- **The tests,** where the piece is software and a test can hold what it does. `build.tests` says who writes them:
+  - `separate`: start a helper of the type `towpath-worker` for [the tests](tests.md), before each piece and also when a helper builds. It gets the paths of the thread folder, the project and that text, and the name of the piece. How you want to build it is not its business. With `helpers = none` it is as `first`.
+  - `first`: whoever builds does that job first.
+  - `free`: as you see fit.
+- **Whoever builds makes these tests pass, and does not bend them.** A test that is wrong itself is corrected, and the journal says which one and why.
 
 ## What must hold
 
@@ -47,7 +59,7 @@ With a helper, you talk with the person:
 - **What the person says during the build goes into the journal at once,** in their words. Later sessions see only the files.
 - **Stay in the task.** What you meet on the way and leave alone, such as a bug next door or a weak spot in the code, goes into `findings.md`.
 - When the project is in git, the work has a branch of its own, and each piece is committed when it is proved.
-- **The person can follow the work in a draft pull request.** When the first piece is committed, push the branch and open a draft. Push each further piece when it is proved, and tick it off in the text, as [the form](../towpath-forms/pull-request.md) shows. When the settings say `ship.way = push`, there is no pull request, and the branch stays here until Ship. With no remote, or when its server refuses or does not answer, go on building without it and say so in the report and in your message. Nothing else leaves this computer in this phase.
+- **The person can follow the work in a draft pull request.** When the first piece is committed, push the branch and open a draft. Push each further piece when it is proved, never tests without their code, and tick it off in the text, as [the form](../towpath-forms/pull-request.md) shows. When the settings say `ship.way = push`, there is no pull request, and the branch stays here until Ship. With no remote, or when its server refuses or does not answer, go on building without it and say so in the report and in your message. Nothing else leaves this computer in this phase.
 
 Work alone through the pieces. The person hears from you when a large piece is finished, in [the message form](../towpath-forms/message.md), and is asked only what the form of `autonomy` leaves to them.
 
