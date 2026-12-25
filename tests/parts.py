@@ -1741,6 +1741,76 @@ def own_watcher():
     t.until("the watcher ends", lambda: not program.watched(t))
 
 
+def long_waits():
+    """One that works and writes nothing for too long: the main agent hears of it once, and the person only when it does nothing"""
+    t = Try(own=True)
+    t.repos("greeter", "page", "bot")
+    t.session = "s-main"
+    t.inbox(swarm=True)
+    t.ok("make", "make", str(t.home / "text.md"), "approved=msg_yes")
+    t.agent("lch_0", id="lch_0", session="s-main", thread={"id": "msg_1"}, state="idle", run=None, blocked=None, last_seen_at=None)
+    records = t.home / ".claude/projects/x"
+    def wrote(name, ago):
+        file = records / f"{name}.jsonl"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.touch()
+        os.utime(file, (time.time() - ago,) * 2)
+    for name in ("own-1", "own-2", "own-1/subagents/agent-a"):
+        wrote(name, 0)
+    t.more = {"TOWPATH_WATCH": "1 10 2 600"}
+    for n in "12":
+        t.ok("start", "start", n)
+    for n in "12":
+        t.session = f"own-{n}"
+        t.ok("join", "join")
+    t.session = "s-main"
+    said = lambda *words: [x for x in t.inbox()["said"] if all(w in json.dumps(x) for w in words)]
+    person = lambda *words: [x for x in said(*words) if x["how"] == "person"]
+    wrote("own-1", 3600)   # its helper still writes
+    time.sleep(30)
+    if said("written nothing"):
+        wrong.append(f"a part whose helper writes is called quiet: {said('written nothing')}")
+    wrote("own-1/subagents/agent-a", 3600)
+    t.until("one that writes nothing for long", lambda: said("part 1 is designing", "written nothing"), 120)
+    t.until("the main agent did nothing, so the person hears of it", lambda: person("Part 1 stands still"), 120)
+    time.sleep(40)
+    if len(said("written nothing")) != 2:
+        wrong.append(f"a long wait is told more than once to each: {said('written nothing')}")
+    # the main agent looks at it, and finds nothing wrong
+    wrote("own-2", 3600)
+    t.until("the second one", lambda: said("part 2 is designing", "written nothing"), 120)
+    t.agent("lch_0", state="idle", last_seen_at="2099-01-01T00:00:00Z")
+    time.sleep(45)
+    if person("Part 2"):
+        wrong.append("the person hears of a long wait that the main agent has looked at")
+    # the computer slept: what was written before it does not count from then
+    wrote("own-1", 0)
+    wrote("own-2", 0)
+    time.sleep(15)
+    pid = int((t.folder / "watch.lock").read_text().split()[0])
+    os.kill(pid, signal.SIGSTOP)
+    before = len(said("written nothing"))
+    for name in ("own-1", "own-2", "own-1/subagents/agent-a"):
+        wrote(name, 3600)
+    time.sleep(15)
+    os.kill(pid, signal.SIGCONT)
+    time.sleep(30)
+    if len(said("written nothing")) != before:
+        wrong.append(f"a computer that slept is called a long wait: {said('written nothing')[before:]}")
+    # the main agent itself, whom only the person can help then
+    t.ok("dropped", "set", "2", "state=dropped: x")
+    t.claude(c1={"status": "idle"})
+    started = t.claude()
+    os.kill(int((t.folder / "watch.lock").read_text().split()[0]), signal.SIGTERM)   # a new one, which knows of no sleep
+    t.until("it ends", lambda: not program.watched(t))
+    wrote("s-main", 3600)
+    (t.home / "claude.json").write_text(json.dumps(started | {"main": {"sessionId": "s-main", "status": "busy"}}))
+    t.agent("lch_0", state="idle", last_seen_at=None)
+    t.ok("a new watcher", "look")
+    t.until("a main agent that hangs", lambda: said("the main agent has waited"), 120)
+    t.until("and the person, because it cannot answer", lambda: person("The main agent stands still"), 120)
+
+
 def who_waits():
     """What of a part waits for the person, in a thread that all parts share"""
     kept, n = {"sessions": {"s-main": "main", "own-1": "1", "own-2": "2"}}, iter(range(99))
@@ -2014,7 +2084,7 @@ def watcher():
 
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPoolExecutor(8) as pool:
-    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (who_waits,), (rows_leave,))
+    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (long_waits,), (who_waits,), (rows_leave,))
             if not sys.argv[1:] or job.__name__ in sys.argv[1:]]
     try:
         for job in jobs:

@@ -71,11 +71,11 @@ class ClaudeCode:
         except (ValueError, TypeError, AttributeError) as e:
             raise Stop(f"claude agents gave something else than a list: {e}") from e
 
-    def states(self):
+    def states(self, there=None):
         """What each session does: working, idle, waiting for a permission, or stopped. One that is not there is gone. It is `status`
         that says it, also while a helper of the session works. `state` calls a session at rest "blocked" at times. Claude Code
         ends the program of a session that rests for long, and that counts as stopped"""
-        there = self.all()
+        there = self.all() if there is None else there
         commands = self.commands() if any(s.get("status") == "idle" for s in there.values()) else set()   # ps only when it can change something
         return {id: "working" if s.get("status") == "idle" and s.get("pid") in commands else {None: "stopped", "busy": "working"}.get(s.get("status"), s.get("status")) for id, s in there.items()}
 
@@ -87,6 +87,18 @@ class ClaudeCode:
         except (OSError, subprocess.TimeoutExpired):
             return set()
         return {int(line.split()[0]) for line in found.splitlines() if "shell-snapshots/" in line}
+
+    def silent(self, session):
+        """For how many seconds the session and its helpers have written nothing into their records, or None when there are none"""
+        projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+        written = []
+        for pattern in (f"*/{session}.jsonl", f"*/{session}/subagents/**/*.jsonl"):
+            for file in projects.glob(pattern):
+                try:
+                    written.append(file.stat().st_mtime)
+                except OSError:
+                    pass
+        return max(0, time.time() - max(written)) if written else None
 
     def wake(self, id, seconds=40):
         """Starts a stopped one again in the same session, and says what it does then"""

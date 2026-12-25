@@ -87,7 +87,8 @@ CLOSED = r"\b(the|this) thread( `?{name}`?)? (is|was|has been)( now)? closed\b(?
 NOT_YET = re.compile(r"\bnot (yet )?closed\b|\bbe closed\b|\bclosed (yet|when|once|as soon as)\b|\b(when|until|before|once)\b.*\bclosed\b", re.I)
 PART_OF = "part-of.md"   # in the folder of a thread that was there before it became a part
 FORM = Path(__file__).resolve().parent.parent / "towpath-forms/parts.md"
-EVERY, QUIET, WAKES = [float(x) for x in os.environ.get("TOWPATH_WATCH", "10 60 40").split()]   # seconds: the watcher looks, calls an agent quiet, and how long a stopped agent has to come back
+# seconds: the watcher looks, calls an agent quiet, how long a stopped agent has to come back, and how long one that works may write nothing
+EVERY, QUIET, WAKES, LONG = ([float(x) for x in os.environ.get("TOWPATH_WATCH", "10 60 40").split()] + [3600])[:4]
 
 
 # ---- the list
@@ -829,12 +830,14 @@ def agents(kept):
     """All agents, in the words of the Inbox. It does not know those that Towpath started"""
     there = {a["id"]: a for a in json.loads(inbox("agents", "list", "--all", "--json"))["agents"]}
     if itself(kept):
-        states = program.of().states()
+        sessions = program.of().all()
+        states = program.of().states(sessions)
+        silent = lambda id: program.of().silent(sessions.get(id, {}).get("sessionId", id))
         started = {id for p in kept["parts"].values() for id in p.get("agents", [])}
-        there |= {id: {"id": id, "state": "idle" if now in ("stopped", "waiting") else now, "run": "stopped" if now == "stopped" else None, "blocked": now == "waiting"} for id, now in states.items() if id in started}
+        there |= {id: {"id": id, "state": "idle" if now in ("stopped", "waiting") else now, "run": "stopped" if now == "stopped" else None, "blocked": now == "waiting", "silent": silent(id) if now == "working" else None} for id, now in states.items() if id in started}
         # The Inbox calls the main agent idle while it waits for a command of its own, and Claude Code does not.
         if states.get(main := main_session(kept)) == "working":
-            there[main] = there.get(main, {"id": main}) | {"state": "working", "run": None, "blocked": False}
+            there[main] = there.get(main, {"id": main}) | {"state": "working", "run": None, "blocked": False, "silent": silent(main)}
     return there
 
 
@@ -1934,7 +1937,7 @@ def keep_watch(thread):
         end_old_watch(thread)
     if any(p.get("agents") for p in thread.kept["parts"].values()) and not thread.kept.get("ended") and not watched(thread):
         # Without the name of this session: with it the watcher would write to the main agent as the main agent.
-        nobody = kept | {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "PLANNOTATOR_SESSION"))}
+        nobody = kept | {k: v for k, v in os.environ.items() if k == "CLAUDE_CONFIG_DIR" or not k.startswith(("CLAUDE", "PLANNOTATOR_SESSION"))}
         with open(thread.folder / "watch.log", "a") as log:
             subprocess.Popen([sys.executable, __file__, "--thread", str(thread.folder), "watch"], cwd=thread.folder, env=nobody, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
     trouble = thread.folder / "watch.trouble"
@@ -1967,6 +1970,7 @@ def watch(folder):
     main_inbox = re.findall(r"\*\*Messages:\*\*.*?\b(msg_\w+)", (folder / "journal.md").read_text())[0]
     since, fine, asked, tried, late, left, looked, hand, last = {}, {}, {}, {}, {}, {}, 0, {}, time.time()
     began, passed = heard_before(folder)
+    woke = 0
     log = lambda text: print(time.strftime("%Y-%m-%d %H:%M:%S"), text, flush=True)
     log("begins")
     while (folder / "parts.json").exists():
@@ -1975,6 +1979,7 @@ def watch(folder):
             break
         if now - last > QUIET:   # the computer slept, and nobody could do anything meanwhile
             since.clear()
+            woke = now
         last = now
         try:
             there = agents(kept)
@@ -1992,7 +1997,7 @@ def watch(folder):
         if due or kept.get("list", "file") == "file":
             by_hand(folder, main_inbox, hand, due, log)
             looked = now if due else looked
-        still = standing(kept, there, main_inbox, said)
+        still = standing(kept, there, main_inbox, said, woke)
         for who in [w for w in since if w not in still]:
             del since[who]
         for who in [w for w in asked if w not in still]:   # work of a few seconds is no end of it: an agent at its limit begins and breaks off again and again
@@ -2005,8 +2010,15 @@ def watch(folder):
                 since[who] = now
             first = since.setdefault(who, now)
             count, told, _ = asked.get(who, (0, now, about))
-            if now - first < QUIET or count > 2 or count and (now - told < 2 * QUIET * count or main_works(kept, there, main_inbox)):
+            long = about.endswith("long")
+            # A main agent that is silent for long reads as working, and is the one that cannot answer.
+            if now - first < QUIET or count > 2 or count and (now - told < 2 * QUIET * count or not (long and who == "main") and main_works(kept, there, main_inbox)):
                 continue
+            if long and count:   # it was told once. The person hears of it only when the main agent did nothing about it
+                if heard(kept, there, main_inbox, told):
+                    asked[who] = (3, told, about)
+                    continue
+                count = 2
             name = "The main agent" if who == "main" else f"Part {who}"
             what = what.replace("{seconds}", str(int(now - first)))
             if who == "main" and count == 2 and heard(kept, there, main_inbox, told):   # it was awake since, and has a reason, such as a person who said "not yet"
@@ -2117,7 +2129,22 @@ def helped(thread_id):
         return False   # some versions of the Inbox do not show them
 
 
-def standing(kept, there, main_inbox, said):
+def waited(agent, woke):
+    """For how long one that works has written nothing, when that is too long, else None. A computer that slept counts from when it woke"""
+    if does(agent) != "working" or agent.get("silent") is None:
+        return None
+    silent = min(agent["silent"], time.time() - woke)
+    return silent if silent >= LONG else None
+
+
+def long_wait(silent):
+    return f"has waited for a helper or a command and written nothing for {int(silent // 60)} minutes"
+
+
+LOOK_AT_LONG = "A long run of a test can be fine: then leave it. When it hangs, tell it to stop the command."
+
+
+def standing(kept, there, main_inbox, said, woke=0):
     """Who stands still although it is their turn: for each part, and for the main agent, (what tells one case from another, what is wrong, what helps)"""
     out, states = {}, kept.get("states", {})
     live = {n: s for n, s in states.items() if status(s) not in ("done", "dropped")}
@@ -2129,6 +2156,9 @@ def standing(kept, there, main_inbox, said):
         agent = there.get(mine["agents"][-1])
         doing, own = does(agent), (mine.get("questions") or kept.get("questions")) == "parts"
         asker, waits = agent if own else leader, state.startswith("waits for you")
+        if (state == "designing" or state in WORKS) and itself(kept) and (silent := waited(agent, woke)) is not None:
+            out[n] = f"{state} long", f"part {n} is {state}, and its agent {long_wait(silent)}", f"Look at it with `look` and in its folder. {LOOK_AT_LONG}"
+            continue
         if doing == "asks in its own window" and itself(kept) and asks_permission(n, said):
             continue
         if doing == "asks in its own window":
@@ -2145,6 +2175,9 @@ def standing(kept, there, main_inbox, said):
     # What only the main agent can do next. Nobody else would wake it.
     busy = [n for n, p in kept["parts"].items() if p.get("agents") and does(there.get(p["agents"][-1])) in ("working", "starting")]
     can = [n for n, state in live.items() if state == "can start" and n not in busy]
+    if itself(kept) and live and (silent := waited(leader, woke)) is not None:
+        out["main"] = "long", f"the main agent {long_wait(silent)}", f"Look at what it waits for. {LOOK_AT_LONG}"
+        return out
     if can and not any(state in WORKS for state in live.values()):
         turn = f"part {said_of(can)} can start, and nobody builds", "Say `building` for it, and tell it."
     elif busy:
