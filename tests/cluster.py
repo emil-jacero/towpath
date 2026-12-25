@@ -467,6 +467,27 @@ class Hetzner(Case):
         self.assertFalse(cluster.STATE.exists())
         self.assertIn("Nothing of the cluster is here", self.main("down")[1])
 
+    def test_it_joins_the_tailnet_and_leaves_it(self):
+        self.assertEqual(cluster.Tailnet().values(), {"tailnet": "towpath", "owner": "ann@example.com"})
+        self.secrets(f'tailscale = "{TOKEN}"\n')
+        there = {}
+        def says(argv):
+            if "exec" in argv:
+                if "DELETE" in argv:
+                    return json.dumps({"left": there.pop("address")})
+                return json.dumps({"tailnet": there})
+            if "apply" in argv:
+                there["address"] = "https://towpath.example.ts.net"
+            return cluster.Failed("") if argv[0] == "git" else ""
+        self.fake(says)
+        part = cluster.Tailnet()
+        self.assertFalse(part.ok())
+        part.do()
+        self.assertTrue(part.ok())
+        self.assertFalse([a for a, _ in self.calls if TOKEN in " ".join(a)])
+        self.assertTrue(part.leave())
+        self.assertFalse(part.ok())
+
     def test_no_token_in_an_argument(self):
         self.main("up", "--yes")
         self.ours("servers")["labels"]["towpath-bucket"] = "towpath-1"

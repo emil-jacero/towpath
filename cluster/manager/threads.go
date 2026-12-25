@@ -90,6 +90,8 @@ type Manager struct {
 
 	needs []Need // what is missing around Towpath
 	ready bool   // no session starts or wakes before
+
+	tailnet Tailnet
 }
 
 // Rules are the settings of the manager.
@@ -100,7 +102,7 @@ type Rules struct {
 	Hold   time.Duration // how long an answer is held here before the Inbox is told to keep it
 	Memory func() bool   // whether the server has room for one more session
 
-	InboxURL string // where the person finds the Inbox of the cluster
+	InboxURL string // where the person finds the Inbox of the cluster, without a tailnet
 }
 
 const (
@@ -677,7 +679,7 @@ func (m *Manager) start(ctx context.Context, l *live) error {
 	for _, r := range p.Repos {
 		repos = append(repos, map[string]string{"url": "https://github.com/" + r.Name, "folder": r.Folder})
 	}
-	body, err := json.Marshal(map[string]any{"project": p.Name, "repos": repos, "idea": l.Idea, "model": l.Model, "inbox_port": port, "inbox_url": m.InboxURL})
+	body, err := json.Marshal(map[string]any{"project": p.Name, "repos": repos, "idea": l.Idea, "model": l.Model, "inbox_port": port, "inbox_url": m.inboxFor()})
 	if err != nil {
 		return err
 	}

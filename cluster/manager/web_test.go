@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"maps"
 	"net"
@@ -61,9 +62,22 @@ func (p *purse) SaveAccount(_ context.Context, a Account, token string) error {
 }
 func (p *purse) RemoveAccount(context.Context, string) error { return nil }
 
+// byHeader stands for Tailscale, which knows who is calling.
+func byHeader(r *http.Request) (string, error) {
+	if who := r.Header.Get("X-Test-Caller"); who != "" {
+		return who, nil
+	}
+	return "", errors.New("a device without a person")
+}
+
+// pageOf gives the page at one of its two doors: the tailnet of an owner, or loopback.
 func pageOf(w *world, owner string) (*web, *httptest.Server) {
-	page := &web{Manager: w.Manager, accounts: &purse{kept: map[string]string{}}, owner: owner, gotty: w.TempDir()}
-	s := httptest.NewServer(page.routes())
+	page := &web{Manager: w.Manager, accounts: &purse{kept: map[string]string{}}, owner: owner, open: owner == "", gotty: w.TempDir()}
+	door := page.local(page.routes())
+	if owner != "" {
+		door = page.owned(byHeader, page.routes())
+	}
+	s := httptest.NewServer(door)
 	w.Cleanup(s.Close)
 	return page, s
 }
@@ -91,9 +105,13 @@ func TestWhoMayComeIn(t *testing.T) {
 	w := build(t)
 	_, owned := pageOf(w, "me@example.org")
 	_, local := pageOf(w, "")
+	shut := httptest.NewServer((&web{Manager: w.Manager, owner: "me@example.org"}).local(http.NotFoundHandler()))
+	defer shut.Close()
+	nobodys := httptest.NewServer((&web{Manager: w.Manager}).owned(func(*http.Request) (string, error) { return "", nil }, http.NotFoundHandler()))
+	defer nobodys.Close()
 	start := `{"Project":"house","Idea":"a door"}`
 	ws := []string{"Connection", "Upgrade", "Upgrade", "websocket"}
-	me := []string{"Tailscale-User-Login", "me@example.org"}
+	me := []string{"X-Test-Caller", "me@example.org"}
 	for _, c := range []struct {
 		why, method, url string
 		want             int
@@ -101,8 +119,10 @@ func TestWhoMayComeIn(t *testing.T) {
 	}{
 		{"the owner", "GET", owned.URL + "/", 200, me},
 		{"nobody", "GET", owned.URL + "/", 403, nil},
-		{"somebody else", "GET", owned.URL + "/api/state", 403, []string{"Tailscale-User-Login", "you@example.org"}},
-		{"two at once", "GET", owned.URL + "/api/state", 403, append([]string{"Tailscale-User-Login", "you@example.org"}, me...)},
+		{"somebody else", "GET", owned.URL + "/api/state", 403, []string{"X-Test-Caller", "you@example.org"}},
+		{"who only writes that they are the owner", "GET", owned.URL + "/api/state", 403, []string{"Tailscale-User-Login", "me@example.org"}},
+		{"loopback, when only the tailnet is open", "GET", shut.URL + "/", 403, me},
+		{"a tailnet without an owner", "GET", nobodys.URL + "/", 403, nil},
 		{"the owner writes", "POST", owned.URL + "/api/threads", 201, me},
 		{"the owner writes from our page", "POST", owned.URL + "/api/threads", 201, append([]string{"Origin", owned.URL}, me...)},
 		{"another page writes", "POST", owned.URL + "/api/threads", 403, append([]string{"Origin", "https://evil.example"}, me...)},
@@ -349,9 +369,9 @@ func TestInboxBehindTheLogin(t *testing.T) {
 	inbox := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = r }))
 	defer inbox.Close()
 	port := inbox.URL[strings.LastIndex(inbox.URL, ":")+1:]
-	door := httptest.NewServer(page.inbox(port))
+	door := httptest.NewServer(page.owned(byHeader, page.inbox(port)))
 	defer door.Close()
-	me := []string{"Tailscale-User-Login", "me@example.org", "Tailscale-Headers-Info", "x", "X-Forwarded-For", "100.1.1.1", "Origin", door.URL}
+	me := []string{"X-Test-Caller", "me@example.org", "Tailscale-User-Login", "x", "Tailscale-Headers-Info", "x", "X-Forwarded-For", "100.1.1.1", "Origin", door.URL}
 	if code, said := send(t, "POST", door.URL+"/api/inbox/threads/x/reply", "{}", me...); code != 200 {
 		t.Fatal(code, said)
 	}

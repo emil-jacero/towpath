@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -28,16 +29,18 @@ func main() {
 	login := flag.String("substrate", "/var/run/ate", "the files to log in to Substrate")
 	atespace := flag.String("atespace", "towpath", "where Substrate keeps the sandboxes")
 	sandbox := flag.String("sandbox", "/etc/towpath", "the folder that says what a sandbox is made of, and what it may reach")
-	owner := flag.String("owner", "", "the login at Tailscale of the one person whom the page answers")
-	open := flag.Bool("open", false, "answer everybody who reaches loopback, for a cluster on your own computer")
+	name := flag.String("tailnet", "", "the name of the device as which the page and the Inbox stand in your tailnet")
+	owner := flag.String("owner", "", "the login at Tailscale of the one person whom they answer there")
+	joins := flag.String("tailnet-key", "/etc/tailnet/key", "the file with the key to join the tailnet")
+	open := flag.Bool("open", false, "answer everybody who reaches loopback, as with kubectl port-forward")
 	inboxPort := flag.Int("inbox-port", 8081, "the port of the Inbox behind the same login, on loopback")
 	inboxURL := flag.String("inbox-url", "", "where the person finds the Inbox")
 	gotty := flag.String("gotty", "/usr/local/share/gotty", "the folder with the files of the terminal")
 	version := flag.String("version", "", "of Towpath and what it runs on, for the page")
 	flag.Parse()
-	// Without this a page that a whole tailnet reaches would answer everybody there.
-	if (*owner == "") == !*open {
-		log.Fatal("say who may use the page: -owner <login at Tailscale>, or -open on your own computer")
+	// Without an owner nobody would get an answer there, and without a door nobody anywhere.
+	if (*name == "") != (*owner == "") || *name == "" && !*open {
+		log.Fatal("say who may use the page: -tailnet <name> with -owner <login at Tailscale>, or -open for who reaches loopback, or both")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
@@ -55,16 +58,21 @@ func main() {
 	}, serveOn)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
-	page := &web{Manager: m, accounts: store, owner: *owner, gotty: *gotty, github: "https://api.github.com",
+	page := &web{Manager: m, accounts: store, owner: *owner, open: *open, gotty: *gotty, github: "https://api.github.com",
 		about: map[string]string{"version": *version, "memory": strconv.Itoa(*memory)}}
-	mux.Handle("/", page.routes())
+	routes, window := page.routes(), page.inbox(os.Getenv("PLANNOTATOR_INBOX_PORT"))
+	mux.Handle("/", page.local(routes))
 	if _, err := serveOn(*listen, mux); err != nil {
 		log.Fatal(err)
 	}
-	if _, err := serveOn(*inboxPort, page.inbox(os.Getenv("PLANNOTATOR_INBOX_PORT"))); err != nil {
+	if _, err := serveOn(*inboxPort, page.local(window)); err != nil {
 		log.Fatal(err)
 	}
 	log.Print("ready")
+	if *name != "" {
+		page.setTailnet(Tailnet{Wanted: true, Why: "It is joining your tailnet"})
+		go tailnet{name: *name, folder: filepath.Join(filepath.Dir(*hub), "tailnet"), key: *joins}.serve(ctx, page, routes, window)
+	}
 	go m.Watch(ctx, func(ctx context.Context) []Need { return append(boxes.Missing(ctx), store.Missing(ctx, *atespace)...) })
 	m.Run(ctx, 2*time.Second)
 }

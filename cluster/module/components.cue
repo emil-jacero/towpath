@@ -245,7 +245,8 @@ _tokens:    "towpath-tokens"
 								command: [
 									"manager", "-idle", #config.idle, "-places", "\(#config.places)", "-memory", "\(#config.memory)",
 									if #config.open {"-open"},
-									if !#config.open {"-owner=\(#config.owner)"},
+									if #config.tailnet != _|_ {"-tailnet=\(#config.tailnet)"},
+									if #config.tailnet != _|_ {"-owner=\(#config.owner)"},
 									"-inbox-url", #config.inboxURL, "-version", #config.about,
 								]
 								env:             _env
@@ -258,11 +259,13 @@ _tokens:    "towpath-tokens"
 									// Only this container gets the login to Kubernetes, and not the Inbox beside it.
 									{name: "kubernetes", mountPath: "/var/run/secrets/kubernetes.io/serviceaccount", readOnly: true},
 									{name: "sandbox", mountPath: "/etc/towpath", readOnly: true},
+									{name: "tailnet", mountPath: "/etc/tailnet", readOnly: true},
 								]
 							}]
 							volumes: [
 								{name: "data", persistentVolumeClaim: claimName: "data"},
 								{name: "sandbox", configMap: name: "sandbox"},
+								{name: "tailnet", secret: {secretName: "tailnet", optional: true}},
 								{name: "kubernetes", projected: sources: [
 									{serviceAccountToken: {path: "token", expirationSeconds: 3600}},
 									{configMap: {name: "kube-root-ca.crt", items: [{key: "ca.crt", path: "ca.crt"}]}},

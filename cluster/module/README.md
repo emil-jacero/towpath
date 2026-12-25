@@ -67,12 +67,12 @@ make a rule of your own that keeps the sandboxes of Towpath out.
 | Setting | By default | |
 | --- | --- | --- |
 | `images.pod`, `images.sandbox` | | Both are needed |
-| `open` | `false` | `true`: everybody who reaches the pod's loopback may use the page, as with `kubectl port-forward` |
-| `owner` | | The login at Tailscale of the one person whom the page answers. Needed when `open` is `false` |
+| `open` | `false` | `true`: everybody who reaches the pod's loopback may use the page, as with `kubectl port-forward`. Needed without `tailnet` |
+| `tailnet`, `owner` | | The name of the page in your tailnet, and the login at Tailscale of the one person whom it answers there. See below |
 | `places` | `3` | How many sessions work at once. Two workers more are made: one for reading, and one that stays empty |
 | `memory` | `3072` | MiB for each session |
 | `idle` | `"5m"` | How long a session does nothing before it sleeps |
-| `inboxURL` | | Where your browser finds the Inbox |
+| `inboxURL` | | Where your browser finds the Inbox without a tailnet |
 | `storage.size`, `storage.class` | `"10Gi"`, the cluster's own | For the Inbox and what the manager keeps |
 | `substrate.version` | `"v1.1.0"` | The one in the cluster |
 | `substrate.wall` | `true` | See above |
@@ -80,6 +80,22 @@ make a rule of your own that keeps the sandboxes of Towpath out.
 | `about` | | What the page says about the versions |
 
 There is one Towpath in a cluster, in the namespace `towpath`.
+
+## In your tailnet
+
+With `tailnet: "towpath"` and `owner: "ann@example.com"` the page and the Inbox are a device of their own in your
+[Tailscale](https://tailscale.com) network, at `https://towpath.<your tailnet>.ts.net` and at port 8443 there. They answer that one
+person on all their devices, also on the phone, and everybody else gets "belongs to somebody else". No other port of the pod is
+reachable. It needs MagicDNS and HTTPS, which you switch on in Tailscale's console under DNS.
+
+The device joins once with an auth key, which you make in the console under Settings → Keys, without tags:
+
+```sh
+read -rsp 'Auth key: ' T; printf %s "$T" | kubectl create secret generic tailnet --namespace towpath --from-file=key=/dev/stdin
+```
+
+The name stands in the public list of certificates, as for every HTTPS address of Tailscale. A new device with the same name gets a
+certificate five times in a week at most.
 
 ## Take it away
 

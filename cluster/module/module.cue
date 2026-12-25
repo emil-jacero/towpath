@@ -28,13 +28,18 @@ metadata: {
 		sandbox!: string
 	}
 
-	// Who may use the page. One of the two has to be said:
-	// the login at Tailscale of the one person whom it answers,
-	owner?: string & =~"."
-	// or everybody who reaches the pod's loopback. Only for a cluster on your own computer.
+	// Where the page answers. One of the two has to be said, and both may be:
+	// in your tailnet, as a device with this name. It answers one person there, and `owner` is their login at Tailscale. The
+	// key to join lies in the Secret `tailnet`, as `key`.
+	tailnet?: string & =~"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+	owner?:   string & =~"."
+	if tailnet != _|_ {
+		owner!: string
+	}
+	// or for everybody who reaches the pod's loopback, as with `kubectl port-forward`.
 	open: bool | *false
 	if !open {
-		owner!: string
+		tailnet!: string
 	}
 
 	// How many sessions work at once. One more place is for reading, and one worker stays empty, so that a question opens
@@ -47,7 +52,7 @@ metadata: {
 	// How long a session does nothing before it sleeps.
 	idle: string & =~"^[0-9]+[smh]$" | *"5m"
 
-	// Where the person finds the Inbox, as an address for a browser.
+	// Where the person finds the Inbox without a tailnet, as an address for a browser.
 	inboxURL: string | *""
 
 	storage: {
@@ -78,12 +83,13 @@ debugValues: {
 		pod:     "registry.example.com/towpath-pod:1"
 		sandbox: "registry.example.com/towpath-sandbox:1"
 	}
+	tailnet:  "towpath"
 	owner:    "ann@example.com"
-	open:     false
+	open:     true
 	places:   2
 	memory:   3072
 	idle:     "5m"
-	inboxURL: "https://towpath.example.ts.net:8443"
+	inboxURL: "http://localhost:4939"
 	storage: {
 		size:  "10Gi"
 		class: "fast"

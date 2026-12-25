@@ -27,32 +27,56 @@ import (
 //go:embed page
 var pageFiles embed.FS
 
-// web is the page of the manager. It listens on loopback, and whoever publishes it says who may come in.
+// web is the page of the manager. It has two doors: loopback, for who sits at this computer, and the tailnet of its owner.
 type web struct {
 	*Manager
 	accounts Accounts
-	owner    string // the login at Tailscale of the only person who gets an answer. Empty: whoever sits at this computer
+	owner    string // the login at Tailscale of the only person who gets an answer in the tailnet
+	open     bool   // loopback answers. Else only the tailnet does
+	leave    func(context.Context) error
 	gotty    string // the folder with the files of the terminal
 	github   string
 	about    map[string]string // for the page
 	windows  windows
 }
 
-// guard lets only the owner in, and lets only our own page change anything or open a terminal.
-func (w *web) guard(next http.Handler) http.Handler {
-	foreign := http.NewCrossOriginProtection()
+// owned lets only the owner in. `who` says who is calling, and never by what the caller wrote.
+func (w *web) owned(who func(*http.Request) (string, error), next http.Handler) http.Handler {
+	next = ownPage(next)
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if w.owner != "" {
-			// Tailscale takes away what a caller wrote there, and puts in who it is.
-			if who := r.Header.Values("Tailscale-User-Login"); len(who) != 1 || !strings.EqualFold(who[0], w.owner) {
-				http.Error(rw, "This Towpath belongs to somebody else.", http.StatusForbidden)
-				return
-			}
-		} else if !isLocal(r.Host) {
+		login, err := who(r)
+		if err != nil {
+			log.Printf("somebody in the tailnet: %v", err)
+		}
+		if err != nil || w.owner == "" || !strings.EqualFold(login, w.owner) {
+			http.Error(rw, "This Towpath belongs to somebody else.", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(rw, r)
+	})
+}
+
+// local lets in who sits at this computer.
+func (w *web) local(next http.Handler) http.Handler {
+	next = ownPage(next)
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if !w.open {
+			http.Error(rw, "This page is open only in the tailnet of its owner.", http.StatusForbidden)
+			return
+		}
+		if !isLocal(r.Host) {
 			// A foreign page can give its own name the address of this computer.
 			http.Error(rw, "Open this page as localhost.", http.StatusForbidden)
 			return
 		}
+		next.ServeHTTP(rw, r)
+	})
+}
+
+// ownPage lets only our own page change anything or open a terminal.
+func ownPage(next http.Handler) http.Handler {
+	foreign := http.NewCrossOriginProtection()
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		// A WebSocket begins with a GET, and browsers let every page open one.
 		upgrade := r.Header.Get("Upgrade") != ""
 		if from, err := url.Parse(r.Header.Get("Origin")); foreign.Check(r) != nil || upgrade && (err != nil || from.Host != r.Host) {
@@ -90,8 +114,9 @@ func (w *web) routes() http.Handler {
 	mux.HandleFunc("POST /api/walls", w.walls)
 	mux.HandleFunc("PUT /api/accounts/{kind}", w.saveAccount)
 	mux.HandleFunc("DELETE /api/accounts/github/{name}", w.removeAccount)
+	mux.HandleFunc("DELETE /api/tailnet", w.leaveTailnet)
 
-	return w.guard(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		h := rw.Header()
 		// The terminal writes styles by itself.
 		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -99,15 +124,15 @@ func (w *web) routes() http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cache-Control", "no-cache")
 		mux.ServeHTTP(rw, r)
-	}))
+	})
 }
 
 // notByWindow are the ways into the Inbox that are not for a person's window: programs of its own computer, and linked
 // computers and phones. Plannotator keeps them closed too when it publishes the Inbox by itself.
 var notByWindow = regexp.MustCompile(`^/(mcp|api/inbox/(bridge|control|device|agent))(/|$)`)
 
-// inbox puts the same guard before the Inbox of the pod. The Inbox answers only its own computer, and refuses what
-// Tailscale brings. Who is asking was settled here, so it is asked as from its own computer.
+// inbox is the Inbox of the pod. It answers only its own computer, and refuses what Tailscale brings. Who is asking is
+// settled at the door, so it is asked as from its own computer.
 func (w *web) inbox(port string) http.Handler {
 	at := &url.URL{Scheme: "http", Host: "localhost:" + port}
 	pass := &httputil.ReverseProxy{FlushInterval: -1, Rewrite: func(p *httputil.ProxyRequest) {
@@ -122,14 +147,14 @@ func (w *web) inbox(port string) http.Handler {
 			}
 		}
 	}}
-	return w.guard(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if notByWindow.MatchString(path.Clean(r.URL.Path)) {
 			http.Error(rw, "This is not for a window.", http.StatusForbidden)
 			return
 		}
 		w.opened(r)
 		pass.ServeHTTP(rw, r)
-	}))
+	})
 }
 
 func reply(rw http.ResponseWriter, code int, body any) {
@@ -266,7 +291,11 @@ func (w *web) state(rw http.ResponseWriter, r *http.Request) {
 	taken := w.taken(working)
 	w.mu.Unlock()
 	needs, ready := w.Ready()
-	reply(rw, http.StatusOK, map[string]any{"needs": append([]Need{}, needs...), "ready": ready, "projects": ps, "threads": ts, "accounts": accounts, "inbox": w.InboxURL, "about": w.about,
+	inbox := w.InboxURL
+	if r.TLS != nil { // it came through the tailnet
+		inbox = "https://" + strings.TrimSuffix(r.Host, ":443") + inboxDoor
+	}
+	reply(rw, http.StatusOK, map[string]any{"needs": append([]Need{}, needs...), "ready": ready, "projects": ps, "threads": ts, "accounts": accounts, "inbox": inbox, "tailnet": w.inTailnet(), "about": w.about,
 		"places": map[string]any{"all": w.Places, "taken": taken, "idle": w.Idle.Seconds(), "memory": w.Memory()}})
 }
 

@@ -370,8 +370,16 @@ HOW = {"claude": "with a token that `claude setup-token` makes", "hetzner": "wit
 def manager(path, body, *more, seconds=30):
     """Asks the manager from inside its pod. What is sent stands in no argument."""
     return run("kubectl", "exec", "--namespace", "towpath", "--stdin", "deployment/towpath", "--container", "manager", "--",
-               "curl", "-sS", "--max-time", seconds, *more, "-H", "Content-Type: application/json", "--data-binary", "@-", f"http://127.0.0.1:8080{path}",
+               "curl", "-sS", "--max-time", seconds, *more, *(["-H", "Content-Type: application/json", "--data-binary", "@-"] if body else []), f"http://127.0.0.1:8080{path}",
                stdin=body, env=ENV, wait=seconds + 10)
+
+
+def page():
+    """What the page knows, or nothing when it does not answer."""
+    try:
+        return json.loads(manager("/api/state", None, "--request", "GET", seconds=10))
+    except (Failed, json.JSONDecodeError):
+        return {}
 
 
 def tokens(*names, maybe=None):
@@ -454,7 +462,7 @@ class Towpath:
     def values(self):
         images = Images()
         return {"images": {"pod": images.ref("pod"), "sandbox": images.ref("sandbox")}, "open": True, "places": PLACES - 1, "memory": MEMORY,
-                "idle": os.environ.get("TOWPATH_IDLE", "5m"), "inboxURL": f"http://localhost:{INBOX}",
+                "idle": os.environ.get("TOWPATH_IDLE", "5m"), **Tailnet().values(), "inboxURL": f"http://localhost:{INBOX}",
                 "storage": {"class": ""},  # the volume is there already
                 "substrate": {"version": VERSIONS["substrate"], "notReached": [] if HERE else [hetzner.address() + "/32"]}, "about": f"Substrate {VERSIONS['substrate']}, Claude Code {VERSIONS['claude']}"}
 
@@ -472,9 +480,8 @@ class Towpath:
 
     def missing(self):
         """What the manager itself misses, in its own words."""
-        try:
-            said = json.loads(kubectl("exec", "--namespace", "towpath", "deployment/towpath", "--container", "manager", "--", "curl", "-sS", "--max-time", "10", "http://127.0.0.1:8080/api/state"))
-        except (Failed, json.JSONDecodeError):
+        said = page()
+        if not said:
             return ["Its page does not answer."]
         return [] if said["ready"] else [n["what"] for n in said["needs"]]
 
@@ -493,12 +500,52 @@ class Towpath:
             raise Failed(f"{e}. " + " ".join(self.missing()))
 
 
+class Tailnet:
+    """The page as a device of its own in the person's tailnet, which answers only them."""
+    name = "your tailnet"
+
+    def values(self):
+        # A cluster on this computer joins only for a trial, under a name of its own.
+        name = os.environ.get("TOWPATH_TAILNET") if HERE else "towpath"
+        return {"tailnet": name, "owner": hetzner.config()["owner"]} if name else {}
+
+    def said(self):
+        return page().get("tailnet", {})
+
+    def ok(self):
+        return not self.values() or bool(self.said().get("address"))
+
+    def do(self):
+        key = {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "tailnet", "namespace": "towpath"}, "stringData": {"key": tokens("tailscale")["tailscale"]}}
+        apply(json.dumps(key))
+        # Kubernetes brings the key into the pod within a minute or two. Then it may wait for the person, who approves the device.
+        told = ""
+        def there():
+            nonlocal told
+            said = self.said()
+            if (why := said.get("why", "")) and why != told:
+                print(f"  {why}", flush=True)
+                told = why
+            return bool(said.get("address"))
+        try:
+            until("the page in your tailnet", there, 600)
+        except Failed as e:
+            raise Failed(f"{e}. {told}. It goes on by itself when that is done")
+
+    def leave(self):
+        """Takes the device off the list, so that the next cluster gets its name. Not worth to fail for."""
+        try:
+            return "left" in json.loads(manager("/api/tailnet", None, "--request", "DELETE"))
+        except (Failed, json.JSONDecodeError):
+            return False
+
+
 UP_ROOM = Manifest("room for Substrate", "substrate/before.yaml")
 UP = [
     Programs(), Talos(), Registry(),
     UP_ROOM, Storage(), Substrate(),
 ]
-DEPLOY = [Images(), Space(), Towpath(), Tokens()]
+DEPLOY = [Images(), Space(), Towpath(), Tokens(), Tailnet()]
 
 
 # ---- the commands
@@ -650,6 +697,8 @@ def down():
     print(f"Your tokens in {CONFIG} stay.")
     if not asked("Take it away?"):
         raise Refused("Nothing was changed")
+    if threads is not None and not nothing and Tailnet().values() and not Tailnet().leave():
+        print("The device of the page may stay in your tailnet for an hour. Until then a new cluster gets another name there: login.tailscale.com/admin/machines")
     if HERE:
         Talos().remove()
     else:
@@ -707,10 +756,14 @@ def main(argv):
                 return 0
             if not Tokens().ok():
                 tokens("claude")
+            if not Tailnet().ok():
+                tokens("tailscale")
             if missing := [p.name for p in UP if not p.ok()]:
                 raise Refused(f"The cluster is not ready ({', '.join(missing)}). First: {command('up')}")
             with images_reachable():
                 make(DEPLOY)
+            if at := Tailnet().said().get("address"):
+                print(f"The page, for {Tailnet().values()['owner']} alone: {at}")
         return 0
     except Refused as e:
         print(e, file=sys.stderr)
