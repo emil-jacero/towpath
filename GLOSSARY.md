@@ -18,6 +18,9 @@ _Avoid_: Parent, epic, project
 One thread of a larger piece of work, in one repo and with an agent of its own. The list of the parts says where each one stands and what it needs.
 _Avoid_: Subthread, child, subtask
 
+**Swarm**:
+How the agents of one large work talk with each other, behind the ghost of the main thread in the Inbox. Only the person can begin it, with `/swarm`. It is a part of Plannotator, and Towpath uses it as it is.
+
 **Workspace**:
 The folder that holds the checkouts of several repos. A main thread stands there, and the table `[workspace]` in its `towpath.toml` says how the parts are held together.
 _Avoid_: Monorepo, project

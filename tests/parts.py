@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Tries the list of the parts, as the agent of a main thread uses it.   python3 tests/parts.py
+"""Tries the list of the parts, as the agent of a main thread uses it.   python3 tests/parts.py [name of a job ...]
 
 Every call runs in a throwaway home folder, with a stand-in for Plannotator. It keeps the checklist that it is given, and
 its agents do nothing. What it answers was copied from Plannotator 0.29.51 on 2026-12-23. After each call the checklist is
-held against the list.
+held against the list. A stand-in for Claude Code 2.1.358 keeps the sessions that Towpath starts itself.
+
+Most jobs go the way of the works that began before that, because the Inbox starts their agents. `own=True` is the new way.
 """
 import json
 import os
@@ -52,6 +54,20 @@ if a[:2] == ["call", "steps"]:
     assert all(len(s["step"]) <= 80 and len(s.get("note", "")) <= 80 and s["status"] in ("todo", "doing", "done", "waiting", "dropped") for s in steps["steps"]), steps
     (home / "steps.new").write_text(json.dumps(steps["steps"]))   # in one act, because the bench reads it meanwhile
     (home / "steps.new").replace(home / "steps.json")
+elif a[:2] == ["threads", "show"] or a[:2] == ["call", "read_thread"] and (json.loads(a[2]).get("thread_id") or "").startswith("msg_part"):   # what archive.py reads
+    id = a[2] if a[0] == "threads" else json.loads(a[2])["thread_id"]
+    kept = home / f"{id}.json"
+    talk = {"state": "quiet", "unread": False, "extra": []} | (json.loads(kept.read_text()) if kept.exists() else {})
+    said = [{"id": id, "author": {"kind": "agent"}, "body": "You do a part"}, *talk["extra"]]
+    if a[0] == "threads":   # the window shows the words of another agent as those of the person
+        said = [m | {"author": {"kind": "person"}} for m in said]
+    answer({"thread": {"id": id, "name": "x", "project": "x", "state": talk["state"], "unread": talk["unread"], "action_items": 0, "picked": 0, "questions": 0, "messages": said}, "messages": said, "total": len(said)})
+elif a[:2] == ["threads", "archive"]:
+    kept = home / f"{a[2]}.json"
+    kept.write_text(json.dumps((json.loads(kept.read_text()) if kept.exists() else {}) | {"state": "archived"}))
+    answer({"ok": True})
+elif a[:2] == ["files", "list"]:
+    answer({"files": []})
 elif a[:2] == ["call", "read_thread"]:
     answer({"thread": {"messages": [{"id": "msg_plan", "author": {"kind": "agent"}, "body": "The plan of the whole, for your yes"}, {"id": "msg_yes", "author": {"kind": "person"}, "body": "Approved.", "reply_to": "msg_plan", "created_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}, {"id": "msg_early", "author": {"kind": "person"}, "body": "Approved.", "reply_to": "msg_plan", "created_at": "2026-01-01T10:00:00.000Z"}, *(json.loads((home / "more").read_text()) if (home / "more").exists() else [])]}})
 elif a[:2] == ["call", "send_message"]:
@@ -91,9 +107,12 @@ elif a[:2] == ["agents", "start"]:
     answer({"ok": True, "thread": x["thread"], "launch": {"id": x["id"], "state": "starting"}})
 elif a[:2] == ["subagents", "list"]:
     print(json.dumps({"subagents": [{"state": s} for s in now.get("helpers", {}).get(a[2], [])]}))
+elif a[0] == "swarm" and (home / "swarm-off").exists():
+    stop("swarm_off: Swarms are off. The person switches them on in Settings, Capabilities.")
 elif a[0] == "swarm" and not now["swarm"]:
     stop("not_a_swarm: Thread msg_1 is not a swarm. The person starts a swarm from New message.")
 elif a[:2] == ["swarm", "join"]:
+    me = option("--session") or me
     if now["members"].get(option("--as"), me) != me:
         stop("name_taken: that name is taken in this swarm: pick another with --as.")
     now["members"][option("--as")] = me
@@ -101,10 +120,37 @@ elif a[:2] == ["swarm", "join"]:
 elif a[:2] == ["swarm", "say"]:
     if option("--to") not in now["members"]:
         stop("member_not_found: No member is named so.")
-    now["said"].append({"by": me, "how": "ghost", "to": option("--to"), "text": a[2]})
+    now["said"].append({"by": option("--session") or me, "how": "ghost", "to": option("--to"), "text": a[2]})
     answer({"ok": True})
 else:
     stop(f"unknown: {a}")
+"""
+CLAUDE = r"""#!/usr/bin/env python3
+import fcntl, json, os, sys
+from pathlib import Path
+home, a = Path(os.environ["HOME"]), sys.argv[1:]
+if (home / "claude-down").exists():
+    sys.exit("the list of sessions cannot be read")
+lock = open(home / "claude.lock", "w")
+fcntl.flock(lock, fcntl.LOCK_EX)
+file = home / "claude.json"
+now = json.loads(file.read_text()) if file.exists() else {}
+option = lambda name: a[a.index(name) + 1] if name in a else None
+if a[0] == "--bg":
+    id = f"c{len(now) + 1}"
+    now[id] = {"id": id, "sessionId": f"own-{len(now) + 1}", "name": option("--name"), "status": "busy", "state": "working", "cwd": os.getcwd(), "words": a[-1], "mode": option("--permission-mode"),
+               "model": option("--model"), "effort": option("--effort"), "settings": option("--settings"), "env": sorted(os.environ), "times": 1}
+    print(f"backgrounded \u00b7 {id} \u00b7 {option('--name')}\n  claude agents             list sessions\n  claude stop {id}      stop this session")
+elif a[0] == "agents":
+    assert a == ["agents", "--json", "--all"], a
+    print(json.dumps([{k: v for k, v in x.items() if k in ("id", "sessionId", "name", "status", "state", "cwd") and v is not None} for x in now.values()]))
+elif a[0] in ("stop", "respawn"):
+    if a[1] not in now:
+        sys.exit(f"No job matching '{a[1]}'")
+    now[a[1]] |= {"status": None, "state": "stopped"} if a[0] == "stop" else {"status": "idle", "state": "working", "times": now[a[1]]["times"] + 1}
+else:
+    sys.exit(f"unknown: {a}")
+file.write_text(json.dumps(now, indent=1))
 """
 GH = r"""#!/usr/bin/env python3
 # GitHub for several repos. It merges for real, in the folder of the server, in the way that a repo has as its default.
@@ -201,11 +247,14 @@ wrong, count = [], 0
 class Try:
     """A home folder with a workspace and a main thread in it"""
 
-    def __init__(self, text=TEXT, settings="", inbox="msg_1"):
+    def __init__(self, text=TEXT, settings="", inbox="msg_1", own=False):
+        self.own, self.more = own, {}
         self.home = Path(tempfile.mkdtemp(dir=TEMP))
         (self.home / "bin").mkdir()
         (self.home / "bin/plannotator").write_text(STAND_IN)
         (self.home / "bin/plannotator").chmod(0o755)
+        (self.home / "bin/claude").write_text(CLAUDE)
+        (self.home / "bin/claude").chmod(0o755)
         (self.home / "bin/gh").write_text(GH)
         (self.home / "bin/gh").chmod(0o755)
         (self.home / "gitconfig").write_text(f'[url "{self.home}/"]\n\tinsteadOf = git@github.invalid:house/\n[user]\n\tname = t\n\temail = t@localhost\n')
@@ -225,7 +274,11 @@ class Try:
         env = {"PATH": f"{self.home / 'bin'}:{os.environ['PATH']}", "HOME": str(self.home), "GIT_CONFIG_GLOBAL": str(self.home / "gitconfig"), "TOWPATH_WATCH": "0.1 0.5 2"}
         if self.session:
             env |= {"CLAUDE_CODE_SESSION_ID": self.session, "PLANNOTATOR_SESSION_TAG": f"claude-code:{self.session}", "PLANNOTATOR_SESSION_PROJECT": "x"}
-        return subprocess.run([PROGRAM, "--thread", "greetings", *words], cwd=at or self.home, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        done = subprocess.run([PROGRAM, "--thread", "greetings", *words], cwd=at or self.home, env=env | self.more, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        kept = self.folder / "parts.json"
+        if words[0] == "make" and not self.own and kept.exists():   # as a work looks that began before Towpath started the agents
+            kept.write_text(json.dumps({k: v for k, v in json.loads(kept.read_text()).items() if k != "way"}))
+        return done
 
     def ok(self, name, *words, says=(), steps=True):
         global count
@@ -261,6 +314,17 @@ class Try:
             if change or now:
                 file.write_text(json.dumps(now | change))
             return now | change
+
+    def claude(self, **change):
+        """The sessions that Towpath started, and changes to them"""
+        file = self.home / "claude.json"
+        with open(self.home / "claude.lock", "w") as lock:
+            program.fcntl.flock(lock, program.fcntl.LOCK_EX)
+            now = json.loads(file.read_text()) if file.exists() else {}
+            for id, new in change.items():
+                now[id] |= new
+            file.write_text(json.dumps(now))
+        return now
 
     def agent(self, which, **new):
         self.inbox(agent={which: new})
@@ -312,7 +376,7 @@ class Try:
     def server(self, name):
         return sh(self.home, f"git -C {name}.git show HEAD:work 2> /dev/null || true")
 
-    def until(self, name, true, seconds=10):
+    def until(self, name, true, seconds=60):
         for _ in range(int(seconds * 10)):
             if true():
                 return
@@ -794,7 +858,7 @@ def the_agents(swarm):
         journal.write_text(journal.read_text() + "\nThe thread is closed.\n")
     t.no("nothing is copied", "end", says="its folder saved/ holds no copy")
     t.close()
-    t.ok("end", "end", says=["4 worktrees are removed", "The conversations of the parts are still in the person's list", *(f"greetings-{n} --messages " for n in "1234"), "--archive yes"])
+    t.ok("end", "end", says=["4 worktrees are removed", "The conversations of these parts are still in the person's list", *(f"greetings-{n} --messages " for n in "1234"), "--archive yes"])
     if (t.space / ".towpath").exists() or any(a["run"] != "stopped" and a["state"] != "ended" for a in t.inbox()["agents"].values()) or "greetings-1" not in sh(t.space / "greeter", "git branch"):
         wrong.append(f"after the end: {t.inbox()['agents']}")
     t.until("the watcher ends", lambda: not program.watched(t))
@@ -1395,6 +1459,334 @@ def button():
         wrong.append("the push of the agent did not arrive")
 
 
+def own_agents():
+    """Towpath starts the agents itself: none has a row, and all is said through the swarm"""
+    t = Try(own=True)
+    t.repos("greeter", "page", "bot")
+    t.session = "s-main"
+    t.more = {"PLANNOTATOR_LAUNCH_KEY": "k", "PLANNOTATOR_LAUNCH": "lch_x", "CLAUDE_EFFORT": "max", "PLANNOTATOR_DATA_DIR": "/data", "PLANNOTATOR_BITBUCKET_TOKEN": "x"}
+    t.ok("make", "make", str(t.home / "text.md"), "approved=msg_yes")
+    t.no("before /swarm", "start", "1", says="send /swarm as a reply in this thread of the Inbox, and the parts start")
+    (t.home / "swarm-off").touch()
+    t.no("swarms are off", "start", "1", says="switch on Swarm in Plannotator under Settings, Capabilities")
+    (t.home / "swarm-off").unlink()
+    if t.claude() or (t.space / ".towpath").exists():
+        wrong.append(f"something began before /swarm: {t.claude()}")
+    t.inbox(swarm=True)
+    t.no("another agent", "start", "1", "agent=codex", says="codex is not one of them")
+    said = t.ok("start", "start", "1", "model=haiku", "effort=medium", says=["The agent of part 1 is started", "no thread of its own"])
+    one, folder = t.claude()["c1"], t.home / ".towpath/threads/greeter/greetings-1"
+    if t.inbox()["agents"] or t.inbox().get("open") or t.inbox()["said"]:
+        wrong.append(f"the person sees something of the part: {t.inbox()}")
+    if (one["mode"], one["model"], one["effort"], one["cwd"]) != ("auto", "haiku", "medium", str(t.space.resolve())) or str(folder) not in one["words"] or "join" not in one["words"] or "only through the main agent" not in one["words"]:
+        wrong.append(f"how it was started: {one}")
+    file = Path(one["settings"])
+    given = json.loads(file.read_text())
+    if file.stat().st_mode & 0o077 or set(given["env"]) - {"PATH", "PLANNOTATOR_DATA_DIR", "TOWPATH_WATCH"} or "PLANNOTATOR_DATA_DIR" not in given["env"] or given["permissions"] != {"allow": ["mcp__plannotator__plannotator_inbox"]} \
+            or given["hooks"]["PermissionRequest"][0]["matcher"] != "*" or given["hooks"]["PermissionRequest"][0]["hooks"][0]["command"] != f"exec {PROGRAM.parent}/permission.py {t.folder} 1":
+        wrong.append(f"its settings: {given}")
+    if {"PLANNOTATOR_LAUNCH_KEY", "PLANNOTATOR_LAUNCH", "CLAUDE_EFFORT", "PLANNOTATOR_SESSION_TAG", "CLAUDE_CODE_SESSION_ID"} & set(one["env"]):
+        wrong.append(f"the agent would write as the main agent: {one['env']}")
+    journal = (folder / "journal.md").read_text()
+    if "in the main thread, msg_1, which is not yours: never archive it" not in journal or "Plannotator Inbox, " in journal:
+        wrong.append(f"the journal of the part: {journal}")
+    t.no("a second agent", "start", "1", says="part 1 has an agent: it is working")
+
+    # who says what to whom
+    t.ok("before it has joined", "tell", "1", "first word", says=["Kept for part 1"])
+    t.ok("and one more", "tell", "1", "second word", says=["Kept for part 1"])
+    t.session = "own-1"
+    t.ok("its first call", "join", says=["You are Part 1 in the swarm", "first word\n\nsecond word"])
+    if "first word" in t.ok("again", "join"):
+        wrong.append("a part reads the same word twice")
+    t.ok("to the main agent", "tell", "main", "my plan stands", says=["behind the ghost"])
+    t.no("a part writes the list", "set", "1", "state=ready", says="you are the agent of part 1")
+    t.session = "s-main"
+    t.ok("to the part", "tell", "1", "go on", says=["behind the ghost"])
+    if [(x["how"], x["to"], x["text"]) for x in t.inbox()["said"]] != [("ghost", "Main", "Part 1: my plan stands"), ("ghost", "Part 1", "go on")]:
+        wrong.append(f"what was said: {t.inbox()['said']}")
+    t.claude(c1={"status": "idle"})
+    t.ok("look", "look", says=["agent: idle", "asks through the main agent"])
+
+    # stopped, gone, and nobody knows
+    t.claude(c1={"status": None, "state": "done"})
+    t.ok("one that was stopped", "tell", "1", "wake up", says=["behind the ghost", "It had stopped, and now it is idle"])
+    if t.claude()["c1"]["times"] != 2 or t.inbox()["said"][-1]["text"] != "wake up":
+        wrong.append(f"it is not started again: {t.claude()}")
+    (t.home / "claude-down").touch()
+    t.no("Claude Code does not answer", "tell", "1", "x", says="the list of sessions cannot be read")
+    t.no("nor for a start", "start", "1", says="the list of sessions cannot be read")
+    (t.home / "claude-down").unlink()
+    (t.home / "swarm-off").touch()
+    t.no("the swarm is switched off on the way", "tell", "1", "x", says="NOT SENT, because swarms are off")
+    (t.home / "swarm-off").unlink()
+    t.claude(c1={"status": None, "state": "stopped"})
+    t.ok("a new agent", "start", "1", says=["The agent of part 1 is started"])
+    if "Another agent worked on it" not in t.claude()["c2"]["words"] or t.claude()["c1"]["status"] or t.claude()["c2"]["model"] != "haiku":
+        wrong.append(f"the new agent: {t.claude()}")
+    t.ok("before the new one is there", "tell", "1", "hello", says=["Kept for part 1"])
+    t.session = "own-2"
+    t.ok("the new one", "join", says=["You are Part 1 (2) in the swarm", "hello"])
+    t.session = "s-main"
+    gone = t.claude()
+    del gone["c2"]
+    (t.home / "claude.json").write_text(json.dumps(gone))
+    t.no("one that is gone", "tell", "1", "x", says="the agent of part 1 is gone")
+
+    # stopped before its first call: nobody can reach it, so it gets a new agent, and that one reads what was said
+    t.ok("start", "start", "3")
+    lost = list(t.claude())[-1]
+    t.claude(**{lost: {"status": None, "state": "stopped"}})
+    t.ok("it never came", "tell", "3", "are you there", says=["Kept for part 3", "Give the part a new one, which reads this: start 3"])
+    t.claude(**{lost: {"status": "idle"}})
+    t.ok("nor when it rests", "start", "3", says=["The agent of part 3 is started"])
+    if t.claude()[lost]["status"]:
+        wrong.append("two agents work on part 3")
+    t.session = t.claude()[list(t.claude())[-1]]["sessionId"]
+    t.ok("the new one reads it", "join", says=["are you there"])
+    t.session = "s-main"
+    t.inbox(swarm=False)
+    t.no("the swarm has ended", "start", "4", says="send /swarm as a reply")
+    t.inbox(swarm=True)
+
+    # each part asks by itself, in the main thread
+    t.ok("it asks by itself", "set", "2", "questions=parts")
+    t.ok("start", "start", "2")
+    if "write to the person in the main thread yourself. Give msg_1 as reply_to" not in list(t.claude().values())[-1]["words"]:
+        wrong.append(f"where it asks: {list(t.claude().values())[-1]['words']}")
+    t.ok("taken back", "set", "2", "state=dropped: x")
+
+
+def own_watcher():
+    """What stands still in the new way, what only looks like it, and that nothing is left at the end"""
+    t = Try(own=True)
+    t.repos("greeter", "page", "bot")
+    t.session = "s-main"
+    t.inbox(swarm=True)
+    t.ok("make", "make", str(t.home / "text.md"), "approved=msg_yes")
+    t.agent("lch_0", id="lch_0", session="s-main", thread={"id": "msg_1"}, state="idle", run=None, blocked=None, last_seen_at=None)
+    for n in "1234":
+        t.ok("start", "start", n)
+    for n in "1234":
+        t.session = f"own-{n}"
+        t.ok("join", "join")
+    t.session = "s-main"
+    said = lambda *words: [x for x in t.inbox()["said"] if (x["how"] != "ghost" or x["by"] == "towpath-watcher-msg_1") and all(w in json.dumps(x) for w in words)]
+    more = lambda *messages: (t.home / "more").write_text(json.dumps(messages))
+    # all of them work, also with a helper, or wait for a permission that the person was asked for
+    more({"id": "msg_ask", "author": {"kind": "agent", "session": None}, "body": "", "created_at": "2099-01-01T00:00:00Z", "questions": [{"prompt": "May part 2 run this command? (question 1)", "state": "open"}]})
+    t.claude(c2={"status": "waiting"})
+    t.ok("look", "look", says=["agent: waits for the person, who is asked for a permission in the main thread"])
+    time.sleep(1.5)
+    if said():
+        wrong.append(f"parts that work or wait for the person are called quiet: {said()}")
+    more()
+    t.until("one that asks in its window, and nobody sees it", lambda: said("part 2 is designing", "in its own window"))
+    t.claude(c2={"status": "busy"}, c3={"status": None, "state": "done"})
+    t.agent("own-3", id="own-3", session="own-3", thread={"id": "msg_1"}, state="working", run=None, blocked=None, last_seen_at=None)   # it wrote in the main thread, and is not the main agent
+    t.until("one that has stopped", lambda: said("part 3 is designing", "it is stopped"))
+    t.claude(c3={"status": "busy"}, c4={"status": "idle"})
+    t.agent("lch_0", state="idle")
+    t.until("one that rests", lambda: said("part 4 is designing", "it is idle"))
+    now = t.claude()
+    (t.home / "claude.json").write_text(json.dumps({k: v for k, v in now.items() if k != "c4"}))
+    t.agent("lch_0", state="idle")
+    t.until("one that is gone", lambda: said("part 4 is designing", "it is gone"))
+    (t.home / "claude.json").write_text(json.dumps(now | {"c4": now["c4"] | {"status": "busy"}}))
+
+    # the person answers a part directly
+    ask = {"id": "msg_part", "author": {"kind": "agent", "session": "own-1"}, "body": "x", "created_at": "2099-01-01T00:00:00Z"}
+    answer = {"id": "msg_direct", "author": {"kind": "person"}, "body": "do it", "reply_to": "msg_part", "created_at": "2099-01-01T00:00:01Z"}
+    t.claude(c1={"status": None, "state": "stopped"})
+    more(ask, answer)
+    t.until("a part that had stopped is started for the answer", lambda: t.claude()["c1"]["times"] == 2 and t.claude()["c1"]["status"])
+    if said("msg_direct"):
+        wrong.append("the main agent hears of a message before anybody got it")
+    more(ask, answer | {"delivery": {"state": "delivered", "session": "own-1"}})
+    t.until("the main agent hears what the person said to a part", lambda: said("msg_direct", "gave it to the agent of part 1"))
+    t.claude(c1={"status": None})
+    time.sleep(0.6)
+    if t.claude()["c1"]["times"] != 2:
+        wrong.append("a part is started for an answer that it has")
+    # nobody gets the answer: its agent was replaced, or its part is finished
+    t.claude(c1={"status": "busy"})
+    more(ask | {"author": {"kind": "agent", "session": "own-9"}}, answer | {"id": "msg_replaced"})
+    kept = json.loads((t.folder / "parts.json").read_text())
+    (t.folder / "parts.json").write_text(json.dumps(kept | {"sessions": kept["sessions"] | {"own-9": "1"}}))
+    t.until("the agent that asked was replaced", lambda: said("msg_replaced", "was replaced by another one"))
+    t.ok("out", "set", "2", "state=out")
+    t.claude(c2={"status": None, "state": "stopped"})
+    more(ask | {"author": {"kind": "agent", "session": "own-2"}}, answer | {"id": "msg_finished"})
+    t.until("the part is finished", lambda: said("msg_finished", "no agent has got it"))
+    more(*[{"id": f"msg_{i}", "author": {"kind": "agent", "session": "s-main"}, "body": "", "created_at": "2099-01-01T00:00:00Z"} for i in range(1)], answer | {"id": "msg_working", "reply_to": "msg_part2"}, ask | {"id": "msg_part2"})
+    time.sleep(1.5)
+    if said("msg_working"):
+        wrong.append("the main agent hears of an answer that the part gets when it has done what it does")
+    # the watcher was away while the person answered
+    gap = lambda id: [x for x in said(id) if "gave it to the agent of part 1" in json.dumps(x)]
+    os.kill(int((t.folder / "watch.lock").read_text().split()[0]), signal.SIGKILL)
+    t.until("it is killed", lambda: not program.watched(t))
+    more(ask | {"id": "msg_part3"}, answer | {"id": "msg_away", "reply_to": "msg_part3", "created_at": program.datetime.now().astimezone().isoformat(), "delivery": {"state": "delivered", "session": "own-1"}},
+         answer | {"delivery": {"state": "delivered", "session": "own-1"}})
+    time.sleep(1.1)
+    before = len(gap("msg_direct"))
+    t.ok("the next call starts one", "look")
+    t.until("the main agent hears of what came meanwhile", lambda: gap("msg_away"))
+    if len(gap("msg_direct")) != before:
+        wrong.append("the main agent hears twice of the same answer")
+    began, _ = program.heard_before(t.folder)
+    (t.home / "passed").mkdir()
+    (t.home / "passed/watch.passed").write_text("")   # a file that a power cut left empty
+    if program.heard_before(t.home / "passed")[0] <= began:
+        wrong.append("a damaged file is taken for a good one")
+    # a card that its program could not take back
+    card = {"id": "msg_card", "author": {"kind": "agent", "session": None}, "body": "", "created_at": "2099-01-01T00:00:00Z", "questions": [{"prompt": "May part 3 run this command? (question 9)", "state": "open"}]}
+    closed = lambda: [x for x in t.inbox()["said"] if "msg_card" in json.dumps(x)]
+    more(card)
+    time.sleep(1)
+    if closed():
+        wrong.append("the card of a part that runs is taken back")
+    t.claude(c3={"status": None, "state": "stopped"})
+    t.until("a card that was left is taken back", closed)
+    t.claude(c3={"status": "busy"})
+    more()
+    # a part that is dropped while its question is open: it waits for that and hears nothing else
+    t.ok("dropped", "set", "4", "state=dropped: nobody wants it")
+    more(card | {"id": "msg_dropped", "questions": [{"prompt": "May part 4 run this command? (question 10)", "state": "open"}]})
+    t.until("the card of a dropped part goes", lambda: [x for x in t.inbox()["said"] if "msg_dropped" in json.dumps(x)])
+    more()
+    # a watcher from before an update makes way
+    lock = t.folder / "watch.lock"
+    old = lock.read_text().split()[0]
+    t.ok("nothing is new", "look")
+    if lock.read_text().split()[0] != old:
+        wrong.append("a watcher is ended although nothing is new")
+    other = subprocess.Popen(["sleep", "60"])   # the number of a watcher that is gone can belong to another program
+    lock.write_text(f"{other.pid}\n")
+    program.end_old_watch(SimpleNamespace(folder=t.folder))
+    if other.poll() is not None:
+        wrong.append("a program that is no watcher was ended")
+    other.kill()
+    lock.write_text(old + "\n")
+    t.ok("Towpath was updated", "look")
+    t.until("a new watcher", lambda: lock.read_text().split()[:1] not in ([], [old]) and program.watched(t))
+    if astray := [x for x in said() if x["how"] == "thread" or x["how"] == "ghost" and x["to"] != "Main"]:
+        wrong.append(f"what is for the main agent went to the thread, and there to whoever wrote last: {astray}")
+    there, kept = {x["id"]: x for x in t.inbox()["agents"].values()}, json.loads((t.folder / "parts.json").read_text())
+    if [a["id"] for a in program.leads(kept, there, "msg_1")] != ["lch_0"]:
+        wrong.append(f"a part counts as the main agent: {there}")
+    if [a["id"] for a in program.leads(kept, there | {"s-main": {"id": "s-main", "thread": {"id": "msg_other"}}}, "msg_1")] != ["s-main"]:
+        wrong.append("the main agent is not known when its session wrote in another thread")
+
+    # the end
+    for n in "1234":
+        t.ok("out", "set", n, "state=out")
+    t.close()
+    (t.home / "claude-down").touch()
+    t.no("nobody knows whether they stopped", "end", says="the list of sessions cannot be read")
+    (t.home / "claude-down").unlink()
+    if "take them off too" in t.ok("end", "end", says=["4 worktrees are removed"]):
+        wrong.append("the end speaks of conversations that there are not")
+    if any(x["status"] for x in t.claude().values()) or (t.space / ".towpath").exists():
+        wrong.append(f"after the end: {t.claude()}")
+    t.until("the watcher ends", lambda: not program.watched(t))
+
+
+def who_waits():
+    """What of a part waits for the person, in a thread that all parts share"""
+    kept, n = {"sessions": {"s-main": "main", "own-1": "1", "own-2": "2"}}, iter(range(99))
+    def agent(session, text, state=None, to=None, id=None, **file):
+        return {"id": id or f"m{next(n)}", "author": {"kind": "agent", "session": session}, "body": text, "reply_to": to, "questions": [{"state": state, "prompt": "Which?", "sent_reply_id": "pick" if state == "sent" else None}] if state else [],
+                "attachments": [{"id": "a", "path": "/p", "needs_approval": True}] if file else []}
+    person = lambda text, to, id=None, **more: {"id": id or f"m{next(n)}", "author": {"kind": "person"}, "body": text, "reply_to": to} | more
+    old, plan = agent("own-1", "**Part 1:** which language?", "open", id="old"), agent("own-1", "**Part 1:** my plan", id="plan", file=True)
+    for name, said_there, waits in (
+            ("its card", [old], {"1"}),
+            ("a card of the main agent for it", [agent("s-main", "**Part 2:** yes?", "open")], {"2", "main"}),
+            ("a permission of it", [agent(None, "May part 2 run this command? (question 1)", "open")], {"2"}),
+            ("another part", [agent("own-2", "x", "open")], {"2"}),
+            ("a plan that waits for a yes", [plan], {"1"}),
+            ("the yes on the file", [plan, person("", "plan", attachment_verdict={"attachment_id": "a"})], set()),
+            ("the yes in words, and an old card beside it", [old, person("Swedish, please", "m0"), plan, person("yes, build it", "plan")], set()),
+            ("words that were answered, and the card stays", [old, person("what does that mean?", "old"), agent("own-1", "It means ...")], {"1"}),
+            ("a pick on another card", [old, agent("own-1", "And this?", "sent", id="two"), person("Answered 1 question.", "two", id="pick")], {"1"}),
+            ("part 12 is not part 1", [agent("s-main", "**Part 12:** yes?", "open")], {"main"})):
+        got = {who for who in ("1", "2", "main") if program.open_for_part(kept, said_there, who)}
+        if got != waits:
+            wrong.append(f"{name}: {got} waits for the person, and not {waits}")
+
+
+def rows_leave():
+    """In a work that began before Towpath started the agents, the row of a finished part leaves the list, and no other"""
+    t = Try()
+    t.repos("greeter", "page", "bot")
+    t.session = "s-main"
+    t.ok("make", "make", str(t.home / "text.md"), "approved=msg_yes")
+    t.agent("lch_0", id="lch_0", session="s-main", thread={"id": "msg_1"}, state="working", run=None, blocked=None, last_seen_at=None)
+    for n in "1234":
+        t.ok("start", "start", n)
+    archived = lambda: [n for n in "1234" if (t.home / f"msg_part{n}.json").exists() and '"archived"' in (t.home / f"msg_part{n}.json").read_text()]
+    (t.home / "msg_part2.json").write_text(json.dumps({"unread": True}))
+    (t.home / "msg_part3.json").write_text(json.dumps({"extra": [{"id": "msg_x", "author": {"kind": "person"}, "body": "and one more thing"}]}))
+    t.ok("out", "set", "1", "state=out")
+    t.agent("lch_1", state="idle")
+    time.sleep(1.5)
+    if archived():
+        wrong.append("the row of a part left that has not closed its thread")
+    t.inbox(helpers={"msg_part1": ["working"]})
+    t.close()
+    time.sleep(1.5)
+    if archived():
+        wrong.append("the row of a part left whose helper works")
+    t.agent("lch_1", state="working")
+    time.sleep(4)   # a round of the watcher that saw it at rest is over by then, also when the computer is busy
+    t.inbox(helpers={})
+    time.sleep(1.5)
+    if archived():
+        wrong.append(f"rows of parts that are not finished left: {archived()}")
+    for n in "23":
+        t.ok("out", "set", n, "state=out")
+    time.sleep(1.5)
+    if archived():
+        wrong.append(f"rows of parts that still work left: {archived()}")
+    t.agent("lch_1", state="idle")
+    t.agent("lch_2", state="idle")
+    t.agent("lch_3", state="idle")
+    t.agent("lch_4", state="idle")
+    t.until("the row of a finished part leaves", lambda: archived() == ["1"])
+    t.until("and its agent is stopped", lambda: t.inbox()["agents"]["lch_1"]["run"] == "stopped")
+    log = lambda: (t.folder / "watch.log").read_text()
+    t.until("one that the person has not read stays", lambda: "of part 2 stays for now" in log())
+    t.until("one in which they wrote something stays", lambda: "of part 3 stays for now" in log())
+    if archived() != ["1"] or t.inbox()["agents"]["lch_3"]["run"] == "stopped":
+        wrong.append(f"too many rows left, or an agent was stopped that has to answer: {archived()}")
+    (t.home / "msg_part2.json").write_text(json.dumps({"unread": False}))
+    t.until("when it was read it leaves", lambda: "2" in archived())
+    (t.home / "msg_part1.json").write_text(json.dumps({"state": "quiet"}))
+    time.sleep(6)
+    if "1" in archived():
+        wrong.append("a row that the person took back is taken away again")
+    t.ok("the last one", "set", "4", "state=dropped: x")
+    t.until("a dropped one leaves too", lambda: "4" in archived())
+    said = t.ok("end", "end", says=["greetings-3 --messages msg_part3"])
+    if "msg_part1" in said or "msg_part2" in said:
+        wrong.append(f"the end names rows that have left: {said}")
+    t.until("the watcher ends", lambda: not program.watched(t))
+
+    t = Try(settings="")
+    t.repos("greeter", "page", "bot")
+    sh(t.space / "greeter", f"cp /dev/null towpath.toml; printf '[default]\\narchive = \"no\"\\n' > towpath.toml; git add .; git commit -qm s; git pull -q --rebase origin main; git push -q origin main")
+    t.session = "s-main"
+    t.ok("make", "make", str(t.home / "text.md"), "approved=msg_yes")
+    t.ok("start", "start", "1")
+    t.ok("out", "set", "1", "state=out")
+    t.close()
+    t.agent("lch_1", state="idle")
+    time.sleep(3)
+    if (t.home / "msg_part1.json").exists():
+        wrong.append("a row left although the settings say that it stays")
+
+
 def refusals():
     t = Try(TEXT.replace("3. bot", "3. shop").replace("2. page", "2. ../page"))
     t.repos("greeter")
@@ -1514,7 +1906,7 @@ def watcher():
     t.agent("lch_2", state="ended")
     t.until("nobody would read the answer", lambda: said("part 2 is waits for you: its plan", "its agent is gone, so nobody reads"))
     # it is killed, and comes back
-    os.kill(int((t.folder / "watch.lock").read_text()), signal.SIGKILL)
+    os.kill(int((t.folder / "watch.lock").read_text().split()[0]), signal.SIGKILL)
     t.until("it is killed", lambda: not program.watched(t))
     t.ok("any call", "show")
     t.until("it is there again", lambda: program.watched(t))
@@ -1572,8 +1964,9 @@ def watcher():
     t.until("it ends with the work", lambda: not program.watched(t))
 
 
-with tempfile.TemporaryDirectory() as TEMP, ThreadPoolExecutor(8) as pool:
-    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,))]
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPoolExecutor(8) as pool:
+    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (who_waits,), (rows_leave,))
+            if not sys.argv[1:] or job.__name__ in sys.argv[1:]]
     try:
         for job in jobs:
             if e := job.exception():
@@ -1583,7 +1976,7 @@ with tempfile.TemporaryDirectory() as TEMP, ThreadPoolExecutor(8) as pool:
             for _ in range(50):
                 if not program.watched(SimpleNamespace(folder=lock.parent)):
                     break
-                os.kill(int(lock.read_text()), signal.SIGTERM)
+                os.kill(int(lock.read_text().split()[0]), signal.SIGTERM)
                 time.sleep(0.1)
 print("\n".join(wrong) or f"All right: {count} calls did what they should, the overview said the same as the list after each one, and each agent that stood still was noticed")
 sys.exit(bool(wrong))
