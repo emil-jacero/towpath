@@ -1890,10 +1890,10 @@ def code():
 def end_old_watch(thread):
     """A watcher that began before Towpath was updated makes way for a new one"""
     pid, *its = (thread.folder / "watch.lock").read_text().split() or [""]
-    if its == [code()] or not pid.isdigit():
+    if its[:1] == [code()] or not pid.isdigit():
         return
     try:
-        runs = subprocess.run(["ps", "-o", "args=", "-p", pid], capture_output=True, text=True).stdout
+        runs = subprocess.run(["ps", "-ww", "-o", "args=", "-p", pid], capture_output=True, text=True).stdout
     except OSError:
         return
     of = re.search(r" --thread (.+) watch$", runs.strip())   # the number can belong to something else by now
@@ -1905,15 +1905,27 @@ def end_old_watch(thread):
             time.sleep(0.1)
 
 
+def pace(thread):
+    """TOWPATH_WATCH of the last watcher, when it had one. Somebody set it for this work, and whoever calls next does not know of it"""
+    try:
+        pid, _, *its = (thread.folder / "watch.lock").read_text().split() + [""]
+        if not any(its) and pid.isdigit() and watched(thread):   # one from before it stood in this file
+            its = [v[14:] for v in Path(f"/proc/{pid}/environ").read_text().split("\0") if v.startswith("TOWPATH_WATCH=")]
+        return {"TOWPATH_WATCH": " ".join(its).strip()} if any(its) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def keep_watch(thread):
     """Starts the watcher when none runs and the work has agents, until its end. Passes on what it could not say"""
+    kept = pace(thread)   # before the old one is ended
     if thread.kept.get("ended"):
         pass
     elif watched(thread):
         end_old_watch(thread)
     if any(p.get("agents") for p in thread.kept["parts"].values()) and not thread.kept.get("ended") and not watched(thread):
         # Without the name of this session: with it the watcher would write to the main agent as the main agent.
-        nobody = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "PLANNOTATOR_SESSION"))}
+        nobody = kept | {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "PLANNOTATOR_SESSION"))}
         with open(thread.folder / "watch.log", "a") as log:
             subprocess.Popen([sys.executable, __file__, "--thread", str(thread.folder), "watch"], cwd=thread.folder, env=nobody, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
     trouble = thread.folder / "watch.trouble"
@@ -1942,7 +1954,7 @@ def watch(folder):
     except BlockingIOError:
         return
     lock.truncate(0)
-    print(os.getpid(), code(), file=lock, flush=True)
+    print(os.getpid(), code(), os.environ.get("TOWPATH_WATCH", ""), file=lock, flush=True)
     main_inbox = re.findall(r"\*\*Messages:\*\*.*?\b(msg_\w+)", (folder / "journal.md").read_text())[0]
     since, fine, asked, tried, late, left, looked, hand, last = {}, {}, {}, {}, {}, {}, 0, {}, time.time()
     began, passed = heard_before(folder)
