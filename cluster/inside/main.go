@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 )
 
@@ -26,6 +27,14 @@ func main() {
 		if err := state.event(os.Stdin); err != nil {
 			log.Print("inside hook: ", err)
 		}
+	case len(os.Args) == 2 && os.Args[1] == "serve" && os.Getpid() == 1:
+		again := exec.Command("/proc/self/exe", "serve")
+		again.Stdin, again.Stdout, again.Stderr = os.Stdin, os.Stdout, os.Stderr
+		code, err := first(again)
+		if err != nil {
+			log.Print(err)
+		}
+		os.Exit(code)
 	case len(os.Args) == 2 && os.Args[1] == "serve":
 		s := &server{home: home, state: state, run: command, terminal: newTerminal(), api: "https://api.github.com", raw: "https://raw.githubusercontent.com"}
 		log.Fatal(http.ListenAndServe(env("INSIDE_LISTEN", ":80"), s.routes()))

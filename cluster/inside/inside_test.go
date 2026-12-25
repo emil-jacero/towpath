@@ -189,12 +189,16 @@ func TestCommandRuns(t *testing.T) {
 		_ = os.WriteFile(filepath.Join(proc, pid, "cmdline"), []byte(line), 0o600)
 	}
 	put("7", "node\x00/x/claude")
-	if commandRuns(proc) {
+	if commandRuns(proc, time.Minute) {
 		t.Error("Claude Code itself counts as a command")
 	}
 	put("8", "/bin/bash\x00-c\x00source /h/.claude/shell-snapshots/s.sh && eval 'npm test'")
-	if !commandRuns(proc) {
+	if !commandRuns(proc, time.Minute) {
 		t.Error("a running command was not seen")
+	}
+	_ = os.RemoveAll(filepath.Join(proc, "8"))
+	if !commandRuns(proc, -1) {
+		t.Error("without the time to look, it must not say that nothing runs")
 	}
 }
 

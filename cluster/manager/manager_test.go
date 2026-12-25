@@ -30,6 +30,7 @@ type fake struct {
 	said  string // what a check found
 	asked func() // what happens while a session is asked what it does
 	walls func() string
+	mute  map[string]bool // it never says what it does
 
 	reverted, vain int
 	// passes takes the connection of a terminal.
@@ -107,7 +108,7 @@ func (f *fake) Look(context.Context) (map[string]Found, error) {
 }
 func (f *fake) Do(n string, r *http.Request) (*http.Response, error) {
 	f.mu.Lock()
-	state, on, fail := f.state[n], f.awake[n], f.fail
+	state, on, fail, mute := f.state[n], f.awake[n], f.fail, f.mute[n]
 	if on && r.Method == "POST" && strings.Contains(r.URL.Path, "/device/") {
 		f.got = append(f.got, n+" "+r.URL.Path)
 	}
@@ -117,6 +118,10 @@ func (f *fake) Do(n string, r *http.Request) (*http.Response, error) {
 	}
 	if !on {
 		panic("asked a sandbox that sleeps, which would wake it: " + r.URL.Path)
+	}
+	if mute && r.URL.Path == "/state" {
+		<-r.Context().Done()
+		return nil, r.Context().Err()
 	}
 	if f.asked != nil && r.URL.Path == "/state" {
 		f.asked()
@@ -631,6 +636,43 @@ func TestClose(t *testing.T) {
 		t.Errorf("%+v", s)
 	}
 	_ = b
+}
+
+// A session with thousands of processes took longer to say what it does than the manager waited, and each round with it.
+func TestASessionThatDoesNotSayWhatItDoesHoldsNobodyUp(t *testing.T) {
+	w := build(t)
+	a, b := w.thread(), w.thread()
+	w.box.mu.Lock()
+	w.box.mute = map[string]bool{a.Status.Sandbox: true}
+	w.box.mu.Unlock()
+	within := func(long time.Duration, what string, do func()) {
+		t.Helper()
+		began := time.Now()
+		do()
+		if took := time.Since(began); took > long {
+			t.Errorf("%s took %s", what, took)
+		}
+	}
+	within(patience+5*time.Second, "the first round", func() { w.turns(1) })
+	if s := w.state(a); len(s.Notes) != 0 {
+		t.Error("told too early:", s.Notes)
+	}
+	w.Manager.mu.Lock()
+	a.owes = time.Now().Add(-2 * time.Minute)
+	w.Manager.mu.Unlock()
+	within(patience, "a round after that", func() { w.turns(1) })
+	if s := w.state(a); len(s.Notes) != 1 || !strings.Contains(s.Notes[0], "has not said what it does since") {
+		t.Error(s.Notes)
+	}
+	c := w.thread()
+	w.are("the one that is known to be idle makes room", map[*live]place{a: working, b: asleep, c: working})
+	w.kept.mu.Lock()
+	delete(w.kept.threads, a.Name)
+	w.kept.mu.Unlock()
+	within(patience, "closing it", func() { w.turns(1) })
+	if w.threads[a.Name] != nil {
+		t.Error("it is still there")
+	}
 }
 
 func TestStartFails(t *testing.T) {

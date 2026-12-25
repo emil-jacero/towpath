@@ -144,7 +144,7 @@ func (s *server) getState(w http.ResponseWriter, _ *http.Request) {
 	now.Thread, now.Phase = threadOf(s.home)
 	now.Questions, now.Talk = questions(port)
 	now.Terminal = s.terminal.open.Load() > 0
-	runs := commandRuns("/proc")
+	runs := commandRuns("/proc", 3*time.Second)
 	if now.State == "idle" && runs {
 		now.State = "works"
 	}

@@ -64,6 +64,8 @@ type live struct {
 	told   bool      // the store knows its Status
 	back   time.Time // when its sandbox broke and was taken back to its last sleep
 	loss   string    // what the person is told about that
+	owes   time.Time // since when it has not answered what it does. Zero: it has
+	looks  bool      // it is being asked just now
 	given  bool      // its sandbox is broken and cannot be taken back, so it waits until a person tries again
 }
 
@@ -109,6 +111,8 @@ const (
 	firstPort = 4101
 	noProject = "project"       // the step at which a thread fails without one
 	lost      = "lost"          // the step at which it fails when its sandbox broke, and no sleep of it was saved
+	patience  = 3 * time.Second // how long a round waits for the slowest session
+	stateTime = 2 * time.Minute // how long one may take to say what it does
 	often     = 5 * time.Minute // a sandbox that breaks twice within this is not taken back a second time
 )
 
@@ -145,16 +149,7 @@ func (m *Manager) Turn(ctx context.Context, compare bool) error {
 	if compare {
 		errs = append(errs, m.compare(ctx))
 	}
-	var all sync.WaitGroup
-	for _, l := range m.all() {
-		all.Go(func() {
-			if err := m.look(ctx, l); err != nil {
-				log.Printf("%s: %v", l.Name, err)
-				m.strange()
-			}
-		})
-	}
-	all.Wait()
+	m.lookAll(ctx)
 	m.give(ctx)
 	m.greet(ctx)
 	m.moves.Lock()
@@ -167,6 +162,45 @@ func (m *Manager) Turn(ctx context.Context, compare bool) error {
 		errs = append(errs, m.tell(ctx, l))
 	}
 	return errors.Join(errs...)
+}
+
+// lookAll looks at every session at once. One that takes long is left to answer by itself, so that the others do not wait
+// for it, and it is not asked a second time before that.
+func (m *Manager) lookAll(ctx context.Context) {
+	all := m.all()
+	asked, done := 0, make(chan struct{}, len(all))
+	for _, l := range all {
+		m.mu.Lock()
+		busy := l.looks
+		l.looks = true
+		if l.owes.IsZero() {
+			l.owes = time.Now()
+		}
+		m.mu.Unlock()
+		if busy {
+			continue
+		}
+		asked++
+		go func() {
+			err := m.look(ctx, l)
+			m.mu.Lock()
+			l.looks = false
+			m.mu.Unlock()
+			if err != nil {
+				log.Printf("%s: %v", l.Name, err)
+				m.strange()
+			}
+			done <- struct{}{}
+		}()
+	}
+	enough := time.After(patience)
+	for range asked {
+		select {
+		case <-done:
+		case <-enough:
+			return
+		}
+	}
 }
 
 func (m *Manager) strange() {
@@ -302,11 +336,13 @@ func (m *Manager) close(ctx context.Context, t Thread, l *live) error {
 	m.moves.Lock()
 	defer m.moves.Unlock()
 	if l != nil {
+		m.mu.Lock()
+		l.cancel() // first, because one that does not answer would hold its box
+		m.mu.Unlock()
 		l.box.Lock()
 		defer l.box.Unlock()
 		m.mu.Lock()
 		t = l.Thread
-		l.cancel()
 		m.mu.Unlock()
 	}
 	if t.Status.Linked {
@@ -466,11 +502,22 @@ func (m *Manager) all() []*live {
 
 // look asks a session that is awake what it does, links its Inbox, and puts it to sleep when it has nothing to do.
 func (m *Manager) look(ctx context.Context, l *live) error {
+	m.mu.Lock()
+	asked, cancel := context.WithTimeout(l.ctx, stateTime) // so that nobody waits for it who closes the thread
+	m.mu.Unlock()
+	defer cancel()
+	defer context.AfterFunc(ctx, cancel)()
 	var now Doing
-	if awake, err := m.ask(ctx, l, "GET", "/state", nil, &now); !awake || err != nil {
+	awake, err := m.ask(asked, l, "GET", "/state", nil, &now)
+	if err != nil && awake {
 		return err
 	}
 	m.mu.Lock()
+	l.owes = time.Time{}
+	if !awake || m.threads[l.Name] != l {
+		m.mu.Unlock()
+		return nil
+	}
 	l.doing = now
 	if now.Busy {
 		l.quiet = time.Now()
@@ -509,7 +556,15 @@ func (m *Manager) ask(ctx context.Context, l *live, method, path string, body []
 	if !awake {
 		return false, nil
 	}
-	return true, m.call(ctx, l.Status.Sandbox, method, path, body, into)
+	return true, m.callFor(ctx, max(20*time.Second, until(ctx)), l.Status.Sandbox, method, path, body, into)
+}
+
+// until says how long ctx still has, and zero when it has no end.
+func until(ctx context.Context) time.Duration {
+	if end, ok := ctx.Deadline(); ok {
+		return time.Until(end)
+	}
+	return 0
 }
 
 func (m *Manager) call(ctx context.Context, sandbox, method, path string, body []byte, into any) error {
@@ -736,6 +791,9 @@ func (m *Manager) tell(ctx context.Context, l *live) error {
 	now.Awake, now.Title, now.Phase, now.Notes = l.place != asleep, l.doing.Thread, l.doing.Phase, slices.Clone(l.doing.Notes)
 	if l.loss != "" && !slices.Contains(now.Notes, l.loss) {
 		now.Notes = append(now.Notes, l.loss)
+	}
+	if now.Awake && !l.owes.IsZero() && time.Since(l.owes) > time.Minute {
+		now.Notes = append(now.Notes, "It has not said what it does since "+l.owes.UTC().Format("15:04")+" UTC, so this may be old. Look into its Inbox or its terminal.")
 	}
 	now.Step, now.Error, now.Questions, now.Talk = l.doing.Step, l.doing.Error, l.doing.Questions, l.doing.Talk
 	switch {

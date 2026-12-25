@@ -63,7 +63,7 @@ func (m *Manager) room(ctx context.Context) bool {
 	free := m.taken(working) < m.Places
 	var idle []*live
 	for _, l := range m.sorted() {
-		if l.place == working && !l.doing.Busy && time.Since(l.got) >= m.Grace && time.Since(l.quiet) >= m.Grace {
+		if l.place == working && !l.doing.Busy && (l.owes.IsZero() || time.Since(l.owes) < patience) && time.Since(l.got) >= m.Grace && time.Since(l.quiet) >= m.Grace {
 			idle = append(idle, l)
 		}
 	}

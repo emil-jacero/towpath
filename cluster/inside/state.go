@@ -172,10 +172,15 @@ func questions(port int) (n int, talk string) {
 }
 
 // commandRuns says whether a command of the session still runs, also one in the background. Claude Code starts each
-// command through a shell that reads a file of this folder.
-func commandRuns(proc string) bool {
+// command through a shell that reads a file of this folder. With too many processes to look at in time it says yes, because
+// a session that falls asleep too late loses nothing.
+func commandRuns(proc string, long time.Duration) bool {
 	files, _ := filepath.Glob(filepath.Join(proc, "[0-9]*", "cmdline"))
+	end := time.Now().Add(long)
 	for _, name := range files {
+		if time.Now().After(end) {
+			return true
+		}
 		if data, err := os.ReadFile(name); err == nil && strings.Contains(string(data), "/shell-snapshots/") {
 			return true
 		}
