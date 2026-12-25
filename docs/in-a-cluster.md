@@ -156,7 +156,9 @@ This needs the page in your tailnet, and Plannotator on the laptop.
 
 The threads stay on the laptop and are shown only while it is awake. The laptop's own Inbox does not show the threads of the cluster.
 
-**Whoever gets into the cluster can then read and answer the threads of your laptop,** and an answer can make an agent there do something. Leave this out if that is too much. To end it, press Unlink on the page.
+**Whoever gets into the cluster can then read and answer the threads of your laptop,** and an answer can make an agent there do something. Leave this out if that is too much. To end it, press Unlink on the page. When your phone reaches the laptop's Inbox already, linking only saves you a second address.
+
+This part was tried against a stand-in, and not yet with a real laptop.
 
 ## What a session can do, and what not
 
