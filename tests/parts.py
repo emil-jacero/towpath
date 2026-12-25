@@ -248,7 +248,7 @@ class Try:
     """A home folder with a workspace and a main thread in it"""
 
     def __init__(self, text=TEXT, settings="", inbox="msg_1", own=False):
-        self.own, self.more = own, {}
+        self.own, self.more, self.unset = own, {}, set()
         self.home = Path(tempfile.mkdtemp(dir=TEMP))
         (self.home / "bin").mkdir()
         (self.home / "bin/plannotator").write_text(STAND_IN)
@@ -274,7 +274,7 @@ class Try:
         env = {"PATH": f"{self.home / 'bin'}:{os.environ['PATH']}", "HOME": str(self.home), "GIT_CONFIG_GLOBAL": str(self.home / "gitconfig"), "TOWPATH_WATCH": "0.1 0.5 2"}
         if self.session:
             env |= {"CLAUDE_CODE_SESSION_ID": self.session, "PLANNOTATOR_SESSION_TAG": f"claude-code:{self.session}", "PLANNOTATOR_SESSION_PROJECT": "x"}
-        done = subprocess.run([PROGRAM, "--thread", "greetings", *words], cwd=at or self.home, env=env | self.more, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        done = subprocess.run([PROGRAM, "--thread", "greetings", *words], cwd=at or self.home, env={k: v for k, v in (env | self.more).items() if k not in self.unset}, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
         kept = self.folder / "parts.json"
         if words[0] == "make" and not self.own and kept.exists():   # as a work looks that began before Towpath started the agents
             kept.write_text(json.dumps({k: v for k, v in json.loads(kept.read_text()).items() if k != "way"}))
@@ -1667,9 +1667,41 @@ def own_watcher():
     if other.poll() is not None:
         wrong.append("a program that is no watcher was ended")
     other.kill()
+    for name, words in (("the watcher of another work", [t.folder.parent / "another", "watch"]), ("another call in this work", [t.folder, "look"])):   # or to one of these
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "--thread", *map(str, words)])
+        lock.write_text(f"{other.pid}\n")
+        program.end_old_watch(SimpleNamespace(folder=t.folder))
+        if other.poll() is not None:
+            wrong.append(f"{name} was ended")
+        other.kill()
     lock.write_text(old + "\n")
     t.ok("Towpath was updated", "look")
     t.until("a new watcher", lambda: lock.read_text().split()[:1] not in ([], [old]) and program.watched(t))
+    # one folder can have two names, such as /home and /var/home, and the old watcher was started with the other one
+    old = lock.read_text().split()[0]
+    lock.write_text(old + "\n")
+    (t.home / "other-name").symlink_to(t.folder.parent)
+    program.end_old_watch(SimpleNamespace(folder=t.home / "other-name" / t.folder.name))
+    if program.watched(t):
+        wrong.append("an old watcher goes on because it was started under another name of the folder")
+    t.ok("updated again", "look")
+    t.until("a new watcher, also under another name of the folder", lambda: lock.read_text().split()[:1] not in ([], [old]) and program.watched(t))
+    # somebody set the pace of the watcher, and whoever calls next does not know of it. One from before an update has it only in its environment
+    pace = lambda: [v for v in Path(f"/proc/{lock.read_text().split()[0]}/environ").read_text().split("\0") if v.startswith("TOWPATH_WATCH=")]
+    t.unset, t.more = {"TOWPATH_WATCH"}, t.more | {"COLUMNS": "80"}   # with that, ps cuts what it says
+    for how in ("ended", "killed"):
+        old = lock.read_text().split()[0]
+        if how == "ended":
+            lock.write_text(old + "\n")
+        else:
+            os.kill(int(old), signal.SIGKILL)
+            t.until("it is killed", lambda: not program.watched(t))
+        t.ok(f"the old watcher is {how}", "look")
+        t.until(f"a new watcher after one that was {how}", lambda: lock.read_text().split()[:1] not in ([], [old]) and program.watched(t))
+        if pace() != ["TOWPATH_WATCH=0.1 0.5 2"]:
+            wrong.append(f"the new watcher has not the pace of the one that was {how}: {pace()}")
+    t.unset = set()
+    del t.more["COLUMNS"]
     if astray := [x for x in said() if x["how"] == "thread" or x["how"] == "ghost" and x["to"] != "Main"]:
         wrong.append(f"what is for the main agent went to the thread, and there to whoever wrote last: {astray}")
     there, kept = {x["id"]: x for x in t.inbox()["agents"].values()}, json.loads((t.folder / "parts.json").read_text())
@@ -1890,7 +1922,7 @@ def watcher():
     (t.home / "refuses").unlink()
     # neither the main agent nor the person can be reached for a moment
     t.agent("lch_1", state="working", run=None)
-    time.sleep(1)
+    time.sleep(4)   # until the watcher has surely seen it work: else it stopped only once, and that was said
     before = len(said("part 1 is designing", "it is stopped"))
     (t.home / "refuses").touch()
     (t.home / "mute").touch()
