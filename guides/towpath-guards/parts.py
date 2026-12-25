@@ -2027,9 +2027,13 @@ def watch(folder):
                 asked[who] = (3, told, about)
                 continue
             asked[who] = (count + 1, told, about)
-            if count == 2 or not to_main(folder, main_inbox, (f"By the list {what}. {help}" if not count else f"{name} still stands still: by the list {what}. {'When a word to it did not help, give it a new agent with' if who != 'main' else ''}{f' `start {who}`, or correct the list.' if who != 'main' else help}"), log):
+            refused = False
+            if count == 2 or (refused := not to_main(folder, main_inbox, (f"By the list {what}. {help}" if not count else f"{name} still stands still: by the list {what}. {'When a word to it did not help, give it a new agent with' if who != 'main' else ''}{f' `start {who}`, or correct the list.' if who != 'main' else help}"), log)):
                 asked[who] = (3, told, about)   # the person hears it once, and then it is quiet until something changes
-                if (who, stage[who]) in known:
+                if (who, stage[who]) in known and refused:   # the main agent has not got it, and has to hear of each new stall
+                    del asked[who]
+                    since[who] = now
+                elif (who, stage[who]) in known:
                     log(f"the person has heard of this stage of {name[0].lower() + name[1:]} before, so they are not told again")
                 elif not to_person(main_inbox, f"**{name} stands still{'' if who == 'main' else ', and the main agent has not brought it back'}.** By the list {what}. Write here what shall happen. When the main agent does not answer, type `/towpath-lead {folder.name}` in a new session in the folder of the workspace.", log):
                     del asked[who]   # nobody heard it, so it begins again

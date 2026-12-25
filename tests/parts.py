@@ -2050,6 +2050,18 @@ def watcher():
     # neither the main agent nor the person can be reached for a moment
     t.agent("lch_1", state="working", run=None)
     time.sleep(4)   # until the watcher has surely seen it work: else it stopped only once, and that was said
+    # the person has heard of this stage, and the main agent refuses: it hears of the stall later, and the person nothing more
+    before, told = len(said("part 1 is designing", "it is stopped")), len(said("Part 1 stands still"))
+    (t.home / "refuses").touch()
+    t.agent("lch_1", state="idle", run="stopped")
+    t.until("refused once more", lambda: (t.folder / "watch.log").read_text().count("refused:") > 2)
+    (t.home / "refuses").unlink()
+    t.until("the main agent hears of it after all", lambda: len(said("part 1 is designing", "it is stopped")) > before)
+    if len(said("Part 1 stands still")) != told:
+        wrong.append("the person hears twice of one stage, because the main agent refused")
+    t.agent("lch_1", state="working", run=None)
+    time.sleep(4)
+    (t.folder / "watch.told").unlink()   # as in a stage of which the person has not heard
     before = len(said("part 1 is designing", "it is stopped"))
     (t.home / "refuses").touch()
     (t.home / "mute").touch()
