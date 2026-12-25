@@ -1,7 +1,7 @@
 """The parts of `towpath cluster` that differ when the cluster is at Hetzner: the server, its firewall and the storage.
 
 All that it makes there carries the label `towpath-cluster`, and it touches nothing without it."""
-import json, os, secrets, subprocess, time, tomllib, urllib.error, urllib.parse, urllib.request
+import concurrent.futures, json, os, secrets, socket, subprocess, time, tomllib, urllib.error, urllib.parse, urllib.request
 
 LABEL, UNFINISHED, BUCKET = "towpath-cluster", "towpath-unfinished", "towpath-bucket"
 NAME = "towpath"
@@ -109,7 +109,7 @@ def own_address():
 # ---- the parts of `up`
 
 class Firewall:
-    """It stands before the server does. Without a rule for a port, Hetzner's firewall is closed."""
+    """`Server` makes it, after the yes and before the server. Without a rule for a port, Hetzner's firewall is closed."""
     name = "firewall"
 
     def rules(self, *more):
@@ -119,11 +119,19 @@ class Firewall:
     def ok(self):
         found = only("firewalls")
         key = lambda rules: sorted((r["direction"], r["protocol"], r["port"], *sorted(r["source_ips"])) for r in rules)
-        return bool(found) and key(found["rules"]) == key(self.rules())
+        return bool(found) and key(found["rules"]) == key(self.rules()) and self.stands(found)
+
+    def stands(self, firewall):
+        """Whether it stands before the server."""
+        server = only("servers")
+        return not server or any(f["id"] == firewall["id"] and f["status"] == "applied" for f in server["public_net"]["firewalls"])
 
     def do(self, *more):
         if found := only("firewalls"):
             act(f"/firewalls/{found['id']}/actions/set_rules", {"rules": self.rules(*more)})
+            if not self.stands(found):
+                act(f"/firewalls/{found['id']}/actions/apply_to_resources", {"apply_to": [{"type": "server", "server": {"id": only("servers")["id"]}}]})
+                c.until("the firewall before the server", lambda: self.stands(found), 60)
         else:
             waited(call("POST", "/firewalls", {"name": NAME, "labels": {LABEL: ""}, "rules": self.rules(*more)}))
 
@@ -159,6 +167,7 @@ class Server:
         if kind["memory"] < needs:
             raise c.Refused(f"{kind['name']} has {kind['memory']:.0f} GB, and Towpath needs {needs:.0f}")
         self.agreed(kind, want["location"])
+        Firewall().do()
         key = Key().make()
         firewall = only("firewalls")
         answer = waited(call("POST", "/servers", {
@@ -353,6 +362,28 @@ class Door:
 
     def answers(self):
         return c.works("curl", "-fsS", "--max-time", "5", f"http://{c.IMAGES}/v2/")
+
+
+# ---- check
+
+# What Talos, Kubernetes, Substrate and we listen on, and what others often try.
+USUAL = [21, 22, 25, 53, 80, 111, 179, 443, 2379, 2380, 3939, 4101, 4240, 5000, 5432, 6443, 8080, 8081, 8443, 9000, 9090, 9100, 10248, 10249, 10250, 10256, 10257, 10259, 50000, 50001]
+
+
+def outside(ports=USUAL):
+    """The ports of the server that answer this computer, besides the two that are open to it alone. That nobody else gets
+    these two is what `Firewall` compares."""
+    ip = address()
+    def answers(port):
+        try:
+            socket.create_connection((ip, port), timeout=3).close()
+            return True
+        except ConnectionRefusedError:
+            return True  # nobody listens, but the firewall let it through
+        except OSError:
+            return False
+    with concurrent.futures.ThreadPoolExecutor(256) as many:
+        return [p for p, yes in zip(ports, many.map(answers, ports)) if yes and str(p) not in DOORS]
 
 
 # ---- down

@@ -8,6 +8,7 @@ import contextlib
 import io
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -124,6 +125,19 @@ class Tokens(Case):
         part.do()
         self.assertFalse([a for a, _ in self.calls if TOKEN in " ".join(a)])
         self.assertIn(TOKEN, self.calls[-1][1])
+
+    def test_the_one_of_github_goes_to_the_manager(self):
+        self.secrets(f'claude = "c"\ngithub = "{TOKEN}"\n')
+        says = {"name": "ann"}
+        self.fake(lambda argv: cluster.Failed("") if argv[0] == "git" else json.dumps(says) if "exec" in argv else "")
+        cluster.Tokens().do()
+        self.assertFalse([a for a, _ in self.calls if TOKEN in " ".join(a)])
+        self.assertEqual([json.loads(given) for a, given in self.calls if "exec" in a], [{"token": TOKEN}])
+        self.calls.clear()
+        says = {"error": "GitHub does not take it"}
+        with self.assertRaisesRegex(cluster.Refused, "GitHub does not take it"):
+            cluster.Tokens().do()
+        self.assertFalse([a for a, _ in self.calls if "apply" in a], "the next run would leave it out")
 
 
 class Parts(Case):
@@ -351,7 +365,7 @@ class Hetzner(Case):
             self.assertIn("label_selector=towpath-cluster", path)
             return {kind: [dict(x) for x in self.there[kind] if "towpath-cluster" in x["labels"]]}
         if len(parts) == 1:
-            made = body | {"id": 10 + len(self.asked)} | ({"status": "off", "server_type": {"name": body["server_type"]}, "public_net": {"ipv4": {"ip": "203.0.113.9"}}} if kind == "servers" else {})
+            made = body | {"id": 10 + len(self.asked)} | ({"status": "off", "server_type": {"name": body["server_type"]}, "public_net": {"ipv4": {"ip": "203.0.113.9"}, "firewalls": [{"id": f["firewall"], "status": "applied"} for f in body["firewalls"]]}} if kind == "servers" else {})
             self.there[kind].append(made)
             return {kind.removesuffix("s"): made}
         it = next(x for x in self.there[kind] if x["id"] == int(parts[1]))
@@ -362,6 +376,8 @@ class Hetzner(Case):
             it.update(body)
         elif parts[-1] == "set_rules":
             it["rules"] = body["rules"]
+        elif parts[-1] == "apply_to_resources":
+            self.ours("servers")["public_net"]["firewalls"] = [{"id": it["id"], "status": "applied"}]
         elif parts[-1] == "enable_rescue":
             self.next = True
         elif parts[-1] == "poweroff":
@@ -387,14 +403,26 @@ class Hetzner(Case):
     def test_nothing_without_a_yes(self):
         for typed in ("", "n\n"):
             code, said = self.main("up", typed=typed)
-            self.assertEqual((code, self.ours("servers"), self.ours("ssh_keys")), (2, None, None), said)
+            self.assertEqual((code, self.there), (2, self.HERS), said)
             self.assertIn("Nothing was ordered", said)
 
     def test_sold_out(self):
         self.sold_out = True
         code, said = self.main("up", "--yes")
-        self.assertEqual((code, self.ours("servers")), (2, None))
+        self.assertEqual((code, self.there), (2, self.HERS))
         self.assertIn("sold out", said)
+
+    def test_the_firewall_is_put_back_before_the_server(self):
+        self.main("up", "--yes")
+        self.ours("servers")["public_net"]["firewalls"] = []
+        self.assertEqual(self.main("up")[0], 0)
+        self.assertEqual(len(self.ours("servers")["public_net"]["firewalls"]), 1)
+
+    def test_a_port_that_answers_from_outside(self):
+        self.addCleanup(setattr, hetzner, "address", hetzner.address)
+        hetzner.address = lambda: "127.0.0.1"
+        with socket.create_server(("127.0.0.1", 0)) as s:
+            self.assertEqual(hetzner.outside([s.getsockname()[1], 50000, 6443]), [s.getsockname()[1]])
 
     def test_cut_off_in_the_rescue_system(self):
         answer = self.program

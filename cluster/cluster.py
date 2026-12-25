@@ -98,7 +98,7 @@ def at_hetzner():
     global HERE, STATE, REGISTRY_ADDRESS, IMAGES, UP, DEPLOY
     HERE, STATE, REGISTRY_ADDRESS, IMAGES = False, STATE.parent / "hetzner", "10.96.5.5", "localhost:5006"
     ENV.update(KUBECONFIG=str(STATE / "kubeconfig"), TALOSCONFIG=str(STATE / "talosconfig"))
-    UP = [hetzner.Firewall(), hetzner.Server(), Programs(), hetzner.Talos(), UP_ROOM, hetzner.Registry(), hetzner.Storage(), Substrate()]
+    UP = [hetzner.Server(), hetzner.Firewall(), Programs(), hetzner.Talos(), UP_ROOM, hetzner.Registry(), hetzner.Storage(), Substrate()]
 
 
 def command(what):
@@ -367,7 +367,14 @@ HOW = {"claude": "with a token that `claude setup-token` makes", "hetzner": "wit
        "tailscale": "with an auth key of Tailscale, reusable and ephemeral"}
 
 
-def tokens(*names):
+def manager(path, body, *more, seconds=30):
+    """Asks the manager from inside its pod. What is sent stands in no argument."""
+    return run("kubectl", "exec", "--namespace", "towpath", "--stdin", "deployment/towpath", "--container", "manager", "--",
+               "curl", "-sS", "--max-time", seconds, *more, "-H", "Content-Type: application/json", "--data-binary", "@-", f"http://127.0.0.1:8080{path}",
+               stdin=body, env=ENV, wait=seconds + 10)
+
+
+def tokens(*names, maybe=None):
     """The person's tokens. No token is ever printed or stands in an argument."""
     f = CONFIG / "cluster-secrets.toml"
     if not f.exists():
@@ -383,17 +390,22 @@ def tokens(*names):
     for name in names:
         if not isinstance(found.get(name), str) or not found[name].strip():
             raise Refused(f'{f} has no line {name} = "…", {HOW[name]}')
-    return {name: found[name].strip() for name in names}
+    return {name: found[name].strip() for name in [*names, maybe] if isinstance(found.get(name), str) and found[name].strip()}
 
 
 class Tokens:
-    """The first token of Claude. Later ones are entered on the page, and this leaves them alone."""
+    """The first tokens. Later ones are entered on the page, and this leaves them alone."""
     name = "tokens"
 
     def ok(self):
         return works("kubectl", "get", "secret", "claude", "--namespace", "towpath-tokens", "--output", "name", env=ENV)
 
     def do(self):
+        if github := tokens("claude", maybe="github").get("github"):
+            # The manager asks GitHub whose it is. It comes first, so that a run that ends here is taken up again.
+            said = json.loads(manager("/api/accounts/github", json.dumps({"token": github}), "--request", "PUT"))
+            if "error" in said:
+                raise Refused(f"The token `github` in {CONFIG / 'cluster-secrets.toml'} is not taken: {said['error']}")
         # What the page knows of a token stands beside it, because the manager cannot read the token itself.
         note = json.dumps({"name": "", "added": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
         # kubectl shows nothing of a Secret when it fails.
@@ -444,7 +456,7 @@ class Towpath:
         return {"images": {"pod": images.ref("pod"), "sandbox": images.ref("sandbox")}, "open": True, "places": PLACES - 1, "memory": MEMORY,
                 "idle": os.environ.get("TOWPATH_IDLE", "5m"), "inboxURL": f"http://localhost:{INBOX}",
                 "storage": {"class": ""},  # the volume is there already
-                "substrate": {"version": VERSIONS["substrate"]}, "about": f"Substrate {VERSIONS['substrate']}, Claude Code {VERSIONS['claude']}"}
+                "substrate": {"version": VERSIONS["substrate"], "notReached": [] if HERE else [hetzner.address() + "/32"]}, "about": f"Substrate {VERSIONS['substrate']}, Claude Code {VERSIONS['claude']}"}
 
     def opm(self, *argv, **more):
         """OPM takes the cluster of ~/.kube/config by itself, so it gets a configuration that knows only this one."""
@@ -520,6 +532,11 @@ def check():
             fine, why = False, str(e)
         wrong += not fine
         print(f"{'ok ' if fine else 'NO '} {p.name}{'' if fine else ': ' + why}", flush=True)
+    if not HERE:
+        open_ones = hetzner.outside()
+        wrong += bool(open_ones)
+        print(f"NO  from the internet these ports of the server answer: {', '.join(map(str, open_ones))}" if open_ones else
+              f"ok  from the internet no port of the server answers but {' and '.join(hetzner.DOORS)}, and these only this computer", flush=True)
     if not wrong:
         wrong = walls()
     return 1 if wrong else 0
@@ -566,9 +583,7 @@ def walls():
     """Tries every door from inside a sandbox, and looks there for tokens. Gives back how many walls do not hold."""
     doors, wrong = targets(), 0
     asked = json.dumps({"targets": OPEN + NOBODY + [t for some in doors.values() for t in some]})
-    said = json.loads(run("kubectl", "exec", "--namespace", "towpath", "--stdin", "deployment/towpath", "--container", "manager", "--",
-                          "curl", "-sS", "--max-time", "290", "-H", "Content-Type: application/json", "--data-binary", "@-", "http://127.0.0.1:8080/api/walls",
-                          stdin=asked, env=ENV, wait=300))
+    said = json.loads(manager("/api/walls", asked, seconds=290))
     if "error" in said:
         print(f"NO  the walls could not be tried: {said['error']}")
         return 1
