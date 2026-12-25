@@ -1999,13 +1999,14 @@ def watch(folder):
             by_hand(folder, main_inbox, hand, due, log)
             looked = now if due else looked
         stage = stages(kept)
-        known = heard_by_person(folder, stage)
+        known = heard_by_person(folder, stage, waits_over(kept, there, main_inbox, woke))
         still = standing(kept, there, main_inbox, said, woke)
         for who in [w for w in since if w not in still]:
             del since[who]
         for who in [w for w in asked if w not in still]:   # work of a few seconds is no end of it: an agent at its limit begins and breaks off again and again
             if now - fine.setdefault(who, now) >= QUIET:
-                del asked[who]
+                if asked.pop(who)[2].endswith("long") and who in stage:   # it did something after the main agent was told
+                    note_told(folder, f"{who} long", stage[who])
         for who, (about, what, help) in still.items():
             fine.pop(who, None)
             if asked.get(who, (0, 0, about))[2] != about:   # another case than the one that was told
@@ -2021,6 +2022,7 @@ def watch(folder):
             if long and count:   # it was told once. The person hears of it only when the main agent did nothing about it
                 if heard(kept, there, main_inbox, told):
                     asked[who] = (3, told, about)
+                    note_told(folder, f"{who} long", stage[who])
                     continue
                 count = 2
             name = "The main agent" if who == "main" else f"Part {who}"
@@ -2042,8 +2044,8 @@ def watch(folder):
                     since[who] = now
                 else:
                     note_told(folder, who, stage[who])
-            elif long and not count:   # once for one wait: what the main agent writes when it looks would make it a new one
-                note_told(folder, f"{who} long", stage[who])
+                if long and who in asked:
+                    note_told(folder, f"{who} long", stage[who])
         time.sleep(EVERY)
     log("ends")
 
@@ -2164,14 +2166,15 @@ def stages(kept):
     return {n: state.split(":")[0] for n, state in states.items()} | {"main": json.dumps(states, sort_keys=True)}
 
 
-def heard_by_person(folder, stage):
-    """What the person was told of, and the long waits that the main agent was told of, from watch.told, without the stages that are left. So a watcher that comes later knows it too"""
+def heard_by_person(folder, stage, over=()):
+    """What the person was told of, and the long waits that are dealt with, from watch.told, without the stages that are left
+    and the waits that are over. So a watcher that comes later knows it too"""
     try:
         lines = (folder / "watch.told").read_text().splitlines()
     except OSError:
         return set()
     found = {tuple(line.split("\t", 1)) for line in lines if "\t" in line}
-    still = {(who, at) for who, at in found if stage.get(who.removesuffix(" long")) == at}
+    still = {(who, at) for who, at in found if stage.get(who.removesuffix(" long")) == at and who not in over}
     if still != found:
         repo.replace(folder / "watch.told", "".join(f"{who}\t{at}\n" for who, at in sorted(still)))
     return still
@@ -2180,6 +2183,13 @@ def heard_by_person(folder, stage):
 def note_told(folder, who, stage):
     with open(folder / "watch.told", "a") as file:
         print(who, stage, sep="\t", file=file)
+
+
+def waits_over(kept, there, main_inbox, woke):
+    """Whose long wait is over, so that the next one is a new one. A part: it wrote something. The main agent writes also
+    when it only looks at what it waits for, so for it: nothing runs under it any more"""
+    parts = {f"{n} long" for n, mine in kept["parts"].items() if mine.get("agents") and waited(there.get(mine["agents"][-1]), woke) is None}
+    return parts | (set() if any(a.get("busy") for a in leads(kept, there, main_inbox)) else {"main long"})
 
 
 def standing(kept, there, main_inbox, said, woke=0):
@@ -2194,7 +2204,9 @@ def standing(kept, there, main_inbox, said, woke=0):
         agent = there.get(mine["agents"][-1])
         doing, own = does(agent), (mine.get("questions") or kept.get("questions")) == "parts"
         asker, waits = agent if own else leader, state.startswith("waits for you")
-        if itself(kept) and (silent := waited(agent, woke)) is not None and not (waits and open_for_part(kept, said, n)):
+        # Only where it is its turn by the list, or it says that it waits for the person and nothing is open for them.
+        turn = state == "designing" or state in WORKS or waits and not open_for_part(kept, said, n)
+        if itself(kept) and turn and (silent := waited(agent, woke)) is not None:
             out[n] = f"{state} long", f"part {n} is {state}, and its agent {long_wait(silent)}", f"Look at it with `look` and in its folder. {LOOK_AT_LONG}"
             continue
         if doing == "asks in its own window" and itself(kept) and asks_permission(n, said):

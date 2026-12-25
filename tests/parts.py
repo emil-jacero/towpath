@@ -1783,6 +1783,12 @@ def long_waits():
     time.sleep(45)
     if person("Part 2"):
         wrong.append("the person hears of a long wait that the main agent has looked at")
+    # it goes on, and hangs another day: that is a new wait
+    wrote("own-2", 0)
+    time.sleep(30)
+    before = len(said("part 2 is designing", "written nothing"))
+    wrote("own-2", 3600)
+    t.until("a later wait of the same part", lambda: len(said("part 2 is designing", "written nothing")) > before, 120)
     # the computer slept: what was written before it does not count from then
     wrote("own-1", 0)
     wrote("own-2", 0)
@@ -1844,6 +1850,12 @@ def long_waits():
     os.killpg(shell.pid, signal.SIGKILL)
     shell.wait()
     # every part is out or dropped, and the main agent hangs: it is told. It looks, writes, and the same command runs on: not told again
+    t.ok("stopped", "set", "1", "state=stopped: x")
+    wrote("own-1", 3600)
+    t.claude(c1={"status": "busy", "state": "working"})
+    time.sleep(30)
+    if said("part 1 is stopped", "written nothing"):
+        wrong.append("a part that is not at work is called quiet because something runs under it")
     t.ok("out", "set", "1", "state=out")
     t.claude(c1={"status": "idle"})
     before = len(said("the main agent has waited"))
