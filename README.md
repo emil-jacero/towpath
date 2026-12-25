@@ -24,6 +24,8 @@ Work that is too large for one thread, or that goes across several repos, gets [
 
 In such a session, [small programs](docs/guards.md) save work that git does not hold yet, and leave merges, releases and pushes to the main branch to you, unless the repo's own file `towpath.toml` says that the agent does them, or you allow it to one thread with a button. It also says how you review finished work, which model builds, and how many helpers the agent uses. Type `/towpath-setup` in a repo to get such a file, or to look after the one that is there. [The reference](docs/configuration.md) has every setting.
 
+To run the sessions in sandboxes on a server, or for a trial in a throwaway cluster on your own computer, see [Towpath in a cluster](docs/in-a-cluster.md).
+
 ## Layout
 
 | Folder | What it holds |
