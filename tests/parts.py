@@ -143,7 +143,7 @@ if a[0] == "--bg":
     print(f"backgrounded \u00b7 {id} \u00b7 {option('--name')}\n  claude agents             list sessions\n  claude stop {id}      stop this session")
 elif a[0] == "agents":
     assert a == ["agents", "--json", "--all"], a
-    print(json.dumps([{k: v for k, v in x.items() if k in ("id", "sessionId", "name", "status", "state", "cwd") and v is not None} for x in now.values()]))
+    print(json.dumps([{k: v for k, v in x.items() if k in ("id", "sessionId", "name", "status", "state", "cwd", "pid") and v is not None} for x in now.values()]))
 elif a[0] in ("stop", "respawn"):
     if a[1] not in now:
         sys.exit(f"No job matching '{a[1]}'")
@@ -1585,8 +1585,15 @@ def own_watcher():
     t.claude(c2={"status": "busy"}, c3={"status": None, "state": "done"})
     t.agent("own-3", id="own-3", session="own-3", thread={"id": "msg_1"}, state="working", run=None, blocked=None, last_seen_at=None)   # it wrote in the main thread, and is not the main agent
     t.until("one that has stopped", lambda: said("part 3 is designing", "it is stopped"))
-    t.claude(c3={"status": "busy"}, c4={"status": "idle"})
+    # one that says idle while a command runs under it works all the same
+    shell = subprocess.Popen(["bash", "-c", "bash -c 'sleep 600; :' shell-snapshots/x & wait"], start_new_session=True)
+    t.claude(c3={"status": "busy"}, c4={"status": "idle", "pid": shell.pid})
     t.agent("lch_0", state="idle")
+    time.sleep(1.5)
+    if said("part 4 is designing"):
+        wrong.append(f"a part whose command runs is called quiet: {said('part 4 is designing')}")
+    os.killpg(shell.pid, signal.SIGKILL)
+    shell.wait()
     t.until("one that rests", lambda: said("part 4 is designing", "it is idle"))
     now = t.claude()
     (t.home / "claude.json").write_text(json.dumps({k: v for k, v in now.items() if k != "c4"}))
@@ -1713,6 +1720,16 @@ def own_watcher():
     # the end
     for n in "1234":
         t.ok("out", "set", n, "state=out")
+    # the Inbox calls the main agent idle while it waits for a command of its own, and Claude Code says busy
+    started = t.claude()
+    (t.home / "claude.json").write_text(json.dumps({id: x | {"status": "idle"} for id, x in started.items()} | {"main": {"sessionId": "s-main", "status": "busy"}}))
+    t.agent("lch_0", state="idle")
+    time.sleep(1.5)
+    if said("the work is not ended"):
+        wrong.append("the main agent is called quiet although Claude Code says that it is busy")
+    now = t.claude()
+    (t.home / "claude.json").write_text(json.dumps({id: x for id, x in now.items() if id != "main"}))
+    t.until("the main agent rests by both", lambda: said("the work is not ended"))
     t.close()
     (t.home / "claude-down").touch()
     t.no("nobody knows whether they stopped", "end", says="the list of sessions cannot be read")

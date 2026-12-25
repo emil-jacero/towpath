@@ -65,8 +65,9 @@ class ClaudeCode:
         raise Stop(f"the session {id} was started and is not in the list of Claude Code. It is stopped again")
 
     def all(self):
+        """By its short name each session in the background, and by its session id each one, also the others"""
         try:
-            return {s["id"]: s for s in json.loads(self.call("agents", "--json", "--all")) if s.get("id")}
+            return {key: s for s in json.loads(self.call("agents", "--json", "--all")) for key in (s.get("id"), s.get("sessionId")) if key}
         except (ValueError, TypeError, AttributeError) as e:
             raise Stop(f"claude agents gave something else than a list: {e}") from e
 
@@ -74,7 +75,18 @@ class ClaudeCode:
         """What each session does: working, idle, waiting for a permission, or stopped. One that is not there is gone. It is `status`
         that says it, also while a helper of the session works. `state` calls a session at rest "blocked" at times. Claude Code
         ends the program of a session that rests for long, and that counts as stopped"""
-        return {id: {None: "stopped", "busy": "working"}.get(s.get("status"), s.get("status")) for id, s in self.all().items()}
+        there = self.all()
+        commands = self.commands() if any(s.get("status") == "idle" for s in there.values()) else set()   # ps only when it can change something
+        return {id: "working" if s.get("status") == "idle" and s.get("pid") in commands else {None: "stopped", "busy": "working"}.get(s.get("status"), s.get("status")) for id, s in there.items()}
+
+    def commands(self):
+        """The processes under which a command of the Bash tool runs, also one in the background: its shell reads a file of
+        `shell-snapshots/` first. A second sign beside `busy`, for a session that would call itself idle meanwhile"""
+        try:
+            found = subprocess.run(["ps", "-ww", "-e", "-o", "ppid=,args="], capture_output=True, text=True, timeout=60).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return set()
+        return {int(line.split()[0]) for line in found.splitlines() if "shell-snapshots/" in line}
 
     def wake(self, id, seconds=40):
         """Starts a stopped one again in the same session, and says what it does then"""

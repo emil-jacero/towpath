@@ -829,8 +829,17 @@ def agents(kept):
     """All agents, in the words of the Inbox. It does not know those that Towpath started"""
     there = {a["id"]: a for a in json.loads(inbox("agents", "list", "--all", "--json"))["agents"]}
     if itself(kept):
-        there |= {id: {"id": id, "state": "idle" if now in ("stopped", "waiting") else now, "run": "stopped" if now == "stopped" else None, "blocked": now == "waiting"} for id, now in program.of().states().items()}
+        states = program.of().states()
+        started = {id for p in kept["parts"].values() for id in p.get("agents", [])}
+        there |= {id: {"id": id, "state": "idle" if now in ("stopped", "waiting") else now, "run": "stopped" if now == "stopped" else None, "blocked": now == "waiting"} for id, now in states.items() if id in started}
+        # The Inbox calls the main agent idle while it waits for a command of its own, and Claude Code does not.
+        if states.get(main := main_session(kept)) == "working":
+            there[main] = there.get(main, {"id": main}) | {"state": "working", "run": None, "blocked": False}
     return there
+
+
+def main_session(kept):
+    return kept.get("names", {}).get("main", {}).get("session", "").rpartition(":")[2]
 
 
 def does(agent):
@@ -2058,7 +2067,7 @@ def wake_for_answer(kept, there, said, now, log):
 def leads(kept, there, main_inbox):
     """The main agent among all agents. Where Towpath starts the parts, it is known by its session. Else, and when the Inbox started it
     and names it otherwise, by its thread. A part that wrote in the main thread stands there with the same thread"""
-    session = kept.get("names", {}).get("main", {}).get("session", "").rpartition(":")[2]
+    session = main_session(kept)
     if itself(kept) and session in there:
         return [there[session]]
     return [a for a in there.values() if (a.get("thread") or {}).get("id") == main_inbox and kept.get("sessions", {}).get(a["id"], "main") == "main"]
