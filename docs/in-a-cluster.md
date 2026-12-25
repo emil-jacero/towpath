@@ -127,7 +127,7 @@ With `--here` each is about the cluster on your computer. They end with 0 done, 
 2. **Start:** Threads, pick the project and the model, write what you want to have at the end, and press Start. Your own settings of Claude Code are not in the cluster, so without a pick the session takes the model that Claude Code starts with by itself. The session gets a fresh copy of the repos and begins with the phase [Idea](what-towpath-is.md).
 3. **Answer** its questions: press Answer, pick a choice in the Inbox, and then **Send** at the bottom. A choice alone is only a draft. A session sleeps after five minutes in which neither it nor you do anything there, and wakes when you open its question.
 4. **Look in** with Terminal. There you also answer when the page says "asks permission". A session does not sleep while its terminal is open.
-5. **Merge** its pull request on GitHub, and press Close. Its sandbox goes then, with everything in it that was not pushed.
+5. **Merge** its pull request on GitHub, and press Close. Its sandbox goes then, with the thread's journal, plan and evidence, and all work that was not pushed.
 
 | The page says | What it means |
 | --- | --- |

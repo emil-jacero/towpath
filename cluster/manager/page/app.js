@@ -152,7 +152,7 @@ function threadRow(t) {
 }
 
 async function close(t) {
-  if (await sure(`Close ${t.title}? Its sandbox goes, with everything in it that was not pushed.`, "Close it"))
+  if (await sure(`Close ${t.title}? Its sandbox goes, with the thread's journal, plan and evidence, and all work that was not pushed.`, "Close it"))
     act(() => ask("POST", `/api/threads/${encodeURIComponent(t.name)}/close`))
 }
 
