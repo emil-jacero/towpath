@@ -22,6 +22,7 @@ import signal
 import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -150,17 +151,35 @@ ONLY_A_PICK = re.compile(r"Answered 1 question\.\n\n(You have \d+ other question
                          r"## Answers to your questions\n\n1 of 1 question answered\.\n\n### Q1\. [^\n]*\nAnswer: [^\n]*\s*")
 
 
-def beside(answer, reply):
-    """What the person sent together with the pick: in the card, in the field below the thread, as a file, or as a comment. What this
-    program does not know counts too"""
+OF_THE_INBOX = re.compile(r"\A(Answered \d+ questions?(, skipped \d+)?|Skipped \d+ questions?)\.$"
+                          r"|^(You have \d+ other questions? open in this thread|No questions? answered yet|No new answers in this reply)\b.*\bopen\b.*$", re.M)
+AT_ONCE = 15   # seconds after the pick. What the person writes in them belongs to it
+
+
+def below(reply):
+    """What the person wrote in the field below the thread, without the lines that the Inbox adds, and the files that they put there"""
+    head = ("\n" + (reply.get("body") or "")).partition("\n## Answers to your questions\n")[0].strip()
+    return [w for w in (OF_THE_INBOX.sub("", head).strip(), *(f"(a file: {f.get('path') or f.get('name')})" for f in reply.get("attachments") or [])) if w]
+
+
+def when(message):
+    return datetime.fromisoformat(message["created_at"].replace("Z", "+00:00")).timestamp()
+
+
+def beside(answer, reply, found):
+    """What the person sent together with the pick: in the card, or below the thread. One press on Send makes a reply for each agent, and
+    the words go to the one that wrote last. So they can stand in another reply than the pick. What this program does not know counts too"""
     words = [str(answer[k]) for k in ("other", "text", "note") if answer.get(k)]
-    if not words and not ONLY_A_PICK.fullmatch(body := reply.get("body") or ""):
-        own = re.sub(r"^Answered 1 question\.\n\n|^You have \d+ other questions? open in this thread\. .*$", "", body.partition("\n## Answers to your questions\n")[0] + "\n", flags=re.M).strip()
-        words.append(own or f"(all of the reply) {body}"[:2000])
-    files = [str(f.get("path") or f.get("name")) for f in [*(answer.get("images") or []), *(reply.get("attachments") or [])]]
+    words += [f"(a file: {f.get('path') or f.get('name')})" for f in answer.get("images") or []]
     known = {"v", "key", "kind", "prompt", "selected", "sourceLine", "skipped", "other", "text", "note", "images"}
-    strange = [f"{k}: {v}" for k, v in answer.items() if v and k not in known]
-    return " ".join([*words, *(f"(a file: {f})" for f in files), *strange])
+    words += [f"{k}: {v}" for k, v in answer.items() if v and k not in known]
+    words += below(reply)
+    if not words and not ONLY_A_PICK.fullmatch(reply.get("body") or ""):
+        words.append(f"(all of the reply) {reply.get('body')}"[:2000])
+    for m in found.values():
+        if m["id"] != reply["id"] and m["author"]["kind"] == "person" and -1 <= when(m) - when(reply) <= AT_ONCE:
+            words += below(m)
+    return " ".join(words)
 
 
 def verdict(question, found):
@@ -174,7 +193,7 @@ def verdict(question, found):
         return False, "The record of the answer could not be read, so nobody knows whose it is, and it does not run. Run it again, and the person is asked once more."
     if (question.get("picked_by") or {}).get("id") != "person" or reply.get("coordinator_note"):
         return False, "Somebody else than the person answered. That does not count, so it does not run."
-    words = beside(answer, reply)
+    words = beside(answer, reply, found)
     if answer.get("selected") == [YES] and not words:
         return True, ""
     if answer.get("selected") == [YES]:   # it can be a condition, and with a yes no word reaches the part
@@ -250,9 +269,12 @@ class Hook:
             message, found = self.patient(lambda: record(self.thread, self.open))
             if not message:
                 return False, "The question is gone from the Inbox."
-            if (said := verdict(message["questions"][0], found)) is not None:
+            if verdict(message["questions"][0], found) is not None:
                 self.open = None
-                return said
+                self.rest()   # words sent with the same press can come a moment later, in a reply of their own
+                self.rest()
+                message, found = self.patient(lambda: record(self.thread, message["id"]))
+                return verdict(message["questions"][0], found) if message else (False, "The question is gone from the Inbox.")
             self.rest()
 
 

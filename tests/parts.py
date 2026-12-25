@@ -1634,6 +1634,11 @@ def own_watcher():
     t.until("the main agent hears of what came meanwhile", lambda: gap("msg_away"))
     if len(gap("msg_direct")) != before:
         wrong.append("the main agent hears twice of the same answer")
+    began, _ = program.heard_before(t.folder)
+    (t.home / "passed").mkdir()
+    (t.home / "passed/watch.passed").write_text("")   # a file that a power cut left empty
+    if program.heard_before(t.home / "passed")[0] <= began:
+        wrong.append("a damaged file is taken for a good one")
     # a card that its program could not take back
     card = {"id": "msg_card", "author": {"kind": "agent", "session": None}, "body": "", "created_at": "2099-01-01T00:00:00Z", "questions": [{"prompt": "May part 3 run this command? (question 9)", "state": "open"}]}
     closed = lambda: [x for x in t.inbox()["said"] if "msg_card" in json.dumps(x)]

@@ -58,13 +58,15 @@ elif tool == "send_message":
         same = messages[-1:]
     print(json.dumps({"message_id": same[0]["id"]}))
 elif tool == "read_thread":
+    if how.get("also") and any(m["id"] == "msg_reply" for m in messages) and not any(m["id"] == "msg_also" for m in messages):   # it comes after the reply with the pick
+        messages.append({"id": "msg_also", "author": {"kind": "person"}, "key": None, "created_at": "2026-12-25T10:00:00.040Z"} | how["also"])
     asked = [m for m in messages if m.get("questions") and m["questions"][0]["state"] == "open"]
     for m in asked if (home / "looked").exists() else []:   # answered from the second look on
         if how.get("answer"):
             picked = how["answer"].get("answer") or {"selected": how["answer"].get("selected", [])}
             below = "".join(f"\n{name}: {picked[k]}" for k, name in (("other", "- Other"), ("note", "Note")) if picked.get(k))
             body = f"Answered 1 question.\n\n{how.get('words', '')}## Answers to your questions\n\n1 of 1 question answered.\n\n### Q1. {m['questions'][0]['prompt']} (line 1)\nAnswer: {', '.join(picked['selected'])}{below}{how.get('after', '')}"
-            messages.append({"id": "msg_reply", "author": {"kind": "person"}, "body": body, "key": None} | how.get("reply", {}))
+            messages.append({"id": "msg_reply", "author": {"kind": "person"}, "body": body, "key": None, "created_at": "2026-12-25T10:00:00.000Z"} | how.get("reply", {}))
             m["questions"][0] |= {"state": "sent", "picked_by": {"id": "person", "name": None}, "sent_reply_id": "msg_reply"} | how["answer"]
         if how.get("gone"):
             messages.remove(m)
@@ -125,6 +127,16 @@ def answers():
              ("deny", "has not run yet: In a shape", {"answer": YES, "reply": {"body": "In a shape that nobody knows"}}),
              ("deny", "(a file: /p/list.txt)", {"answer": YES, "reply": {"attachments": [{"path": "/p/list.txt"}]}}),
              ("deny", "(a file: /p/a.png)", {"answer": {"answer": {"selected": ["Allow once"], "images": [{"path": "/p/a.png", "name": "a.png"}]}}}),
+             ("deny", "has not run yet: on staging Only after part 3 is out. Do what", {"answer": {"answer": {"selected": ["Allow once"], "note": "on staging"}}, "words": "Only after part 3 is out\n\n"}),
+             # an agent wrote after the card. Then the words of the same press go to that one, in a reply of their own
+             ("deny", "has not run yet: Only after part 3 is out. Do what", {"answer": YES, "also": {"body": "Only after part 3 is out"}}),
+             ("deny", "has not run yet: Only after part 3 is out. Do what", {"answer": YES, "also": {"body": "Only after part 3 is out\n\nNo question answered yet; it is still open. Don't re-ask it; the person will answer in the Inbox. If your work changed it, ask."}}),
+             ("deny", "has not run yet: Not all of it. Do what", {"answer": YES, "also": {"body": "Answered 2 questions.\n\nNot all of it\n\n## Answers to your questions\n\n2 of 2 questions answered.\n\n### Q1. Which?\nAnswer: Red"}}),
+             ("deny", "(a file: /p/list.txt)", {"answer": YES, "also": {"body": "", "attachments": [{"path": "/p/list.txt"}]}}),
+             ("deny", "Their words: Never on this one", {"answer": NO, "also": {"body": "Never on this one"}}),
+             ("allow", "", {"answer": YES, "also": {"body": "Answered 1 question.\n\n## Answers to your questions\n\n1 of 1 question answered.\n\n### Q1. Which?\nAnswer: Red\nNote: a dark one"}}),
+             ("allow", "", {"answer": YES, "also": {"body": "And now something else", "created_at": "2026-12-25T10:02:00.000Z"}}),
+             ("allow", "", {"answer": YES, "also": {"body": "From before", "created_at": "2026-12-25T09:59:00.000Z"}}),
              ("deny", "until: Friday", {"answer": {"answer": {"selected": ["Allow once"], "until": "Friday"}}}),
              ("deny", "Their words: not before Friday", {"answer": {"answer": {"selected": ["Deny"], "note": "not before Friday"}}}),
              ("deny", "Their words: only the old one", {"answer": {"answer": {"selected": [], "other": "only the old one"}}}),

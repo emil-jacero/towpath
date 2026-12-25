@@ -1925,10 +1925,13 @@ def keep_watch(thread):
 def heard_before(folder):
     """When the first watcher of this work began, and the answers that the main agent has heard of. A watcher that comes after a break finds here what came meanwhile"""
     file = folder / "watch.passed"
-    if not file.exists():
-        file.write_text(datetime.now().astimezone().isoformat() + "\n")
-    began, *passed = file.read_text().split()
-    return datetime.fromisoformat(began), set(passed)
+    try:
+        began, *passed = file.read_text().split()
+        return datetime.fromisoformat(began), set(passed)
+    except (OSError, ValueError):   # it is the first one, or the file is damaged
+        now = datetime.now().astimezone()
+        repo.replace(file, now.isoformat() + "\n")
+        return now, set()
 
 
 def watch(folder):
