@@ -16,6 +16,15 @@ What Verify wrote about tests, specs and documents in the threads until that day
 
 So the two older helpers find such things too, when they stumble on them. The third one has to find more than that.
 
+What Verify did not find, and somebody met later, in the same 22 threads. It was read in their journals, and only what stands there is counted.
+
+| Who met it | In how many of 22 |
+| --- | --- |
+| The person, when the result was shown to them: settings that the reference did not name | 1 |
+| Another agent or the same one, after the work was on the main branch, so that a second change was needed | 5 |
+
+Many of the 22 went out without a look of the person, so the first number says little. The second one is the better measure. Four of its five were found because several parts were checked together at the end, which most work never is.
+
 ## In the trials
 
 On the laundry room, with small pieces of work, before it went live:
@@ -32,7 +41,7 @@ In the first five real software threads that end after this went out:
 | --- | --- |
 | What did only the third helper find, and what would have happened without it? | The saved sessions show which helper said what |
 | How many tests did the builder correct, and who was right? | The journal, under Build |
-| Did a fault reach the person or the main branch that a test or a spec should have caught? | What came after the thread: a second fix, something undone |
+| Did a fault reach the person or the main branch, and should a test or a spec have caught it? Before: 1 and 5 of 22 | The journal after Verify, and what came after the thread: a second fix, something undone |
 | How long did the test writer and the third helper take, and what did they cost? | The saved sessions |
 | How many lines did the changes have, against the lines of code? Did anybody read them later? | The repo |
 
