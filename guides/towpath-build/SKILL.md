@@ -35,25 +35,24 @@ With a helper, you talk with the person:
 
 - Start it with the Agent tool, as the type `towpath-worker`, with `build.model` and `build.effort` when they are named, and without them else. Give it the path of the thread folder, of the project and of this guide, and nothing about what you expect.
 - Pass its question on as it stands, and hand the answer to the same helper. When it is gone, a new one goes on from the files.
-- When something comes [before the code](#before-the-code-of-each-piece), let the helper build one piece, and go on with the same one after the tests of the next.
 - When it is done, look for yourself that each of its pieces is committed and proved, that nothing is left uncommitted, and that the report stands. Only then start the next one.
 
 ## Before the code of each piece
 
-A plan without the part "Product design" is an older one. Leave this section out then.
+Leave this section out for an older plan, one without "Product design".
 
-- **The change,** when `build.openspec` is `write` or `approve`: write it as [its form](../towpath-forms/openspec.md) says.
-- **The tests,** where the piece is software and a test can hold what it does. `build.tests` says who writes them:
-  - `separate`: start a helper of the type `towpath-worker` for [the tests](tests.md), before each piece and also when a helper builds. It gets the paths of the thread folder, the project and that text, and the name of the piece. How you want to build it is not its business. With `helpers = none` it is as `first`.
-  - `first`: whoever builds does that job first.
+- **The change,** when `build.openspec` is `write` or `approve`, as [its form](../towpath-forms/openspec.md) says. Else leave that form closed.
+- **The tests,** where the piece is software and a test can hold it. `build.tests` says who writes them:
+  - `separate`: a helper of the type `towpath-worker`, for [this job](tests.md). It gets the paths of the thread folder, the project and that text, the name of the piece, and nothing of how you want to build it. A helper that builds waits after each piece for the tests of the next. With `helpers = none` it is as `first`.
+  - `first`: whoever builds, as that job says.
   - `free`: as you see fit.
-- **Whoever builds makes these tests pass, and does not bend them.** A test that is wrong itself is corrected, and the journal says which one and why.
+- **Whoever builds makes them pass, and does not bend them.** A wrong one is corrected, and the journal says which and why.
 
 ## What must hold
 
 - **One piece at a time, in the order of the plan.** Try each piece as its proof in the plan says, on the real thing where you can. Keep the output of what you ran in `evidence/`. A script without its result proves nothing to those who come after.
 - **What you try must not reach what the person uses.** Before you try something beside a real thing, such as a running program, a window or their data, name what it could stop or change. Then let the trial itself check that all of it stayed as it was.
-- **The proofs in the plan stay as they are.** They are the meaning of "done". All other tests are yours to add, change and drop. A proof that is wrong itself means that the plan turned out wrong: [the form of `autonomy`](../towpath-forms/autonomy.md) says whether you ask.
+- **The proofs in the plan stay as they are.** They are the meaning of "done". A proof that is wrong itself means that the plan turned out wrong: [the form of `autonomy`](../towpath-forms/autonomy.md) says whether you ask.
 - **Decisions bind, with their reasons.** Before you write a part, read the decisions about it in full. A reason often holds a rule that the short answer leaves out.
 - **Leaving the plan is allowed, silently leaving it is not.** Small and easy to undo: do it, and write in the journal what the plan said, what you did and why. When it changes what the person gets, the same form says whether you ask, in [the question form](../towpath-forms/question.md), or decide.
 - **What the person says during the build goes into the journal at once,** in their words. Later sessions see only the files.
