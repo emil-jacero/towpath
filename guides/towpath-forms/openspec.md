@@ -24,7 +24,7 @@ The plan says what the person approved, in short. A change says exactly what one
 
 - **It is read by people who have only the repo.** So it says each decision in its own words. No path of this computer, no word of the thread folder, no link to a message, and nothing that the person said to you, word for word: the repo can be public.
 - **Say each thing in one of the four, and once.** A second scenario stands there when it shows something that the first one does not. A small piece has a small change.
-- **When it needs something that the plan does not say,** and somebody would notice it, the plan has turned out wrong. [The form of `autonomy`](autonomy.md) says whether you ask. Never settle it only here.
+- **When it needs something else than the plan says,** the plan has turned out wrong. [The form of `autonomy`](autonomy.md) says whether you ask. Never settle it only here.
 - **A changed requirement replaces the old one as a whole.** Begin with its newest words: those of the last change of this thread that touches it, else those in `openspec/specs/`. Otherwise the words of the earlier change are lost, and no program says so.
 
 ## In Build
@@ -38,12 +38,13 @@ The plan says what the person approved, in short. A change says exactly what one
 
 ## The yes
 
-At `approve` the person says yes to each change, at every step of `autonomy`. Only a part of large work that decides by itself does not wait: it names its changes in its summary.
+At `approve` the person says yes to each change, at every step of `autonomy`. The value that `repo.py settings` prints counts, also in a part of large work that decides by itself: the press for that part turns the `approve` of its repo into `write`, and it names its changes in its summary. An `approve` that the person wanted for this very thread stays.
 
-Put the four files one after the other into one file, `changes/<name>.md` in the thread folder, and send it as [the message form](message.md) does it with a plan. The message says what somebody who uses the product will notice, and which piece of the plan it is. Write no test and no code of it before the yes. The yes holds for this text only: when it changes afterwards, also by a repair, send it again. A ticked task is no change of the text.
+Put the four files one after the other into one file, `changes/<name>.md` in the thread folder, and send it as [the message form](message.md) does it with a plan. The message says what somebody who uses the product will notice, and which piece of the plan it is. Write no test and no code of it before the yes. The yes holds for this text only: when it changes afterwards, also by a repair or by a wish that came with the yes itself, send it again in the same way, and wait again. A ticked task is no change of the text.
 
 ## In Ship, before the review
 
+- **Take in the main branch first, when it has moved.** Compare each requirement that a change of this thread replaces with the one in `openspec/specs/`. Where that one has got other words since the change was written, bring them into the change: the archive drops them, and no program says so.
 - Archive the changes of this thread in the order of the journal, `openspec archive <name> --yes`. In another order, older words can end up in the specs.
 - `openspec validate --specs --strict` passes, and each requirement says what the last change that touched it says.
 - All of it is one commit, after everything else that goes out.

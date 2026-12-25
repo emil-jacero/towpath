@@ -28,7 +28,7 @@ Open the thread as [the journal form](../towpath-forms/journal.md) says: $ARGUME
 `helpers` in the settings of this thread says it:
 
 - **`none`, `checks`:** you do. Only when `build.model` or `build.effort` is named, one helper does it all, as with `build`.
-- **`build`:** one helper does everything below.
+- **`build`:** one helper does what stands below.
 - **`pieces`:** one helper for each piece of the plan, one after the other and never two at a time. The text of its job names its one piece. It proves and commits that piece, writes what it did into the journal and into `reports/build.md`, sets `Next`, and ends. You write the rest of the report after the last one.
 
 With a helper, you talk with the person:
@@ -39,11 +39,11 @@ With a helper, you talk with the person:
 
 ## Before the code of each piece
 
-Leave this section out for an older plan, one without "Product design".
+Not for an older plan, one without "Product design". The agent that talks with the person writes the change and starts the test writer. A helper that builds waits for both before each piece.
 
 - **The change,** when `build.openspec` is `write` or `approve`, as [its form](../towpath-forms/openspec.md) says. Else leave that form closed.
-- **The tests,** where the piece is software and a test can hold it. `build.tests` says who writes them:
-  - `separate`: a helper of the type `towpath-worker`, for [this job](tests.md). It gets the paths of the thread folder, the project and that text, the name of the piece, and nothing of how you want to build it. A helper that builds waits after each piece for the tests of the next. With `helpers = none` it is as `first`.
+- **The tests,** where the piece is software and a test can hold it, as `build.tests` says:
+  - `separate`: a `towpath-worker`, for [this job](tests.md). It gets the paths of the thread folder, the project and that text, and the name of the piece, nothing more. With `helpers = none` it is as `first`.
   - `first`: whoever builds, as that job says.
   - `free`: as you see fit.
 - **Whoever builds makes them pass, and does not bend them.** A wrong one is corrected, and the journal says which and why.
