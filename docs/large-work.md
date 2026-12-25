@@ -125,5 +125,6 @@ The row of a part leaves the list when three things are true: the part is out or
 - **A change by hand in an issue** can be lost when it falls into the same second as a write of the main agent. The history of the issue keeps it.
 - **An agent of a part has the rights that your own rules give,** in auto mode. Towpath does not narrow them for one part.
 - **Some checks of Claude Code cannot be answered by a program.** After "Allow once" Claude Code can still ask in the window of the part, where nobody looks, and then turn it down by itself.
+- **The card for a permission holds back a part that keeps to its rules, not one that sets out to get around them.** A part is a program on your computer, as your browser is. The Inbox takes an answer from any program there for yours: the trials answered cards like that. This is so for every card of Plannotator.
 - **What a part takes for a critical decision** is its own judgement. The program only holds back a question that names none, and only when it goes through the main agent.
 - **The main branch is the one that the server calls its default,** also when that is `next` and this computer does not know it yet. Work that goes to any other branch cannot be brought out by the main thread.
