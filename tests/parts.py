@@ -1811,6 +1811,46 @@ def long_waits():
     t.until("and the person, because it cannot answer", lambda: person("The main agent stands still"), 120)
 
 
+def once_per_stage():
+    """The person hears of one part once while it stays in one stage, also from a watcher that was started again"""
+    t = Try(own=True)
+    t.repos("greeter", "page", "bot")
+    t.session = "s-main"
+    t.inbox(swarm=True)
+    t.ok("make", "make", str(t.home / "text.md"), "approved=msg_yes")
+    t.agent("lch_0", id="lch_0", session="s-main", thread={"id": "msg_1"}, state="idle", run=None, blocked=None, last_seen_at=None)
+    t.more = {"TOWPATH_WATCH": "1 10 2"}
+    t.ok("start", "start", "1")
+    t.session = "own-1"
+    t.ok("join", "join")
+    t.session = "s-main"
+    said = lambda *words: [x for x in t.inbox()["said"] if all(w in json.dumps(x) for w in words)]
+    person = lambda: [x for x in said("Part 1 stands still") if x["how"] == "person"]
+    log = lambda: (t.folder / "watch.log").read_text()
+    def works():
+        t.claude(c1={"status": "busy", "state": "working"})
+        time.sleep(40)   # long enough for the watcher to forget what it told the main agent
+    t.claude(c1={"status": None, "state": "stopped"})
+    t.until("the person hears of the first stall", person, 180)
+    works()
+    before = len(said("it is stopped"))
+    t.claude(c1={"status": None, "state": "stopped"})
+    t.until("the main agent still hears of each new stall", lambda: len(said("it is stopped")) > before, 120)
+    t.until("and the person is left alone", lambda: "has heard of this stage of part 1" in log(), 180)
+    works()
+    os.kill(int((t.folder / "watch.lock").read_text().split()[0]), signal.SIGTERM)
+    t.until("it ends", lambda: not program.watched(t))
+    t.claude(c1={"status": None, "state": "stopped"})
+    t.ok("a new watcher", "look")
+    t.until("it knows what the person was told", lambda: log().count("has heard of this stage of part 1") == 2, 180)
+    if len(person()) != 1:
+        wrong.append(f"the person hears {len(person())} times of one stage: {person()}")
+    t.ok("the next stage", "set", "1", "state=waits for you: its plan")
+    time.sleep(15)   # the watcher sees that the stage is left
+    t.ok("and back to work", "set", "1", "state=designing")
+    t.until("a stage that was left and entered again is a new one", lambda: len(person()) == 2, 180)
+
+
 def who_waits():
     """What of a part waits for the person, in a thread that all parts share"""
     kept, n = {"sessions": {"s-main": "main", "own-1": "1", "own-2": "2"}}, iter(range(99))
@@ -2084,7 +2124,7 @@ def watcher():
 
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPoolExecutor(8) as pool:
-    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (long_waits,), (who_waits,), (rows_leave,))
+    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (long_waits,), (once_per_stage,), (who_waits,), (rows_leave,))
             if not sys.argv[1:] or job.__name__ in sys.argv[1:]]
     try:
         for job in jobs:

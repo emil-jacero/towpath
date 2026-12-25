@@ -1997,6 +1997,8 @@ def watch(folder):
         if due or kept.get("list", "file") == "file":
             by_hand(folder, main_inbox, hand, due, log)
             looked = now if due else looked
+        stage = stages(kept)
+        known = heard_by_person(folder, stage)
         still = standing(kept, there, main_inbox, said, woke)
         for who in [w for w in since if w not in still]:
             del since[who]
@@ -2027,9 +2029,14 @@ def watch(folder):
             asked[who] = (count + 1, told, about)
             if count == 2 or not to_main(folder, main_inbox, (f"By the list {what}. {help}" if not count else f"{name} still stands still: by the list {what}. {'When a word to it did not help, give it a new agent with' if who != 'main' else ''}{f' `start {who}`, or correct the list.' if who != 'main' else help}"), log):
                 asked[who] = (3, told, about)   # the person hears it once, and then it is quiet until something changes
-                if not to_person(main_inbox, f"**{name} stands still{'' if who == 'main' else ', and the main agent has not brought it back'}.** By the list {what}. Write here what shall happen. When the main agent does not answer, type `/towpath-lead {folder.name}` in a new session in the folder of the workspace.", log):
+                if (who, stage[who]) in known:
+                    log(f"the person has heard of this stage of {name[0].lower() + name[1:]} before, so they are not told again")
+                elif not to_person(main_inbox, f"**{name} stands still{'' if who == 'main' else ', and the main agent has not brought it back'}.** By the list {what}. Write here what shall happen. When the main agent does not answer, type `/towpath-lead {folder.name}` in a new session in the folder of the workspace.", log):
                     del asked[who]   # nobody heard it, so it begins again
                     since[who] = now
+                else:
+                    with open(folder / "watch.told", "a") as file:
+                        print(who, stage[who], sep="\t", file=file)
         time.sleep(EVERY)
     log("ends")
 
@@ -2142,6 +2149,25 @@ def long_wait(silent):
 
 
 LOOK_AT_LONG = "A long run of a test can be fine: then leave it. When it hangs, tell it to stop the command."
+
+
+def stages(kept):
+    """For each part and the main agent the stage in which it is, as the list says it. The person hears of one stage once"""
+    states = kept.get("states", {})
+    return {n: state.split(":")[0] for n, state in states.items()} | {"main": json.dumps(states, sort_keys=True)}
+
+
+def heard_by_person(folder, stage):
+    """What the person was told of, from watch.told, without the stages that are left. So a watcher that comes later knows it too"""
+    try:
+        lines = (folder / "watch.told").read_text().splitlines()
+    except OSError:
+        return set()
+    found = {tuple(line.split("\t", 1)) for line in lines if "\t" in line}
+    still = {(who, at) for who, at in found if stage.get(who) == at}
+    if still != found:
+        repo.replace(folder / "watch.told", "".join(f"{who}\t{at}\n" for who, at in sorted(still)))
+    return still
 
 
 def standing(kept, there, main_inbox, said, woke=0):
