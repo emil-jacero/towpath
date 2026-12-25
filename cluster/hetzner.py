@@ -260,18 +260,21 @@ class Talos:
             raise c.Refused("The cluster was made with other settings of Talos. Take it away first: towpath cluster down")
         return bool(made) and self.answers()
 
+    def config(self, ip, made):
+        # Its secrets go straight to Talos. As user data of the server they would lie in Hetzner's metadata.
+        c.run("talosctl", "gen", "config", NAME, f"https://{ip}:6443", "--kubernetes-version", c.VERSIONS["kubernetes"], "--install-disk", "/dev/sda",
+              "--config-patch-control-plane", f"@{c.TOP / 'talos/node.yaml'}", "--config-patch-control-plane", f"@{c.TOP / 'talos/hetzner.yaml'}",
+              "--with-docs=false", "--with-examples=false", "--output-types", "controlplane,talosconfig", "--output", made, "--force", env=c.ENV)
+        (made / "controlplane.yaml").chmod(0o600)
+        (made / "talosconfig").replace(c.ENV["TALOSCONFIG"])
+
     def do(self):
         if c.remembered("talos"):  # the server has just been started
             c.until("the answer of Kubernetes", self.answers, 300)
             return
         ip, made = address(), c.STATE / "machine"
         if not (made / "controlplane.yaml").exists() or c.remembered("talos-for") != ip:
-            # Its secrets go straight to Talos. As user data of the server they would lie in Hetzner's metadata.
-            c.run("talosctl", "gen", "config", NAME, f"https://{ip}:6443", "--kubernetes-version", c.VERSIONS["kubernetes"], "--install-disk", "/dev/sda",
-                  "--config-patch", f"@{c.TOP / 'talos/node.yaml'}", "--config-patch", f"@{c.TOP / 'talos/hetzner.yaml'}",
-                  "--with-docs=false", "--with-examples=false", "--output-types", "controlplane,talosconfig", "--output", made, "--force", env=c.ENV)
-            (made / "controlplane.yaml").chmod(0o600)
-            (made / "talosconfig").replace(c.ENV["TALOSCONFIG"])
+            self.config(ip, made)
             c.remember("talos-for", ip)
         knows_us = lambda: c.works("talosctl", "version", "--nodes", ip, "--endpoints", ip, env=c.ENV, wait=20)
         waits = lambda: c.works("talosctl", "get", "machinestatus", "--insecure", "--nodes", ip, env=c.ENV, wait=20)

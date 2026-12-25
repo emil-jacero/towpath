@@ -6,3 +6,9 @@ kind: RegistryMirrorConfig
 name: localhost:5006
 endpoints:
 - url: http://10.96.5.5:5000
+---
+# gVisor gives up its rights in a user namespace, and Talos allows none by itself. In Docker the computer's own setting holds.
+apiVersion: v1alpha1
+kind: SysctlConfig
+params:
+  user.max_user_namespaces: "11255"

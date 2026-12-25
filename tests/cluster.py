@@ -8,6 +8,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -502,6 +503,15 @@ class Hetzner(Case):
 
 
 class Files(Case):
+    @unittest.skipUnless(shutil.which("talosctl"), "needs talosctl")
+    def test_talos_takes_the_settings_of_the_server(self):
+        """The real program, which needs no server for it."""
+        part, made = hetzner.Talos(), cluster.STATE / "machine"
+        cluster.STATE.mkdir(parents=True, exist_ok=True)
+        part.config("203.0.113.9", made)
+        cluster.run("talosctl", "validate", "--strict", "--mode", "metal", "--config", made / "controlplane.yaml")
+        self.assertEqual((made / "controlplane.yaml").stat().st_mode & 0o777, 0o600)
+
     def test_all_values_are_known(self):
         for name in [p.file for p in cluster.UP + cluster.DEPLOY if isinstance(p, cluster.Manifest)] + ["substrate/secrets.yaml", "substrate/storage-here.yaml", hetzner.Registry.manifest]:
             self.assertNotIn("${", cluster.fill(name))
