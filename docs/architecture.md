@@ -221,7 +221,7 @@ About [Towpath in a cluster](in-a-cluster.md):
 | Substrate has to be there before Towpath. The module does not bring it | Others may use it too. Without it the pod cannot start, so the message stands in the terminal of who installs, and not on the page |
 | Projects and threads are objects of Kubernetes, and the manager keeps no list of its own | One truth for the page, `kubectl` and a cluster that is kept in git. It survives a restart without code of ours |
 | A project has one or more repos, and one GitHub account | The gateway tells hosts apart, not repos. So one session cannot act as two accounts on github.com |
-| Sessions act as the person's own GitHub account. Only the guides keep one from merging its own pull request | The person decided it. A second account, whose work the person approves, can come later |
+| Sessions act as the person's own GitHub account. The guides and the guards keep one from merging its own pull request, and nothing stops one that wants to | The person decided it. A second account, whose work the person approves, can come later |
 | One thread is one agent there. `parts.py` refuses to start others | Plannotator would start them inside the sandbox of the main thread. The manager would not see them, and could put it to sleep while they work |
 | Three places for work and one more for reading. Who waits gets a place in the order of the answers | The person wanted about three, and no more than the server can hold. A question must open also when all three work |
 | Whether a session works is told by the hooks of Claude Code, and by its processes for commands | Nothing else knows it. An interruption and a helper in the background each have an event of their own, and both were missed at first |

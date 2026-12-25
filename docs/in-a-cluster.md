@@ -170,7 +170,7 @@ This part was tried against a stand-in, and not yet with a real laptop.
 | **GitHub** | All that its token may do, although it never sees the token. A session never needs a login of its own: when one asks for that, pick the account in the project on the page, or put a new token in under Settings. That counts for its open threads too |
 | **The cluster, other sessions, the server, your tailnet** | Closed |
 
-**A token that may push may also merge.** The guides tell a session not to, and that is all there is unless GitHub refuses it. Make a rule on GitHub for the main branch that takes changes only by a pull request, with an approval when somebody else can give it. Without an approval, a session could still merge its own pull request. The page warns when there is no rule.
+**A token that may push may also merge.** The guides tell a session not to, and [a guard](guards.md) stops the usual commands for it, as on your own computer. Both protect against mistakes. A session that was tricked can get round them, and only GitHub can refuse it. Make a rule on GitHub for the main branch that takes changes only by a pull request, with an approval when somebody else can give it. Without an approval, a session could still merge its own pull request. The page warns when there is no rule.
 
 ## When something goes wrong
 
