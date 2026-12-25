@@ -61,7 +61,10 @@ elif tool == "read_thread":
     asked = [m for m in messages if m.get("questions") and m["questions"][0]["state"] == "open"]
     for m in asked if (home / "looked").exists() else []:   # answered from the second look on
         if how.get("answer"):
-            messages.append({"id": "msg_reply", "author": {"kind": "person"}, "body": "", "key": None} | how.get("reply", {}))
+            picked = how["answer"].get("answer") or {"selected": how["answer"].get("selected", [])}
+            below = "".join(f"\n{name}: {picked[k]}" for k, name in (("other", "- Other"), ("note", "Note")) if picked.get(k))
+            body = f"Answered 1 question.\n\n{how.get('words', '')}## Answers to your questions\n\n1 of 1 question answered.\n\n### Q1. {m['questions'][0]['prompt']} (line 1)\nAnswer: {', '.join(picked['selected'])}{below}{how.get('after', '')}"
+            messages.append({"id": "msg_reply", "author": {"kind": "person"}, "body": body, "key": None} | how.get("reply", {}))
             m["questions"][0] |= {"state": "sent", "picked_by": {"id": "person", "name": None}, "sent_reply_id": "msg_reply"} | how["answer"]
         if how.get("gone"):
             messages.remove(m)
@@ -71,6 +74,7 @@ file.write_text(json.dumps(messages))
 """
 YES = {"answer": {"selected": ["Allow once"]}}
 NO = {"answer": {"selected": ["Deny"]}}
+OTHERS = "You have 2 other questions open in this thread. They stay open; the person will answer them in the Inbox. Don't re-ask them. If your work changed one (new pictures, choices or words), ask the new version and put the old one's id in supersedes, so its card closes.\n\n"
 
 
 class Try:
@@ -111,7 +115,17 @@ def bash(command="rm -r build", **more):
 def answers():
     """Only "Allow once" of the person allows"""
     cases = [("allow", "", {"answer": YES}),
+             ("allow", "", {"answer": YES, "words": OTHERS}),
              ("deny", "said no", {"answer": NO}),
+             # what the person wrote below the thread goes out with the pick, and stands only in the body of the reply
+             ("deny", "has not run yet: Only after part 3 is out. Do what", {"answer": YES, "words": "Only after part 3 is out\n\n"}),
+             ("deny", "has not run yet: Not before Friday. Do what", {"answer": YES, "words": "Not before Friday\n\n" + OTHERS}),
+             ("deny", "Their words: Never on this one", {"answer": NO, "words": "Never on this one\n\n"}),
+             ("deny", "has not run yet: (all of the reply)", {"answer": YES, "after": "\n\n## Comments\n\nOn your line 3: wrong folder"}),
+             ("deny", "has not run yet: In a shape", {"answer": YES, "reply": {"body": "In a shape that nobody knows"}}),
+             ("deny", "(a file: /p/list.txt)", {"answer": YES, "reply": {"attachments": [{"path": "/p/list.txt"}]}}),
+             ("deny", "(a file: /p/a.png)", {"answer": {"answer": {"selected": ["Allow once"], "images": [{"path": "/p/a.png", "name": "a.png"}]}}}),
+             ("deny", "until: Friday", {"answer": {"answer": {"selected": ["Allow once"], "until": "Friday"}}}),
              ("deny", "Their words: not before Friday", {"answer": {"answer": {"selected": ["Deny"], "note": "not before Friday"}}}),
              ("deny", "Their words: only the old one", {"answer": {"answer": {"selected": [], "other": "only the old one"}}}),
              ("deny", "has not run yet: but not all", {"answer": {"answer": {"selected": ["Allow once"], "other": "but not all"}}}),
@@ -186,6 +200,8 @@ def tricks():
     for words in ("echo ok" + "\ta" * 22 + "\t; rm -rf ~/x", "\t" * 8 + "x" * 60, "漢" * 90, "a\tb" * 40):   # what is drawn wider than one column
         shown = program.seen(words).split("\n")
         assert all(len(line.expandtabs(8)) + line.count("漢") <= 66 and not line.endswith("\t") for line in shown) and "".join(line.removeprefix("↪ ") for line in shown) == words, shown
+    for wide in "\u2e3b\ufdfd\ufdfa\u0bf5\U00012031\U0001f600\u206a\ufff9\u0300\u05d0":   # drawn over many columns, over the one before or from the right, or not at all
+        assert program.seen(f"a{wide} ; rm") == f"a⟨U+{ord(wide):04X}⟩ ; rm", hex(ord(wide))
     for blank in "\u00a0\u1680\u2003\u200a\u202f\u205f\u2800\u3000":   # it looks like a space, and the shell takes it for a letter
         assert program.seen(f"rm a{blank}/b") == f"rm a⟨U+{ord(blank):04X}⟩/b", blank
     t = Try(answer=NO)

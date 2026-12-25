@@ -146,6 +146,12 @@ def inbox(*words):
     return said
 
 
+def waiting_files(messages):
+    """Where in the thread a file stands that waits for the person's yes, as the Inbox counts it: it has no verdict, and no newer version was sent"""
+    return [i for i, m in enumerate(messages) if m["author"]["kind"] == "agent" for f in m.get("attachments") or [] if f.get("needs_approval")
+            and not any((x.get("attachment_verdict") or {}).get("attachment_id") == f["id"] or x["author"]["kind"] == "agent" and any(a.get("needs_approval") and a.get("path") == f.get("path") for a in x.get("attachments") or []) for x in messages[i + 1:])]
+
+
 class Conversation:
     """A conversation as the window shows it, and its whole record. To look at it changes nothing in it"""
 
@@ -168,10 +174,13 @@ class Conversation:
             self.reached = {id for id, m in records.items() if (m.get("read_by_agent") or {}).get("session") or (m.get("delivery") or {}).get("state") == "delivered"}
             self.asked = sum(q["state"] == "open" for q in records[self.ids[self.closing]].get("questions") or []) if self.closing >= 0 else 0   # in that last message
             whole = self.whole["thread"]["messages"]
-            last = max((i for i, m in enumerate(whole) if m["author"]["kind"] == "person"), default=-1)
-            # The Inbox counts a file that waits for a yes as an open question, also when the person said the yes in words
-            answered = sum(bool(f.get("needs_approval")) for m in whole[:last + 1] if m["author"]["kind"] == "agent" for f in m.get("attachments") or [])
-            self.questions = max(self.questions - answered, sum(q.get("state") == "open" for m in whole for q in m.get("questions") or []))
+            # The Inbox counts a file that waits for a yes as an open question, also when the person said the yes in words. Words are what
+            # they wrote after it, and not a pick on some card or the verdict on another file
+            picks = {q.get("sent_reply_id") for m in whole for q in m.get("questions") or []}
+            last = max((i for i, m in enumerate(whole) if m["author"]["kind"] == "person" and m["id"] not in picks and not m.get("attachment_verdict")), default=-1)
+            waits = waiting_files(whole)
+            if self.questions:
+                self.questions = max(self.questions - sum(i < last for i in waits), sum(i > last for i in waits) + sum(q.get("state") == "open" for m in whole for q in m.get("questions") or []))
             # A pick on a question that a program asked. That program has read it, and no agent will
             by_whom = [(q.get("sent_reply_id"), bool(m["author"].get("session"))) for m in whole for q in m.get("questions") or [] if m["author"]["kind"] == "agent"]
             self.reached |= {id for id, _ in by_whom if id and not any(session for other, session in by_whom if other == id)}

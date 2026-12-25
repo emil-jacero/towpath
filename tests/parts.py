@@ -1622,6 +1622,18 @@ def own_watcher():
     time.sleep(1.5)
     if said("msg_working"):
         wrong.append("the main agent hears of an answer that the part gets when it has done what it does")
+    # the watcher was away while the person answered
+    gap = lambda id: [x for x in said(id) if "gave it to the agent of part 1" in json.dumps(x)]
+    os.kill(int((t.folder / "watch.lock").read_text().split()[0]), signal.SIGKILL)
+    t.until("it is killed", lambda: not program.watched(t))
+    more(ask | {"id": "msg_part3"}, answer | {"id": "msg_away", "reply_to": "msg_part3", "created_at": program.datetime.now().astimezone().isoformat(), "delivery": {"state": "delivered", "session": "own-1"}},
+         answer | {"delivery": {"state": "delivered", "session": "own-1"}})
+    time.sleep(1.1)
+    before = len(gap("msg_direct"))
+    t.ok("the next call starts one", "look")
+    t.until("the main agent hears of what came meanwhile", lambda: gap("msg_away"))
+    if len(gap("msg_direct")) != before:
+        wrong.append("the main agent hears twice of the same answer")
     # a card that its program could not take back
     card = {"id": "msg_card", "author": {"kind": "agent", "session": None}, "body": "", "created_at": "2099-01-01T00:00:00Z", "questions": [{"prompt": "May part 3 run this command? (question 9)", "state": "open"}]}
     closed = lambda: [x for x in t.inbox()["said"] if "msg_card" in json.dumps(x)]
@@ -1644,6 +1656,12 @@ def own_watcher():
     t.ok("nothing is new", "look")
     if lock.read_text().split()[0] != old:
         wrong.append("a watcher is ended although nothing is new")
+    other = subprocess.Popen(["sleep", "60"])   # the number of a watcher that is gone can belong to another program
+    lock.write_text(f"{other.pid}\n")
+    program.end_old_watch(SimpleNamespace(folder=t.folder))
+    if other.poll() is not None:
+        wrong.append("a program that is no watcher was ended")
+    other.kill()
     lock.write_text(old + "\n")
     t.ok("Towpath was updated", "look")
     t.until("a new watcher", lambda: lock.read_text().split()[:1] not in ([], [old]) and program.watched(t))
@@ -1705,11 +1723,23 @@ def rows_leave():
     archived = lambda: [n for n in "1234" if (t.home / f"msg_part{n}.json").exists() and '"archived"' in (t.home / f"msg_part{n}.json").read_text()]
     (t.home / "msg_part2.json").write_text(json.dumps({"unread": True}))
     (t.home / "msg_part3.json").write_text(json.dumps({"extra": [{"id": "msg_x", "author": {"kind": "person"}, "body": "and one more thing"}]}))
+    t.ok("out", "set", "1", "state=out")
+    t.agent("lch_1", state="idle")
+    time.sleep(1.5)
+    if archived():
+        wrong.append("the row of a part left that has not closed its thread")
+    t.inbox(helpers={"msg_part1": ["working"]})
     t.close()
     time.sleep(1.5)
     if archived():
+        wrong.append("the row of a part left whose helper works")
+    t.agent("lch_1", state="working")
+    time.sleep(4)   # a round of the watcher that saw it at rest is over by then, also when the computer is busy
+    t.inbox(helpers={})
+    time.sleep(1.5)
+    if archived():
         wrong.append(f"rows of parts that are not finished left: {archived()}")
-    for n in "123":
+    for n in "23":
         t.ok("out", "set", n, "state=out")
     time.sleep(1.5)
     if archived():

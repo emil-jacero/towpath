@@ -1922,6 +1922,15 @@ def keep_watch(thread):
             trouble.unlink()
 
 
+def heard_before(folder):
+    """When the first watcher of this work began, and the answers that the main agent has heard of. A watcher that comes after a break finds here what came meanwhile"""
+    file = folder / "watch.passed"
+    if not file.exists():
+        file.write_text(datetime.now().astimezone().isoformat() + "\n")
+    began, *passed = file.read_text().split()
+    return datetime.fromisoformat(began), set(passed)
+
+
 def watch(folder):
     lock = open(folder / "watch.lock", "a")
     try:
@@ -1931,7 +1940,8 @@ def watch(folder):
     lock.truncate(0)
     print(os.getpid(), code(), file=lock, flush=True)
     main_inbox = re.findall(r"\*\*Messages:\*\*.*?\b(msg_\w+)", (folder / "journal.md").read_text())[0]
-    since, fine, asked, tried, passed, late, left, began, looked, hand, last = {}, {}, {}, {}, set(), {}, {}, datetime.now().astimezone(), 0, {}, time.time()
+    since, fine, asked, tried, late, left, looked, hand, last = {}, {}, {}, {}, {}, {}, 0, {}, time.time()
+    began, passed = heard_before(folder)
     log = lambda text: print(time.strftime("%Y-%m-%d %H:%M:%S"), text, flush=True)
     log("begins")
     while (folder / "parts.json").exists():
@@ -2199,6 +2209,8 @@ def astray(folder, main_inbox, kept, there, passed, late, began, log):
         if n and (to_main(folder, main_inbox, f"The person wrote {m['id']} in the main thread, and {what}. Look at it with `read {m['id']}`, and act on it as on every message to you.", log)
                   or to_person(main_inbox, f"**The main agent has not got your message \"{cut(m.get('body') or '')}\".** It answers a message of part {n}, and the main agent could not be told. Open the session of the main agent, or write to it again here.", log)):
             passed.add(m["id"])
+            with open(folder / "watch.passed", "a") as file:
+                print(m["id"], file=file)
     return said
 
 

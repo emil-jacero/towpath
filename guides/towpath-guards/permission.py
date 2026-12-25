@@ -22,7 +22,6 @@ import signal
 import subprocess
 import sys
 import time
-import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -34,7 +33,8 @@ YES, NO = "Allow once", "Deny"
 EVERY = float(os.environ.get("TOWPATH_ASKS") or 3)   # seconds between two looks at the answer
 LONG, MANY, WIDE = 3000, 60, 66   # letters and lines that a card shows, and columns of one line. What is longer stands in a file
 SIGNS = ("PLANNOTATOR_SESSION_TAG", "PLANNOTATOR_SESSION_PROJECT", "CLAUDE_CODE_SESSION_ID")   # by these Plannotator knows who writes
-HIDDEN = re.compile("[\0-\x08\x0b-\x1f\x7f-\xa0\xad\u034f\u061c\u115f\u1160\u1680\u180e\u2000-\u200f\u2028-\u202f\u205f-\u2069\u2800\u3000\u3164\ufe00-\ufe0f\ufeff\uffa0\U000e0000-\U000e007f\U000e0100-\U000e01ef]")
+KNOWN = r"\t\n -~\u00a1-\u00ac\u00ae-\u024f\u0386-\u03ff\u0400-\u0482\u048a-\u052f\u2013\u2014\u2018-\u201e\u2020-\u2022\u2026\u20ac\u2190-\u2193\u2500-\u257f\u3041-\u3096\u30a1-\u30fa\u4e00-\u9fff\uac00-\ud7a3"
+HIDDEN = re.compile(f"[^{KNOWN}]")   # what no eye can see, what turns the direction, and what can be drawn many columns wide: a letter of more than two columns pushes the end of a command out of the card
 BREAKS = re.compile(r"^\s*(:::|~~~|[-*+] \[)|^\W*(Recommended|Suggested|Why|Stopped|Holds up|Stakes|Shows|Details|Replaces|Goal|Assumes|Reversible|Where|Before|After|Pros|Cons|Prototype|Context)\W*:|```", re.M | re.I)   # what could end the card or the frame around the command, or reads as a line of the card
 GAP = re.compile(r"[ \t]{9,}")   # behind it the card would show nothing, although the line goes on
 ON = "↪ "   # begins what belongs to the line above
@@ -50,15 +50,15 @@ def inbox(tool, **fields):
 
 
 def plain(text):
-    """What no eye can see stands there as its number"""
+    """What no eye can see, and what is not known to be one or two columns wide, stands there as its number"""
     return HIDDEN.sub(lambda c: f"⟨U+{ord(c[0]):04X}⟩", text)
 
 
 def room(before, line):
-    """How many letters of the line fit behind what stands before. A tab is drawn up to eight columns wide, and some letters two"""
+    """How many letters of the line fit behind what stands before. A tab is drawn up to eight columns wide, and a letter of another script up to two"""
     at = len(before)
     for i, letter in enumerate(line):
-        at = at + 8 - at % 8 if letter == "\t" else at + 1 + (unicodedata.east_asian_width(letter) in "WF")
+        at = at + 8 - at % 8 if letter == "\t" else at + 1 + (letter > "\u017f")
         if at > WIDE:
             return max(i, 1)
     return len(line)
@@ -118,7 +118,7 @@ def card(n, number, event, file):
         what = f"```\n{shown}\n```"
     body = "\n".join([":::question", prompt, "", f"In the folder {in_line(event.get('cwd') or 'not known', 400)}", "", what, "",
                       *([f"The part says about it: {in_line(says)}", ""] if says else []),
-                      *(["Some of its characters cannot be seen. They stand there as ⟨U+…⟩.", ""] if plain(whole) != whole else []),
+                      *(["Some of its characters cannot be seen, or are rare. They stand there as ⟨U+…⟩.", ""] if plain(whole) != whole else []),
                       *([f"A line that begins with {ON.strip()} goes on from the one above. ⟨…⟩ says how long a gap is.", ""] if shown != plain(whole) else []),
                       f"Stopped: part {n} waits for this", "",
                       f"- [ ] {YES} — it runs one time. With a note beside it, it does not run yet: the part reads the note first", f"- [ ] {NO} — it does not run. What you write beside it goes to the part", ":::"])
@@ -145,22 +145,40 @@ def as_meant(message, prompt, shown, file):
     return f"```\n{shown}\n```" in (asked[0].get("context") or "")
 
 
+# A reply that holds one pick and nothing else, as Plannotator 0.29.51 writes it. The line about other questions is its own too
+ONLY_A_PICK = re.compile(r"Answered 1 question\.\n\n(You have \d+ other questions? open in this thread\. (It stays|They stay) open; the person will answer (it|them) in the Inbox\. [^\n]*\n\n)?"
+                         r"## Answers to your questions\n\n1 of 1 question answered\.\n\n### Q1\. [^\n]*\nAnswer: [^\n]*\s*")
+
+
+def beside(answer, reply):
+    """What the person sent together with the pick: in the card, in the field below the thread, as a file, or as a comment. What this
+    program does not know counts too"""
+    words = [str(answer[k]) for k in ("other", "text", "note") if answer.get(k)]
+    if not words and not ONLY_A_PICK.fullmatch(body := reply.get("body") or ""):
+        own = re.sub(r"^Answered 1 question\.\n\n|^You have \d+ other questions? open in this thread\. .*$", "", body.partition("\n## Answers to your questions\n")[0] + "\n", flags=re.M).strip()
+        words.append(own or f"(all of the reply) {body}"[:2000])
+    files = [str(f.get("path") or f.get("name")) for f in [*(answer.get("images") or []), *(reply.get("attachments") or [])]]
+    known = {"v", "key", "kind", "prompt", "selected", "sourceLine", "skipped", "other", "text", "note", "images"}
+    strange = [f"{k}: {v}" for k, v in answer.items() if v and k not in known]
+    return " ".join([*words, *(f"(a file: {f})" for f in files), *strange])
+
+
 def verdict(question, found):
     """None while the person has not answered, else (allowed, the words for the part)"""
     if question["state"] in ("open", "picked"):   # picked and not sent can still be changed
         return None
     answer, reply = question.get("answer") or {}, found.get(question.get("sent_reply_id"))
-    words = " ".join(str(answer[k]) for k in ("other", "text", "note") if answer.get(k))
     if question["state"] != "sent" or answer.get("skipped"):
         return False, "The person closed the question without an answer, so it does not run."
     if reply is None:
         return False, "The record of the answer could not be read, so nobody knows whose it is, and it does not run. Run it again, and the person is asked once more."
     if (question.get("picked_by") or {}).get("id") != "person" or reply.get("coordinator_note"):
         return False, "Somebody else than the person answered. That does not count, so it does not run."
+    words = beside(answer, reply)
     if answer.get("selected") == [YES] and not words:
         return True, ""
     if answer.get("selected") == [YES]:   # it can be a condition, and with a yes no word reaches the part
-        return False, f"The person allowed it and wrote something beside it, so it has not run yet: {words}. Do what they say. When the command is still right then, run it again, and they are asked once more."
+        return False, f"The person allowed it and wrote something beside it, so it has not run yet: {words.rstrip(". ")}. Do what they say. When the command is still right then, run it again, and they are asked once more."
     no = "The person said no." if answer.get("selected") == [NO] else f'The person did not pick "{YES}", so it has not run.'
     return False, no + (f" Their words: {words}" if words else "")
 

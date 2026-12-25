@@ -24,9 +24,9 @@ The checklist at the bottom of the main thread shows each part. The list itself 
 **When a part needs your permission for a command,** a card comes into the main thread: which part, in which folder, and the whole command.
 
 - It runs only when you pick "Allow once" on that card, and one time only. There is no "always".
-- With a note beside "Allow once" it does not run yet: the part reads your note, does what it says, and asks again.
+- With a note beside "Allow once" it does not run yet: the part reads your note, does what it says, and asks again. Words that you send together with the pick from the field below the thread count as a note, and so does a file.
 - "Deny" stops it. What you write beside it goes to the part.
-- A command that does not fit into the card stands in a file beside it. What cannot be seen, such as a hidden character or a long gap, is named.
+- A command that does not fit into the card stands in a file beside it. What cannot be seen, such as a hidden character or a long gap, is named. So is a rare letter, such as one of Arabic or an emoji, because it can be drawn so wide that it hides the end of the line.
 - Words to the main agent do not count, also when they say yes. Neither does the answer of another agent.
 - While the Inbox is off, the part waits. When a part is stopped or dropped, its card is taken back.
 - The main agent is your own session. What it asks a permission for, it asks in its own window.
