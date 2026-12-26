@@ -225,7 +225,7 @@ It holds for software. With `helpers = "none"`, the agent that you talk with doe
 | | `"yes"` | | It leaves the list by itself |
 | | `"no"` | | It stays |
 
-- **With every value, the copies are made.** The messages with their files, each as it was sent, and the sessions of Claude Code that worked on the thread, are copied into `saved/` in the folder of the thread, `~/.towpath/threads/<project>/<thread>/`. A program compares each copy with its original.
+- **With every value, the copies are made.** The messages with their files, each as it was sent, and the sessions of Claude Code and the conversations of agy that worked on the thread, are copied into `saved/` in the folder of the thread, `~/.towpath/threads/<project>/<thread>/`. A program compares each copy with its original.
 - **Nothing leaves your list unread.** While something in the conversation is unread, a question is open, or you pinned it or put it off, it stays. Read means that you marked it as read: only opening it is not enough for the Inbox. After that it leaves the list when a later thread starts or ends.
 - **Your words are never archived unseen.** When you write there, also while the agent writes its last message, an agent reads all of it first. That can be the agent of a later thread. A yes or a "thanks" lets the conversation go. Anything else keeps it in your list, for good when you ask for that, and you hear of it.
 - **When a copy fails,** the conversation stays, and the agent tells you.

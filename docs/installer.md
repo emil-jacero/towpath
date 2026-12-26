@@ -10,7 +10,7 @@ It lists what it will do and waits for your yes. It asks for no administrator pa
 
 ## What it needs
 
-Linux with systemd on an Intel or AMD processor, Docker that you may use without a password, and Claude Code, git, jq, python3, gh, curl and flock. `~/.local/bin` must be in your PATH. The lowest versions stand in [`installer/versions`](../installer/versions). It names what is missing or too old, and changes nothing then. With a git before 2.54 it installs and says so: a session of Towpath cannot push then.
+Linux with systemd on an Intel or AMD processor, Docker that you may use without a password, and Claude Code, git, jq, python3, gh, curl and flock. Antigravity (`agy`) is not needed. `~/.local/bin` must be in your PATH. The lowest versions stand in [`installer/versions`](../installer/versions). It names what is missing or too old, and changes nothing then. With a git before 2.54 it installs and says so: a session of Towpath cannot push then.
 
 ## The commands
 
@@ -45,6 +45,17 @@ Your messages stay in `~/.plannotator`. Before Plannotator changes its version t
 **The price of `DISABLE_TELEMETRY`:** Claude Code then also loses the features that it switches on from outside. These are `/ship`, `/steward`, `/import`, the large cloud review, and others in [its documentation](https://code.claude.com/docs/en/env-vars).
 
 **The price of the lock on Plannotator:** it makes no share links, reaches no phone outside your tailnet, and reads web pages itself instead of through the service Jina.
+
+### Where agy is installed
+
+| Where | What |
+| --- | --- |
+| `~/.gemini/config/skills` and `~/.gemini/config/agents` | The guides and the helper type |
+| `~/.gemini/config/hooks.json` | An entry `towpath`: its guards are asked before a command, a tool of a server and a helper. Your other hooks stay |
+| `~/.gemini/config/mcp_config.json` | An entry `plannotator-inbox`, when you have none. It is how `agy` in a terminal reaches the Inbox |
+| `~/.local/bin/towpath-agy` | The program that Plannotator runs in place of `agy` |
+
+A Plannotator that runs without knowing of `agy` is started again. `towpath remove` takes all of this out. **agy's usage reports stay on:** switch them off yourself, in its settings. When `agy` comes later, `towpath check` says so and `towpath install` adds it.
 
 ## How it is made
 
