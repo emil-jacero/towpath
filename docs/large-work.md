@@ -56,7 +56,7 @@ Name them in your idea, such as `/towpath-idea Lead the threads step-files and g
 
 ## When an agent stops
 
-A small program, the watcher, compares the list with what the agents do. When an agent stands still while its part is at work by the list, it tells the main agent within two minutes. An agent whose helper is at work does not count as standing still. The watcher does the same when a part waits for you and nothing is open for you any more, and when only the main agent can go on and does not. The part goes on from its files, with the same agent or a new one. When the main agent does not help either, the watcher writes to you, once.
+A small program, the watcher, compares the list with what the agents do. When an agent stands still while its part is at work by the list, it tells the main agent within two minutes. An agent that waits for its own helper or command does not count as standing still. When one of them works and writes nothing for an hour, the watcher tells the main agent once, and you only when the main agent does nothing about it. The watcher does the same when a part waits for you and nothing is open for you any more, and when only the main agent can go on and does not. The part goes on from its files, with the same agent or a new one. When the main agent does not help either, the watcher writes to you. It writes to you once about one part while the list shows the same state for that part.
 
 **After you closed the terminal of the main agent,** or the next day, type `/towpath-lead <name of the thread>` in a new session in the folder of the workspace. It goes on from the list.
 
@@ -100,6 +100,8 @@ The row of a part leaves the list when three things are true: the part is out or
 | The parts do not start before `/swarm` | Only you can begin a swarm, and without it nobody reaches them |
 | A permission question names no agent as its writer | Else your next plain reply in the thread would go to that part, and not to the main agent |
 | The watcher speaks behind the ghost, to the main agent by its name. So Plannotator counts it as a member of the swarm | What is written only to a thread goes to the agent that wrote there last, and in a trial that was a part. What is written only to a session can open a second row |
+| A helper or a command of an agent holds back only the report of its own stall, for an hour | A server that was left running must not hide that a part stands still |
+| You hear of one state of one part once, and the main agent of each new stall | A second message about the same state rarely tells you anything new |
 | An open question counts for the part that it belongs to | All parts share one thread. In a trial an old question of one part hid that another one stood still |
 | A note beside "Allow once" stops the command | It can be a condition, such as "but first tell part 3", and with a yes no word can reach the part |
 | No "always allow" on that card | It would last beyond the command that you read. In auto mode few cards come |

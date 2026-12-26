@@ -143,7 +143,7 @@ if a[0] == "--bg":
     print(f"backgrounded \u00b7 {id} \u00b7 {option('--name')}\n  claude agents             list sessions\n  claude stop {id}      stop this session")
 elif a[0] == "agents":
     assert a == ["agents", "--json", "--all"], a
-    print(json.dumps([{k: v for k, v in x.items() if k in ("id", "sessionId", "name", "status", "state", "cwd") and v is not None} for x in now.values()]))
+    print(json.dumps([{k: v for k, v in x.items() if k in ("id", "sessionId", "name", "status", "state", "cwd", "pid") and v is not None} for x in now.values()]))
 elif a[0] in ("stop", "respawn"):
     if a[1] not in now:
         sys.exit(f"No job matching '{a[1]}'")
@@ -1632,8 +1632,15 @@ def own_watcher():
     t.claude(c2={"status": "busy"}, c3={"status": None, "state": "done"})
     t.agent("own-3", id="own-3", session="own-3", thread={"id": "msg_1"}, state="working", run=None, blocked=None, last_seen_at=None)   # it wrote in the main thread, and is not the main agent
     t.until("one that has stopped", lambda: said("part 3 is designing", "it is stopped"))
-    t.claude(c3={"status": "busy"}, c4={"status": "idle"})
+    # one that says idle while a command runs under it works all the same
+    shell = subprocess.Popen(["bash", "-c", "bash -c 'sleep 600; :' shell-snapshots/x & wait"], start_new_session=True)
+    t.claude(c3={"status": "busy"}, c4={"status": "idle", "pid": shell.pid})
     t.agent("lch_0", state="idle")
+    time.sleep(1.5)
+    if said("part 4 is designing"):
+        wrong.append(f"a part whose command runs is called quiet: {said('part 4 is designing')}")
+    os.killpg(shell.pid, signal.SIGKILL)
+    shell.wait()
     t.until("one that rests", lambda: said("part 4 is designing", "it is idle"))
     now = t.claude()
     (t.home / "claude.json").write_text(json.dumps({k: v for k, v in now.items() if k != "c4"}))
@@ -1760,6 +1767,16 @@ def own_watcher():
     # the end
     for n in "1234":
         t.ok("out", "set", n, "state=out")
+    # the Inbox calls the main agent idle while it waits for a command of its own, and Claude Code says busy
+    started = t.claude()
+    (t.home / "claude.json").write_text(json.dumps({id: x | {"status": "idle"} for id, x in started.items()} | {"main": {"sessionId": "s-main", "status": "busy"}}))
+    t.agent("lch_0", state="idle")
+    time.sleep(1.5)
+    if said("the work is not ended"):
+        wrong.append("the main agent is called quiet although Claude Code says that it is busy")
+    now = t.claude()
+    (t.home / "claude.json").write_text(json.dumps({id: x for id, x in now.items() if id != "main"}))
+    t.until("the main agent rests by both", lambda: said("the work is not ended"))
     t.close()
     (t.home / "claude-down").touch()
     t.no("nobody knows whether they stopped", "end", says="the list of sessions cannot be read")
@@ -1771,8 +1788,182 @@ def own_watcher():
     t.until("the watcher ends", lambda: not program.watched(t))
 
 
+def long_waits():
+    """One that works and writes nothing for too long: the main agent hears of it once, and the person only when it does nothing"""
+    t = Try(own=True)
+    t.repos("greeter", "page", "bot")
+    t.session = "s-main"
+    t.inbox(swarm=True)
+    t.ok("make", "make", str(t.home / "text.md"), "approved=msg_yes")
+    t.agent("lch_0", id="lch_0", session="s-main", thread={"id": "msg_1"}, state="idle", run=None, blocked=None, last_seen_at=None)
+    records = t.home / ".claude/projects/x"
+    def wrote(name, ago):
+        file = records / f"{name}.jsonl"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.touch()
+        os.utime(file, (time.time() - ago,) * 2)
+    for name in ("own-1", "own-2", "own-1/subagents/agent-a"):
+        wrote(name, 0)
+    t.more = {"TOWPATH_WATCH": "1 10 2 600"}
+    for n in "12":
+        t.ok("start", "start", n)
+    for n in "12":
+        t.session = f"own-{n}"
+        t.ok("join", "join")
+    t.session = "s-main"
+    said = lambda *words: [x for x in t.inbox()["said"] if all(w in json.dumps(x) for w in words)]
+    person = lambda *words: [x for x in said(*words) if x["how"] == "person"]
+    wrote("own-1", 3600)   # its helper still writes
+    time.sleep(30)
+    if said("written nothing"):
+        wrong.append(f"a part whose helper writes is called quiet: {said('written nothing')}")
+    wrote("own-1/subagents/agent-a", 3600)
+    t.until("one that writes nothing for long", lambda: said("part 1 is designing", "written nothing"), 120)
+    t.until("the main agent did nothing, so the person hears of it", lambda: person("Part 1 stands still"), 120)
+    time.sleep(40)
+    if len(said("written nothing")) != 2:
+        wrong.append(f"a long wait is told more than once to each: {said('written nothing')}")
+    # the main agent looks at it, and finds nothing wrong
+    wrote("own-2", 3600)
+    t.until("the second one", lambda: said("part 2 is designing", "written nothing"), 120)
+    t.agent("lch_0", state="idle", last_seen_at="2099-01-01T00:00:00Z")
+    time.sleep(45)
+    if person("Part 2"):
+        wrong.append("the person hears of a long wait that the main agent has looked at")
+    # it goes on, and hangs another day: that is a new wait
+    wrote("own-2", 0)
+    time.sleep(30)
+    before = len(said("part 2 is designing", "written nothing"))
+    wrote("own-2", 3600)
+    t.until("a later wait of the same part", lambda: len(said("part 2 is designing", "written nothing")) > before, 120)
+    # the computer slept: what was written before it does not count from then
+    wrote("own-1", 0)
+    wrote("own-2", 0)
+    time.sleep(15)
+    pid = int((t.folder / "watch.lock").read_text().split()[0])
+    os.kill(pid, signal.SIGSTOP)
+    before = len(said("written nothing"))
+    for name in ("own-1", "own-2", "own-1/subagents/agent-a"):
+        wrote(name, 3600)
+    time.sleep(15)
+    os.kill(pid, signal.SIGCONT)
+    time.sleep(30)
+    if len(said("written nothing")) != before:
+        wrong.append(f"a computer that slept is called a long wait: {said('written nothing')[before:]}")
+    # the main agent itself, whom only the person can help then
+    t.ok("dropped", "set", "2", "state=dropped: x")
+    t.claude(c1={"status": "idle"})
+    started = t.claude()
+    os.kill(int((t.folder / "watch.lock").read_text().split()[0]), signal.SIGTERM)   # a new one, which knows of no sleep
+    t.until("it ends", lambda: not program.watched(t))
+    wrote("s-main", 3600)
+    (t.home / "claude.json").write_text(json.dumps(started | {"main": {"sessionId": "s-main", "status": "busy"}}))
+    t.agent("lch_0", state="idle", last_seen_at=None)
+    t.ok("a new watcher", "look")
+    t.until("a main agent that hangs", lambda: said("the main agent has waited"), 120)
+    t.until("and the person, because it cannot answer", lambda: person("The main agent stands still"), 120)
+    # what the watcher sends to a session that hangs is written down there, and is no sign that it does something
+    (records / "s-main.jsonl").write_text("".join(json.dumps({"type": kind, "timestamp": at}) + "\n" for kind, at in (("assistant", "2026-01-01T00:00:00Z"), ("queue-operation", "2099-01-01T00:00:00Z"))))
+    silent = program.program.of().last_record(records / "s-main.jsonl")
+    if silent > time.time() - 3600:
+        wrong.append(f"a message that arrived counts as something that the session did: {silent}")
+    (records / "s-main.jsonl").write_text("")   # from here on the time of the file counts again
+    wrote("s-main", 3600)
+    # a watcher that was started again does not tell the main agent of the same wait once more
+    before = len(said("the main agent has waited"))
+    os.kill(int((t.folder / "watch.lock").read_text().split()[0]), signal.SIGTERM)
+    t.until("it ends once more", lambda: not program.watched(t))
+    t.ok("one more watcher", "look")
+    time.sleep(30)
+    if len(said("the main agent has waited")) != before:
+        wrong.append("a new watcher tells the main agent of the same long wait again")
+    # a server that the main agent left running does not hold back what is said about a part
+    shell = subprocess.Popen(["bash", "-c", "bash -c 'sleep 900; :' shell-snapshots/x & wait"], start_new_session=True)
+    wrote("s-main", 0)
+    (t.home / "claude.json").write_text(json.dumps(started | {"main": {"sessionId": "s-main", "status": "idle", "pid": shell.pid}}))
+    wrote("own-1", 0)
+    t.ok("the part builds on", "set", "1", "state=waits for you: its plan")
+    time.sleep(15)   # the watcher sees that the stage is left
+    t.ok("and back", "set", "1", "state=designing")
+    heard = len(person("Part 1 stands still"))
+    t.claude(c1={"status": None, "state": "stopped"})
+    t.until("the person hears of a stopped part while a server of the main agent runs", lambda: len(person("Part 1 stands still")) > heard, 180)
+    # a part that waits for the person, with nothing open for them, and a server that it left running
+    wrote("own-1", 3600)
+    wrote("own-1/subagents/agent-a", 3600)
+    t.ok("it says that it waits", "set", "1", "state=waits for you: its result")
+    t.claude(c1={"status": "busy", "state": "working"})
+    t.until("one that waits for the person and hangs", lambda: said("part 1 is waits for you", "written nothing"), 120)
+    os.killpg(shell.pid, signal.SIGKILL)
+    shell.wait()
+    # every part is out or dropped, and the main agent hangs: it is told. It looks, writes, and the same command runs on: not told again
+    t.ok("stopped", "set", "1", "state=stopped: x")
+    wrote("own-1", 3600)
+    t.claude(c1={"status": "busy", "state": "working"})
+    time.sleep(30)
+    if said("part 1 is stopped", "written nothing"):
+        wrong.append("a part that is not at work is called quiet because something runs under it")
+    t.ok("out", "set", "1", "state=out")
+    t.claude(c1={"status": "idle"})
+    before = len(said("the main agent has waited"))
+    wrote("s-main", 3600)
+    (t.home / "claude.json").write_text(json.dumps(t.claude() | {"main": {"sessionId": "s-main", "status": "busy"}}))
+    t.until("a main agent that hangs at the end", lambda: len(said("the main agent has waited")) > before, 120)
+    wrote("s-main", 0)
+    time.sleep(30)
+    told = len(said("the main agent has waited"))
+    wrote("s-main", 3600)
+    time.sleep(30)
+    if len(said("the main agent has waited")) != told:
+        wrong.append("the main agent is told of the same wait again, after it had looked")
+
+
+def once_per_stage():
+    """The person hears of one part once while it stays in one stage, also from a watcher that was started again"""
+    t = Try(own=True)
+    t.repos("greeter", "page", "bot")
+    t.session = "s-main"
+    t.inbox(swarm=True)
+    t.ok("make", "make", str(t.home / "text.md"), "approved=msg_yes")
+    t.agent("lch_0", id="lch_0", session="s-main", thread={"id": "msg_1"}, state="idle", run=None, blocked=None, last_seen_at=None)
+    t.more = {"TOWPATH_WATCH": "1 10 2"}
+    t.ok("start", "start", "1")
+    t.session = "own-1"
+    t.ok("join", "join")
+    t.session = "s-main"
+    said = lambda *words: [x for x in t.inbox()["said"] if all(w in json.dumps(x) for w in words)]
+    person = lambda: [x for x in said("Part 1 stands still") if x["how"] == "person"]
+    log = lambda: (t.folder / "watch.log").read_text()
+    def works():
+        t.claude(c1={"status": "busy", "state": "working"})
+        time.sleep(40)   # long enough for the watcher to forget what it told the main agent
+    t.claude(c1={"status": None, "state": "stopped"})
+    t.until("the person hears of the first stall", person, 180)
+    works()
+    before = len(said("it is stopped"))
+    t.claude(c1={"status": None, "state": "stopped"})
+    t.until("the main agent still hears of each new stall", lambda: len(said("it is stopped")) > before, 120)
+    t.until("and the person is left alone", lambda: "has heard of this stage of part 1" in log(), 180)
+    works()
+    os.kill(int((t.folder / "watch.lock").read_text().split()[0]), signal.SIGTERM)
+    t.until("it ends", lambda: not program.watched(t))
+    t.claude(c1={"status": None, "state": "stopped"})
+    t.ok("a new watcher", "look")
+    t.until("it knows what the person was told", lambda: log().count("has heard of this stage of part 1") == 2, 180)
+    if len(person()) != 1:
+        wrong.append(f"the person hears {len(person())} times of one stage: {person()}")
+    t.ok("the next stage", "set", "1", "state=waits for you: its plan")
+    time.sleep(15)   # the watcher sees that the stage is left
+    t.ok("and back to work", "set", "1", "state=designing")
+    t.until("a stage that was left and entered again is a new one", lambda: len(person()) == 2, 180)
+
+
 def who_waits():
     """What of a part waits for the person, in a thread that all parts share"""
+    part = {"parts": {"1": {"agents": ["a"]}, "2": {"agents": ["b"]}}}
+    there = {"a": {"state": "working", "silent": program.LONG + 1}, "b": {"state": "working", "silent": 1}}
+    if program.waits_over(part, there, "msg_1") != {"2 long", "main long"}:   # also right after a sleep, when nothing counts as a long wait yet
+        wrong.append(f"a wait that goes on counts as over: {program.waits_over(part, there, 'msg_1')}")
     kept, n = {"sessions": {"s-main": "main", "own-1": "1", "own-2": "2"}}, iter(range(99))
     def agent(session, text, state=None, to=None, id=None, **file):
         return {"id": id or f"m{next(n)}", "author": {"kind": "agent", "session": session}, "body": text, "reply_to": to, "questions": [{"state": state, "prompt": "Which?", "sent_reply_id": "pick" if state == "sent" else None}] if state else [],
@@ -1970,6 +2161,18 @@ def watcher():
     # neither the main agent nor the person can be reached for a moment
     t.agent("lch_1", state="working", run=None)
     time.sleep(4)   # until the watcher has surely seen it work: else it stopped only once, and that was said
+    # the person has heard of this stage, and the main agent refuses: it hears of the stall later, and the person nothing more
+    before, told = len(said("part 1 is designing", "it is stopped")), len(said("Part 1 stands still"))
+    (t.home / "refuses").touch()
+    t.agent("lch_1", state="idle", run="stopped")
+    t.until("refused once more", lambda: (t.folder / "watch.log").read_text().count("refused:") > 2)
+    (t.home / "refuses").unlink()
+    t.until("the main agent hears of it after all", lambda: len(said("part 1 is designing", "it is stopped")) > before)
+    if len(said("Part 1 stands still")) != told:
+        wrong.append("the person hears twice of one stage, because the main agent refused")
+    t.agent("lch_1", state="working", run=None)
+    time.sleep(4)
+    (t.folder / "watch.told").unlink()   # as in a stage of which the person has not heard
     before = len(said("part 1 is designing", "it is stopped"))
     (t.home / "refuses").touch()
     (t.home / "mute").touch()
@@ -2044,7 +2247,7 @@ def watcher():
 
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPoolExecutor(8) as pool:
-    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (changes_of_specs,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (who_waits,), (rows_leave,))
+    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (changes_of_specs,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (long_waits,), (once_per_stage,), (who_waits,), (rows_leave,))
             if not sys.argv[1:] or job.__name__ in sys.argv[1:]]
     try:
         for job in jobs:

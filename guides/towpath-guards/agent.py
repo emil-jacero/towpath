@@ -14,6 +14,7 @@ import shlex
 import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -65,16 +66,55 @@ class ClaudeCode:
         raise Stop(f"the session {id} was started and is not in the list of Claude Code. It is stopped again")
 
     def all(self):
+        """By its short name each session in the background, and by its session id each one, also the others"""
         try:
-            return {s["id"]: s for s in json.loads(self.call("agents", "--json", "--all")) if s.get("id")}
+            return {key: s for s in json.loads(self.call("agents", "--json", "--all")) for key in (s.get("id"), s.get("sessionId")) if key}
         except (ValueError, TypeError, AttributeError) as e:
             raise Stop(f"claude agents gave something else than a list: {e}") from e
 
-    def states(self):
+    def states(self, there=None):
         """What each session does: working, idle, waiting for a permission, or stopped. One that is not there is gone. It is `status`
         that says it, also while a helper of the session works. `state` calls a session at rest "blocked" at times. Claude Code
         ends the program of a session that rests for long, and that counts as stopped"""
-        return {id: {None: "stopped", "busy": "working"}.get(s.get("status"), s.get("status")) for id, s in self.all().items()}
+        there = self.all() if there is None else there
+        commands = self.commands() if any(s.get("status") == "idle" for s in there.values()) else set()   # ps only when it can change something
+        return {id: "working" if s.get("status") == "idle" and s.get("pid") in commands else {None: "stopped", "busy": "working"}.get(s.get("status"), s.get("status")) for id, s in there.items()}
+
+    def commands(self):
+        """The processes under which a command of the Bash tool runs, also one in the background: its shell reads a file of
+        `shell-snapshots/` first. A second sign beside `busy`, for a session that would call itself idle meanwhile"""
+        try:
+            found = subprocess.run(["ps", "-ww", "-e", "-o", "ppid=,args="], capture_output=True, text=True, timeout=60).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return set()
+        return {int(line.split()[0]) for line in found.splitlines() if "shell-snapshots/" in line}
+
+    def silent(self, session):
+        """For how many seconds the session and its helpers have written nothing into their records, or None when there are none"""
+        projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+        written = []
+        for pattern in (f"*/{session}.jsonl", f"*/{session}/subagents/**/*.jsonl"):
+            for file in projects.glob(pattern):
+                try:
+                    written.append(self.last_record(file))
+                except OSError:
+                    pass
+        return max(0, time.time() - max(written)) if written else None
+
+    def last_record(self, file):
+        """When the session did something last. A message that arrives is written down also when nothing reads it, as one of the watcher
+        to a session that hangs, so that does not count. When the end of the file tells nothing, it is when it was written"""
+        with open(file, "rb") as records:
+            records.seek(max(0, file.stat().st_size - 262144))
+            lines = records.read().splitlines()
+        for line in reversed(lines):
+            try:
+                record = json.loads(line)
+                if record["type"] != "queue-operation":
+                    return datetime.fromisoformat(record["timestamp"].replace("Z", "+00:00")).timestamp()
+            except (ValueError, KeyError, TypeError, AttributeError):
+                pass
+        return file.stat().st_mtime
 
     def wake(self, id, seconds=40):
         """Starts a stopped one again in the same session, and says what it does then"""
