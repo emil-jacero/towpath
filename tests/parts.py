@@ -2139,6 +2139,17 @@ def one_press_the_old_way():
         wrong.append(f"the old way: of the parts, the conversation of the first one goes and the one with unread words stays: {t.gone_from_the_list('msg_part1')}, {t.gone_from_the_list('msg_part2')}. {out[-900:]}")
 
 
+def the_lead_is_woken():
+    """A main agent that was stopped, as the overview does after a long rest, is started again when a part writes to it"""
+    t = Two()
+    t.claude(m0={"status": None, "state": "stopped"})
+    t.session = t.claude()[t.of["1"][0]]["sessionId"]
+    t.ok("a part writes", "tell", "main", "BLOCKED: the page needs a word from you")
+    t.session = "s-main"
+    if t.claude()["m0"]["state"] == "stopped":
+        wrong.append("the lead is woken: the main agent stays stopped, and nobody reads what the part wrote")
+
+
 def refusals():
     t = Try(TEXT.replace("3. bot", "3. shop").replace("2. page", "2. ../page"))
     t.repos("greeter")
@@ -2317,7 +2328,7 @@ def watcher():
 
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPoolExecutor(8) as pool:
-    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (changes_of_specs,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (who_waits,), (rows_leave,), (one_press,), (kept_whole,), (pressed_late,), (by_the_setting,), (some_agents_stay,), (a_copy_fails,), (one_goes_on_alone,), (one_press_the_old_way,))
+    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (changes_of_specs,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (who_waits,), (rows_leave,), (the_lead_is_woken,), (one_press,), (kept_whole,), (pressed_late,), (by_the_setting,), (some_agents_stay,), (a_copy_fails,), (one_goes_on_alone,), (one_press_the_old_way,))
             if not sys.argv[1:] or job.__name__ in sys.argv[1:]]
     try:
         for job in jobs:
