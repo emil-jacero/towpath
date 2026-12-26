@@ -77,7 +77,7 @@ A small program, the watcher, compares the list with what the agents do. When an
 | Settings | The table [`[workspace]`](configuration.md#workspace) in `towpath.toml`, in the folder of the workspace |
 | How each agent was started | `agents/` in the thread folder of the main thread |
 
-After the end the agents, the watcher and the worktrees are gone. The branches and the thread folders stay. The main thread asks you once whether its conversation leaves your list, unless [`archive`](configuration.md#the-end-of-a-thread-kind) says it already.
+After the end the agents, the watcher and the worktrees are gone. The branches and the thread folders stay. The main thread asks you once, with one card, unless [`archive`](configuration.md#the-end-of-a-thread-kind) says it already. Your "Archive and close" covers the whole work: the main conversation, those that parts have of their own, and the agents of all of them.
 
 `guides/towpath-guards/parts.py` does all of this for the agents. Called with nothing, it prints what it can do. To see how a work stands in a terminal: `parts.py --thread <main thread> look`.
 

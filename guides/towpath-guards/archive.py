@@ -11,6 +11,7 @@
         no    leaves the conversation where it is, as without --archive
         What the person wrote and no agent has read or answered is printed first. Then the conversation stays, whatever counts
         An agent goes only when every thread that it worked on is archived. It goes last, with `claude rm` and no flag
+        In the main thread of a large work, all of this counts for the threads of its parts too
   … --row
         the conversation is the row of a part of a larger work: it stays while it is unread, and no agent is removed
   … --archive yes|ask --answer <id of the person's last message>
@@ -291,6 +292,29 @@ def copy_files(there, records, saved):
 
 # ---- the end of a thread
 
+def of_the_work(thread):
+    """The parts of a large work, when this is its main thread: the folder of each, and the conversation that it has of its own,
+    if any. A part that was dropped and goes on alone is none any more"""
+    try:
+        parts = json.loads((thread.at / "parts.json").read_text())["parts"]
+        return [(repo.Thread(".", mine["folder"]), None if mine.get("closed") else mine.get("inbox")) for _, mine in sorted(parts.items()) if mine.get("folder") and not mine.get("released")]
+    except FileNotFoundError:
+        return []
+    except (OSError, Stop, *STRANGE) as e:
+        raise Stop(f"the parts of {thread.at.name} cannot be read from parts.json: {e}") from e
+
+
+def gather_work(thread, there):
+    """Copies a thread, and with a main thread those of its parts. Gives back what went wrong, a line each"""
+    wrong = gather(thread, there)
+    try:
+        for part, _ in of_the_work(thread):
+            wrong += [f"the part {part.at.name}: {line}" for line in gather(part, None)]
+    except Stop as e:
+        wrong.append(str(e))
+    return wrong
+
+
 def gather(thread, there):
     """Copies everything about a thread into its folder. Gives back what went wrong, a line each"""
     saved, wrong, sessions = thread.at / "saved", [], noted_for(thread)
@@ -420,9 +444,42 @@ def is_archived(folder):
     return False
 
 
+def leave_as_a_part(thread, id):
+    """Whether the thread of a part can go with the work. Its own conversation, if it has one, is copied and archived first.
+    What the person wrote there and no agent has read keeps it, and so does what else they have open in it"""
+    if not id or in_the_main_thread(thread):
+        return True
+    try:
+        there = Conversation(id)
+        if there.state == "archived":
+            return True
+        if there.words() or there.holds(agreed=True):
+            print(f"The conversation of the part {thread.at.name} stays in the list, because the person has something in it. Its agent stays too")
+            return False
+        with contextlib.redirect_stdout(io.StringIO()):
+            wrong = gather(thread, there)
+        if wrong:
+            raise Stop("not everything was copied: " + "; ".join(wrong))
+        put_away(there)
+    except Stop as e:
+        if "thread_not_found" in str(e):   # deleted, so nothing of it is in the list
+            return True
+        print(f"The conversation of the part {thread.at.name} stays in the list: {e}")
+        return False
+    print(f"The conversation of the part {thread.at.name} is archived")
+    return True
+
+
 def close_agents():
-    """Takes the agents of the archived threads off the list, the one that runs this last. A refusal is told to the person"""
-    here = {os.path.realpath(thread.at): (thread, id) for thread, id in CLOSED}
+    """Takes the agents of the archived threads off the list, the one that runs this last. A refusal is told to the person.
+    A main thread takes its parts with it"""
+    closed = list(CLOSED)
+    for thread, id in CLOSED:
+        try:
+            closed += [(part, id) for part, own in of_the_work(thread) if leave_as_a_part(part, own)]
+        except Stop as e:
+            print(e)
+    here = {os.path.realpath(thread.at): (thread, id) for thread, id in closed}
     noted = notes()
     if not any(threads & set(here) for threads in noted.values()):
         return
@@ -506,7 +563,7 @@ def merged_by_hand(rows, but):
     listed, marked, noted = None, {noted[0] for _, noted, _ in marks() if noted}, notes()
     for thread, head, text, id in towpath_threads():
         row = rows.get(id)
-        if not row or row["state"] == "archived" or id in marked or id == but or "\n**Part of:**" in head or re.search(r"^\s*The thread is closed\.", text, re.M):
+        if not row or row["state"] == "archived" or id in marked or id == but or "\n**Part of:**" in head or (thread.at / "part-of.md").exists() or re.search(r"^\s*The thread is closed\.", text, re.M):
             continue
         if listed is None:
             try:
@@ -602,7 +659,7 @@ def end(name, conversation, wants, answer, row):
     for file, noted, _ in marks():   # what an earlier run wanted does not count any more
         if file.stem in (conversation, there and there.id) or noted and os.path.realpath(noted[1]) == os.path.realpath(thread.at):
             file.unlink()
-    wrong += gather(thread, there)
+    wrong += gather_work(thread, there)
     try:
         repo.close(".", name)
     except (Stop, OSError) as e:
@@ -682,7 +739,7 @@ def look_after(id, at, wants, told, closes):
     if not words and not agreed:   # the person set the question aside, and that is no yes
         return unmark(id)
     with contextlib.redirect_stdout(quiet):   # what was written after the end is copied too, also by its sessions
-        wrong = "".join(f"\nNOT COPIED: {line}" for line in gather(thread, there))
+        wrong = "".join(f"\nNOT COPIED: {line}" for line in gather_work(thread, there))
     if words:   # shown once. From here on it is archived only by the command that is printed, because the words can ask that it stays
         unmark(id)
         return shown(there, thread, wants, words) + wrong
