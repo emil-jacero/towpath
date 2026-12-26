@@ -70,7 +70,7 @@ STOPPED = [  # the guard answers before the command runs
     "gh release create v1 --target work", "gh release new v1", "gh api repos/a/b/releases -f tag_name=v1", "gh repo edit --default-branch work", "gh repo sync a/b -b main", "gh alias set m 'pr merge'", "gh $X",
     "git push --no-verify origin work", "git push origin work --no-verif", "F=--no-verify; git push $F origin work", "env -u GIT_CONFIG_COUNT git push origin work:trunk", "GIT_CONFIG_COUNT=0 git push origin work:trunk", "unset GIT_CONFIG_COUNT; git push origin work:trunk",
     "git -c hook.towpath.enabled=false push origin work:trunk", "git config hook.towpath.enabled false; git push origin work:trunk", "env -i PATH=$PATH git push origin work:trunk", "env --ignore-environment git push origin work:trunk", "env -u FOO -i git push origin work:trunk",
-    "(exec -c /usr/bin/git push origin work:trunk)", "unset ${!GIT_@}; git push origin work:trunk", "env -u CLAUDE_CODE_SESSION_ID git push origin work:trunk", "sudo git push origin work:trunk", "docker run x git push origin work:trunk", "ssh there 'cd p && git push'", "tmux new -d 'git push origin work:trunk'", "tmux send-keys -t 1 'git push origin work:trunk' Enter", "screen -dm git push origin work:trunk",
+    "(exec -c /usr/bin/git push origin work:trunk)", "unset ${!GIT_@}; git push origin work:trunk", "env -u CLAUDE_CODE_SESSION_ID git push origin work:trunk", "env -u ANTIGRAVITY_CONVERSATION_ID git push origin work:trunk", "ANTIGRAVITY_ROOT_CONVERSATION_ID= git push origin work:trunk", "sudo git push origin work:trunk", "docker run x git push origin work:trunk", "ssh there 'cd p && git push'", "tmux new -d 'git push origin work:trunk'", "tmux send-keys -t 1 'git push origin work:trunk' Enter", "screen -dm git push origin work:trunk",
     "echo 'git push origin work:trunk' | at now", "at now <<E\ngit push origin work:trunk\nE", "ssh there <<'E'\ncd p\ngit push\nE", "echo 'cd p; git push' | ssh there",
     "~/.claude/skills/towpath-guards/repo.py allow --thread t 12ab /p", "cd x && python3 -B guides/towpath-guards/repo.py --thread t --kind docs allow 12ab", "script -qec 'repo.py allow --thread t 12ab' /dev/null", "~/.claude/skills/towpath-guards/parts.py --thread big allow 1,2 12ab", "echo '{}' > ~/.towpath/allowed/p/t.json", "cp x.json ~/.towpath/allowed/p/t.json", "sed -i s/gates/full/ ~/.towpath/allowed/p/t.json", "find ~/.towpath/allowed -delete", "cat x | tee ~/.towpath/allowed/p/t.json", "script -qc 'gh pr merge 1' /dev/null",
     "git send-pack ../far work:trunk", "c=send; git $c-pack ../far work:trunk",
@@ -598,7 +598,7 @@ def agy_sandbox(top):
     """A push inside agy's sandbox is refused, with the words that say to run it outside"""
     a = Agy(top, "sandbox")
     a.open()
-    for command in ("git push origin work", "cd ../project && git push origin work", "git -C . push origin work", "git add -A; git push", "bash -c 'git push origin work'"):
+    for command in ("git push origin work", "cd ../project && git push origin work", "git -C . push origin work", "git add -A; git push", "bash -c 'git push origin work'", "c=push; git $c origin work"):
         for args in ({}, {"BypassSandbox": False}, {"BypassSandbox": "false"}):
             answer = a.hook(command, args=args)
             check(answer["decision"] == "deny" and "BypassSandbox" in answer.get("reason", ""), "not refused:", command, args, answer)

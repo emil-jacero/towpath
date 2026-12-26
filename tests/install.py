@@ -615,7 +615,7 @@ def complete_for_agy(home):
     assert "hooks:" not in helper.read_text().split("---")[1] and "name: towpath-worker" in helper.read_text(), "agy does not load a helper with hooks in its head"
     assert "run_command" in helper.read_text().split("---")[1], "agy gives a helper that names no tools no shell"
 
-    for tool in ("run_command", "call_mcp_tool", "invoke_subagent"):
+    for tool in ("run_command", "call_mcp_tool", "invoke_subagent", "manage_task"):
         asked_by_agy(home, tool, "", "go on", "nobody")
     guard = str(home.called / ".claude/skills/towpath-guards/agy-hook")
     command = read(home.gemini("hooks.json"))["towpath"]["PreToolUse"][0]["hooks"][0]["command"]

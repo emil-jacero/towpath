@@ -522,7 +522,7 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(errors="backslashreplace")   # words with a broken letter are shown all the same
     sys.stderr.reconfigure(errors="backslashreplace")
     os.umask(0o077)   # the copies hold all that was said
-    for name in ("PLANNOTATOR_SESSION_TAG", "PLANNOTATOR_SESSION_PROJECT", *repo.SESSION):
+    for name in ("PLANNOTATOR_SESSION_TAG", "PLANNOTATOR_SESSION_PROJECT", "PLANNOTATOR_ANTIGRAVITY_SESSION", *repo.SESSION):
         os.environ.pop(name, None)   # else the Inbox takes it that the agent has read what is only copied here
     try:
         sys.exit(1 if main(sys.argv[1:]) else 0)

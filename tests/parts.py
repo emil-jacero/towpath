@@ -12,6 +12,7 @@ Most jobs go the way of the works that began before that, because the Inbox star
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -2513,7 +2514,8 @@ def agy_watcher():
     need("agy: rests", lambda: state_of(t, 1) == "idle")
     as_part(t, first, "join")
     said = lambda *words: [x for x in t.inbox()["said"] if x["by"] == "towpath-watcher-msg_1" and all(w in json.dumps(x) for w in words)]
-    ask = lambda id: {"id": id, "author": {"kind": "agent", "session": first["session"]}, "body": "**Part 1:** which?", "created_at": "2099-01-01T00:00:00Z"}
+    box = first["env"]["PLANNOTATOR_ANTIGRAVITY_SESSION"]
+    ask = lambda id: {"id": id, "author": {"kind": "agent", "session": box}, "body": "**Part 1:** which?", "created_at": "2099-01-01T00:00:00Z"}
     reply = lambda id, to, words: {"id": id, "author": {"kind": "person"}, "body": words, "reply_to": to, "created_at": program.datetime.now().astimezone().isoformat()}
     got = lambda word: [p for p in prompts(t, first["session"]) if word in p["text"]]
     more = [ask("msg_q1"), reply("msg_a1", "msg_q1", "Swedish, please")]
@@ -2529,6 +2531,7 @@ def agy_watcher():
     need("agy: a stopped part is woken for the answer", lambda: got("msg_a2") or got("Danish, after all"))
     time.sleep(1.5)
     must("agy: once", len(got("msg_a2") or got("Danish, after all")) == 1, prompts(t))
+    must("agy: the main agent was told of an answer that the part got", not said("msg_a1") and not said("msg_a2"), said())
 
 
 def second_work(t):
@@ -2580,6 +2583,15 @@ def agy_listed():
     must("agents: and no other", state_of(t, 3) == "working", listed(t))
 
 
+def agy_change():
+    """A part that goes to the other program has its agy agent stopped first, so that two never write in one place"""
+    t = with_agy()
+    first = first_prompt(t, 1)
+    need("agy: rests, and never made its first call", lambda: state_of(t, 1) == "idle")
+    t.ok("agy: the part to Claude Code", "start", "1", "agent=claude-code")
+    must("agy: the agy agent of the part still runs beside the new one", not running(first["agy"]) and not any(running(u["pid"]) for u in units(t).values()), units(t))
+
+
 def agy_missing():
     """Where agy is signed out, too old or not there, `towpath agents --ready` says it in one line, and no part is started with it"""
     t = with_agy()
@@ -2615,10 +2627,10 @@ def agy_leads():
     t = with_agy()
     lead = "99999999-aaaa-4bbb-8ccc-dddddddddddd"
     t.session, t.unset = None, set()
-    t.more = t.more | {"ANTIGRAVITY_CONVERSATION_ID": lead, "ANTIGRAVITY_ROOT_CONVERSATION_ID": lead}
+    t.more = t.more | {"ANTIGRAVITY_CONVERSATION_ID": lead, "ANTIGRAVITY_ROOT_CONVERSATION_ID": lead, "PLANNOTATOR_ANTIGRAVITY_SESSION": "the-leads-name"}
     t.ok("lead: a part of Claude Code", "start", "3")
     env = t.claude()["c1"]["env"]
-    must("lead: the part of Claude Code would be taken for the lead", not {"ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_ROOT_CONVERSATION_ID"} & set(env), env)
+    must("lead: the part of Claude Code would be taken for the lead", not {"ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_ROOT_CONVERSATION_ID", "PLANNOTATOR_ANTIGRAVITY_SESSION"} & set(env), env)
     t.session = "own-1"
     t.more = {k: v for k, v in t.more.items() if not k.startswith("ANTIGRAVITY")}
     t.ok("lead: it joins", "join", says=["You are Part 3 in the swarm"])
@@ -2636,7 +2648,7 @@ def agy_reports():
     """An agy part joins and reports to the main agent with no card. All else about that command asks the person"""
     t = with_agy()
     tree = t.space / ".towpath/greetings/1/greeter"
-    first_prompt(t, 1)
+    env = first_prompt(t, 1)["env"]
     need("agy: rests", lambda: state_of(t, 1) == "idle")
     call = f"{PROGRAM} --thread {t.folder}"
 
@@ -2654,6 +2666,12 @@ def agy_reports():
         need("agy: rests", lambda: state_of(t, 1) == "idle")
         return card, got
 
+    ours = f"import json, sys; sys.dont_write_bytecode = True; sys.path.insert(0, {str(PROGRAM.parent)!r}); import agy_hook; print(json.dumps(agy_hook.git_variables()))"
+    ours = json.loads(subprocess.run([sys.executable, "-c", ours], env=env, capture_output=True, text=True, check=True, timeout=30).stdout)   # as the part's agy gives them to its hook
+    hooked = "export " + " ".join(f"{k}={shlex.quote(v)}" for k, v in ours.items()) + "; "   # as agy shows a command that the hook changed
+    must("agy: no card for a report that the hook changed", turn(f"{hooked}{call} join") == (False, "o-yes"))
+    turn(f"{hooked}rm -r build")
+    must("agy: the card shows what the hook put before the command", "rm -r build" in cards(t)[-1]["body"] and "GIT_CONFIG" not in cards(t)[-1]["body"], cards(t)[-1]["body"])
     for line in (f"{call} join", f"python3 {call} tell main 'ASK: which; one | (of two) > $(these) `here`?'", f'{call} tell main "my plan stands"'):
         must(f"agy: no card for {line}", turn(line) == (False, "o-yes"), line)
     for line in (f"{call} tell main x; rm -r build", f'{call} tell main "$(cat /etc/passwd)"', f"{call} tell main x > {t.home}/f", f"{call} tell main x\nrm -r build",
@@ -2662,7 +2680,7 @@ def agy_reports():
         must(f"agy: a card for {line}", turn(line) == (True, "o-no"), line)
 
 
-AGY_JOBS = (agy_reports, agy_start, agy_words, agy_permission, agy_stop_wake, agy_watcher, agy_listed, agy_missing, agy_leads)
+AGY_JOBS = (agy_reports, agy_start, agy_words, agy_permission, agy_stop_wake, agy_watcher, agy_change, agy_listed, agy_missing, agy_leads)
 
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPoolExecutor(8) as pool:

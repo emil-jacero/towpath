@@ -31,6 +31,8 @@ words = [w for w in sys.argv[2:] if w not in ("--json", "--all")]
 d = json.loads(at.read_text())
 with open(at.with_name("calls"), "a") as f:
     f.write(" ".join(words) + "\\n")
+if signs := sorted(n for n in os.environ if n.startswith(("PLANNOTATOR_ANTIGRAVITY", "PLANNOTATOR_SESSION", "ANTIGRAVITY_", "CLAUDE_CODE_SESSION"))):
+    at.with_name("as-the-agent").write_text(" ".join(signs))
 if d.get("broken") in words:
     sys.exit("not_found: it does not work today")
 if words[:2] == ["call", "read_thread"]:
@@ -650,8 +652,9 @@ def agy_runs_it(h):
     h.agy(AGY, "swap", "one of agy\n")
     for running in ({"ANTIGRAVITY_CONVERSATION_ID": AGY}, {"ANTIGRAVITY_CONVERSATION_ID": AGY_HELPER, "ANTIGRAVITY_ROOT_CONVERSATION_ID": AGY}):
         h.inbox(state="quiet")
-        code, out = h.run("--thread", "swap", "--messages", "msg_1", *YES, **running)
+        code, out = h.run("--thread", "swap", "--messages", "msg_1", *YES, **running, PLANNOTATOR_ANTIGRAVITY_SESSION=BOX)
         assert not code and h.copied(AGY) and h.state() == "archived", (running, out)
+        assert not (h.at / "as-the-agent").exists(), "the Inbox was read as the agent: " + (h.at / "as-the-agent").read_text()
     h.inbox(state="quiet")
     h.brain(AGY).unlink()
     code, out = h.run("--thread", "swap", "--messages", "msg_1", *YES, ANTIGRAVITY_CONVERSATION_ID=AGY)
