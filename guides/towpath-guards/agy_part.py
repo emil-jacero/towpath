@@ -11,6 +11,7 @@ import json
 import os
 import queue
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -22,10 +23,17 @@ GUARDS = Path(__file__).resolve().parent
 sys.path.insert(0, str(GUARDS))
 sys.dont_write_bytecode = True
 import agent   # noqa: E402
+import agy_hook   # noqa: E402
 import repo    # noqa: E402
 
-# What the hook of agy puts before each command for git. The card shows the command without it.
-PUT_BEFORE = re.compile(r"""\Aexport (?:GIT_CONFIG_(?:COUNT|KEY_\d+|VALUE_\d+)=(?:'(?:[^']|'"'"')*'|[\w@%+=:,./-]+) ?)+; """)
+# A command that the shell takes word for word: no second command, no substitution, nothing sent elsewhere
+PLAIN = re.compile(r"""(?:[\w./=:@%+, \t-]|'[^']*'|"[^"$`\\]*")+""")
+
+
+def unhooked(command):
+    """The command as the part wrote it: without what the hook of agy puts before it for git, and only exactly that"""
+    put = " ".join(f"{name}={shlex.quote(value)}" for name, value in agy_hook.git_variables().items())
+    return command.removeprefix(f"export {put}; ")
 
 
 class Gone(Exception):
@@ -75,6 +83,18 @@ class Part:
                     return None
                 return m.get("result") or {}
 
+    def reports(self, command):
+        """Whether the command only takes the part's name in the swarm, or tells the main agent something. That is what a part is
+        told to do, and each of these would else be a card for the person"""
+        if not PLAIN.fullmatch(command):
+            return False
+        words = shlex.split(command)
+        if words[:1] == ["python3"]:
+            del words[0]
+        skills = (GUARDS.parent, Path.home() / ".claude/skills", Path.home() / ".gemini/config/skills")
+        return (len(words) > 3 and os.path.isabs(words[0]) and os.path.realpath(words[0]) in {os.path.realpath(s / "towpath-guards/parts.py") for s in skills}
+                and words[1] == "--thread" and words[2] in (str(self.main), self.main.name) and (words[3:] == ["join"] or words[3:5] == ["tell", "main"] and len(words) == 6))
+
     def permission(self, asked):
         tool = asked.get("toolCall") or {}
         args = tool.get("args") or tool.get("rawInput") or {}
@@ -82,9 +102,11 @@ class Part:
         allowed, words = False, ""
         if name == "call_mcp_tool" and args.get("ServerName") == "plannotator-inbox":   # as for a part of Claude Code
             allowed = True
+        elif name == "run_command" and self.reports(unhooked(str(args.get("CommandLine")))):
+            allowed = True
         else:
             if name == "run_command":
-                given = {"command": PUT_BEFORE.sub("", str(args.get("CommandLine"))), "description": args.get("toolSummary")}
+                given = {"command": unhooked(str(args.get("CommandLine"))), "description": args.get("toolSummary")}
                 if str(args.get("BypassSandbox")).lower() == "true":
                     given["outside agy's sandbox"] = True
                 event = {"tool_name": "Bash", "tool_input": given, "cwd": args.get("Cwd") or self.tree}
@@ -103,7 +125,7 @@ class Part:
         options = {o.get("kind"): o.get("optionId") for o in asked.get("options") or []}
         pick = options.get("allow_once") if allowed else options.get("reject_once") or options.get("reject_always")
         if words and not allowed:   # agy takes no words with a no, so they are its next ones
-            agent.put(self.main, self.n, f"About {PUT_BEFORE.sub('', str(args.get('CommandLine') or name))[:300]!r}: {words}")
+            agent.put(self.main, self.n, f"About {unhooked(str(args.get('CommandLine') or name))[:300]!r}: {words}")
         return {"outcome": "selected", "optionId": pick} if pick else {"outcome": "cancelled"}
 
     def open(self):

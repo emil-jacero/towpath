@@ -2629,7 +2629,37 @@ def agy_leads():
     must("lead: the agy part would be taken for the lead", lead not in [first["env"].get("ANTIGRAVITY_CONVERSATION_ID"), first["env"].get("ANTIGRAVITY_ROOT_CONVERSATION_ID"), first["session"]], sorted(first["env"]))
 
 
-AGY_JOBS = (agy_start, agy_words, agy_permission, agy_stop_wake, agy_watcher, agy_listed, agy_missing, agy_leads)
+def agy_reports():
+    """An agy part joins and reports to the main agent with no card. All else about that command asks the person"""
+    t = with_agy()
+    tree = t.space / ".towpath/greetings/1/greeter"
+    first_prompt(t, 1)
+    need("agy: rests", lambda: state_of(t, 1) == "idle")
+    call = f"{PROGRAM} --thread {t.folder}"
+
+    def turn(line):
+        have, before = len(noted(t, "agy-outcomes")), len(cards(t))
+        (t.home / "ask").write_text(json.dumps(command(tree, line)))
+        t.ok("agy: a turn", "tell", "1", "go on")
+        need(f"agy: an answer or a card for {line}", lambda: len(noted(t, "agy-outcomes")) > have or len(cards(t)) > before)
+        time.sleep(0.4)
+        card = len(cards(t)) > before
+        if card:
+            answer(t, "Deny")
+            need("agy: the no", lambda: len(noted(t, "agy-outcomes")) > have)
+        got = noted(t, "agy-outcomes")[have]["optionId"]
+        need("agy: rests", lambda: state_of(t, 1) == "idle")
+        return card, got
+
+    for line in (f"{call} join", f"python3 {call} tell main 'ASK: which; one | (of two) > $(these) `here`?'", f'{call} tell main "my plan stands"'):
+        must(f"agy: no card for {line}", turn(line) == (False, "o-yes"), line)
+    for line in (f"{call} tell main x; rm -r build", f'{call} tell main "$(cat /etc/passwd)"', f"{call} tell main x > {t.home}/f", f"{call} tell main x\nrm -r build",
+                 f"{call} tell 3 x", f"{call} end", f"{PROGRAM} --thread other tell main x", f"/tmp/towpath-guards/parts.py --thread {t.folder} join",
+                 f"export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=x; {call} join"):
+        must(f"agy: a card for {line}", turn(line) == (True, "o-no"), line)
+
+
+AGY_JOBS = (agy_reports, agy_start, agy_words, agy_permission, agy_stop_wake, agy_watcher, agy_listed, agy_missing, agy_leads)
 
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPoolExecutor(8) as pool:
