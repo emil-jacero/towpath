@@ -221,15 +221,18 @@ It holds for software. With `helpers = "none"`, the agent that you talk with doe
 
 | Field | Values | Default | Description |
 | --- | --- | --- | --- |
-| `archive` | `"ask"` | yes | The last message asks whether the conversation leaves your list in the Plannotator Inbox |
-| | `"yes"` | | It leaves the list by itself |
-| | `"no"` | | It stays |
+| `archive` | `"ask"` | yes | After your last yes, a card asks: "Archive and close" or "Keep" |
+| | `"yes"` | | No card. It leaves the list by itself, and its agent too |
+| | `"no"` | | It stays, and so does the agent |
 
 - **With every value, the copies are made.** The messages with their files, each as it was sent, and the sessions of Claude Code that worked on the thread, are copied into `saved/` in the folder of the thread, `~/.towpath/threads/<project>/<thread>/`. A program compares each copy with its original.
-- **Nothing leaves your list unread.** While something in the conversation is unread, a question is open, or you pinned it or put it off, it stays. Read means that you marked it as read: only opening it is not enough for the Inbox. After that it leaves the list when a later thread starts or ends.
+- **"Archive and close" counts once the work is done.** The conversation leaves your list, also with the last message unread, and the agents that worked on the thread are taken off the list of `claude agents`. When the work is not done, nothing happens.
+- **It stays all the same** while you wrote something that no agent has read, also a note on the card, while something that you typed or commented is not sent, a question or a task is open, you pinned it or put it off, or a copy failed. It leaves when a later thread starts or ends and that is over.
+- **An agent goes only when every thread that it worked on is archived.** One with unsaved work stays, and you are told. One in a terminal window of yours is never removed. A removed one opens again with `claude --resume`.
 - **Your words are never archived unseen.** When you write there, also while the agent writes its last message, an agent reads all of it first. That can be the agent of a later thread. A yes or a "thanks" lets the conversation go. Anything else keeps it in your list, for good when you ask for that, and you hear of it.
-- **When a copy fails,** the conversation stays, and the agent tells you.
-- **A main thread with parts asks once,** for its own conversation and those of its parts. The value of the main thread counts for all of them.
+- **A main thread with parts asks once,** for its own conversation and those of its parts. The value of the main thread counts for all of them. The row of a finished part leaves on the way only when you have read it.
+- **A merge by your own hand is noticed** when the next thread starts or ends and no agent of the merged one is at work. Its agent is woken, does what is left, closes the thread and archives it. No card comes: your merge is the yes. The same happens when an agent merged and never got to the end. A "Keep" that you pressed before still holds, and with `archive = "no"` nobody is woken. When that agent is not in the list any more, you are told.
+- **What you write into a finished thread** is shown, once, to an agent of a thread that starts or ends after it. The Inbox has no reply box in an archived conversation: take it out of the archive to write. A removed agent does not come back.
 - **Archived is not deleted.** You find the conversation in the Inbox under the archived ones, and can open it again there.
 - **The copies hold all that was said and read in these sessions,** also what a program printed. They stay on this computer, and only your account can read them.
 

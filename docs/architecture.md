@@ -89,6 +89,9 @@ These limits keep a change in one place from spreading. The first one answers th
 | The computer, outside every project | The installed guides, forms, guards and tools | Until the next version |
 | The thread folder, outside every repo | The journal, the plan, evidence, reports and saved sessions of one thread | For good, because later analysis reads it |
 | `~/.towpath/to-archive/` | Which conversations of finished threads wait until the person has read or answered them | Until they are archived, or the person wants something else |
+| `~/.towpath/merged/` | For each merged thread that was left alone, what was done about it: its agent woken to finish it, or gone | Stays |
+| `~/.towpath/to-remove/` | Which agents of archived conversations were at work when they were to go | Until a later run has looked again |
+| `~/.towpath/after-the-end/` | For each archived conversation, how far what the person wrote there was shown | Stays |
 | `~/.towpath/allowed/`, outside every repo and thread folder | What the person allowed a thread by their press | Until the thread ends. Then it moves into the thread folder |
 | The project | Decisions, glossary, standards, how to start and try it, and its settings for Towpath. With OpenSpec also its specs, and one change for each piece of work | As long as the project |
 | This repo | The example recordings, all research and all experiments | For good |
@@ -191,7 +194,7 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | With `review = "automated"` the agent still asks when a fault is left, a point was not proved as the plan wants, or the result differs from the plan in what the person gets | The yes to the plan is the only one in this form. In a trial the agent brought out more than the plan held |
 | How many helpers work is a setting of its own with four steps, and the checks of Verify are the default | Fresh eyes find what the builder does not see. In one trial more helpers took longer and cost more, and the main conversation stayed smaller where helpers built |
 | A model or an effort that is named for a phase always means a helper | A running session cannot change its own model. Who wants no helper sets the name to `session` |
-| The copies at the end of a thread are always made, and `archive` says only whether the conversation leaves the list. One with something unread stays | Claude Code deletes old sessions. At `full`, the summary in the conversation is all that the person gets |
+| The copies at the end of a thread are always made, and `archive` says only whether the conversation leaves the list and its agents go. One with something unread stays, unless they agreed that it goes | Claude Code deletes old sessions. At `full`, the summary in the conversation is all that the person gets |
 | The plan is a form of our own, and OpenSpec changes hold the detail where a repo wants them. Not OpenSpec as the plan | The person approves something short, and it fits work that is not software. The repo still keeps what was asked and designed, and its specs follow |
 | Each piece has a change of its own, written just before it is built | It rests on what is there, and not on a guess |
 | Ship archives the changes, before the person reviews. Not Build, and not after the yes | Until then a repair corrects the open change. The yes holds for one exact version, and an archive afterwards would make another one |

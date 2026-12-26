@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""The agents of the parts: how one is started, woken and stopped, and what it does now. `parts.py` uses it, nobody calls it.
+"""The agents: how one is started, woken, stopped and taken off the list, and what it does now. `parts.py` and `archive.py`
+use it, nobody calls it.
 
-This is the only place that knows the program behind an agent. Another program gets a class of its own with the same four
+This is the only place that knows the program behind an agent. Another program gets a class of its own with the same
 calls, and its name in KINDS. Today there is Claude Code, and nothing else was tried.
 
 An agent gets the rights that the person's own rules give, in auto mode. It never gets the mode that skips permissions. What
 needs a permission goes through permission.py into the main thread.
 """
+import contextlib
 import json
 import os
 import re
@@ -25,6 +27,27 @@ ASKS = Path(__file__).resolve().parent / "permission.py"
 OF_THE_CALLER = re.compile(r"CLAUDECODE|CLAUDE_(PID|EFFORT)|CLAUDE_CODE_(SESSION|CHILD|ENTRYPOINT|EXECPATH|MESSAGING|STARTER|SSE).*|AI_AGENT|PLANNOTATOR_(SESSION|LAUNCH).*")
 
 SECRET = re.compile(r"KEY|TOKEN|SECRET|PASSW|CREDENTIAL|AUTH")   # what is written down holds none of these
+
+
+def apart(work):
+    """Runs `work` in a process that is not below this one, and gives back its words. It goes on also when this process is ended
+    with everything below it"""
+    heard, said = os.pipe()
+    if not (between := os.fork()):
+        try:
+            os.close(heard)
+            os.setsid()
+            if not os.fork():   # the one between ends at once, so the other one hangs below nothing of ours
+                nothing = os.open(os.devnull, os.O_RDWR)
+                for stream in (0, 1, 2):   # nobody waits for it, and it can write after this process is gone
+                    os.dup2(nothing, stream)
+                os.write(said, (work() or "").encode("utf-8", "replace"))
+        finally:
+            os._exit(0)
+    os.close(said)
+    os.waitpid(between, 0)
+    with os.fdopen(heard, "rb") as words:
+        return words.read().decode("utf-8", "replace")
 
 
 class ClaudeCode:
@@ -76,6 +99,25 @@ class ClaudeCode:
         ends the program of a session that rests for long, and that counts as stopped"""
         return {id: {None: "stopped", "busy": "working"}.get(s.get("status"), s.get("status")) for id, s in self.all().items()}
 
+    def note(self, id):
+        """What Claude Code notes about one in the background. Nothing when that cannot be read"""
+        file = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "jobs" / id / "state.json"
+        try:
+            return dict(json.loads(file.read_text()))
+        except (OSError, ValueError, TypeError):
+            return {}
+
+    def unchecked(self, id):
+        """Whether a stopped one would go on in the mode that skips every permission check. When its note cannot tell, it would.
+        A program starts no such one"""
+        flags = self.note(id).get("respawnFlags")
+        return not isinstance(flags, list) or any("bypassPermissions" in str(f) or "dangerously-skip-permissions" in str(f) for f in flags)
+
+    def going(self, id):
+        """Whether one that runs has something of its own going on while it rests, such as a timer, a command or a helper"""
+        pending = self.note(id).get("inFlight")
+        return isinstance(pending, dict) and any(pending.get(what) for what in ("tasks", "queued", "drainableMonitors", "kinds"))
+
     def wake(self, id, seconds=40):
         """Starts a stopped one again in the same session, and says what it does then"""
         self.call("respawn", id)
@@ -83,6 +125,24 @@ class ClaudeCode:
         while (now := self.states().get(id, "gone")) in ("stopped", "gone") and time.time() < end:
             time.sleep(1)
         return now
+
+    def remove(self, id, refused=None):
+        """Takes a session off the list, with its own worktree when nothing in that is unsaved. Gives back why it was refused,
+        and hands that to `refused` too. No flag that discards work is ever given.
+
+        It can be the session that runs this. Claude Code then ends it with all that it started, `claude rm` among them, and at
+        times before that is done. So a process that is not below this one makes the call, and `refused` runs there"""
+        def work():
+            try:
+                self.call("rm", id)
+            except Exception as e:  # noqa: BLE001  whatever it is, the session is not known to be gone
+                with contextlib.suppress(Stop):
+                    if id not in self.all():   # another run was quicker
+                        return ""
+                if refused:
+                    refused(str(e))
+                return str(e) or type(e).__name__
+        return apart(work) or None
 
     def stop(self, id):
         for _ in range(20):

@@ -38,7 +38,7 @@ They stand in [`guides/towpath-guards/`](../guides/towpath-guards/) and are inst
 
 **`repo.py`** reads `towpath.toml`, for the guides and for `pre-push.py`, so that the two cannot understand the file differently. It lays over it what a thread wants to be different, and keeps what the person pressed for. It also brings finished work out, as the next part says.
 
-**`archive.py`** is run by Ship at the end of a thread, and by the guides when a new one starts. It copies the sessions of the thread and its conversation into `saved/`, compares each copy with its original, and archives the conversation when that is wanted. What the person wrote and no agent has answered it shows to the agent, and never weighs it itself. A copy is never replaced by one that lacks something, and nothing is deleted. The sessions are those that `repo.py settings --thread` noted, and those that wrote in the conversation. [What it does with each value](configuration.md#the-end-of-a-thread-kind) stands in the reference.
+**`archive.py`** is run by Ship at the end of a thread, and by the guides when a new one starts. It copies the sessions of the thread and its conversation into `saved/`, compares each copy with its original, and archives the conversation when that is wanted. What the person wrote and no agent has answered it shows to the agent, and never weighs it itself. A copy is never replaced by one that lacks something, and no message or session is deleted. After your yes it also takes the agents of the thread off the list with `claude rm`, which removes an agent's own worktree only when nothing in it is unsaved. The sessions are those that `repo.py settings --thread` noted, and those that wrote in the conversation. [What it does with each value](configuration.md#the-end-of-a-thread-kind) stands in the reference.
 
 **`permission.py`** is a hook of the agents that do the parts of a large work, and of no other session. Claude Code calls it when a command needs a permission. It sends a card into the main thread, reads it back, and takes it back when it does not show exactly this command with the two choices. Then it waits for the person's pick. An answer of another agent, a closed card, or a fault of its own: the command does not run. [What the person sees](large-work.md#how-it-goes) stands with the large work. [`tests/permission.py`](../tests/permission.py) tries each way in which it must not allow.
 
@@ -138,6 +138,9 @@ Settings of git that somebody hands to Claude Code in the variables `GIT_CONFIG_
 | Only a new tag, and only on work of the main branch | Moving a tag changes what others already have. A tag on unmerged work would publish what nobody approved |
 | What the person types with `!` in a session of Towpath is stopped like a push of the agent | Git cannot tell the two apart, and their own terminal is always free |
 | The agent may replace its own commits on its own branch, also by force | What counts is whether this computer has seen the work that goes away |
+| What becomes of a finished thread is asked with a card of two choices after the last yes, and a program reads the press | A question in a sentence was passed by. A program still acts on a press that comes after the agent has ended |
+| A merged thread that was left alone is finished by its own agent, which a program wakes. No card: the merge is the yes | The person wants it finished and archived. A "Keep" that was pressed before holds, and so does what they write afterwards |
+| A program starts no agent that skips every permission check, also not to finish a thread | Nobody watches what it does then |
 
 ## Open points
 
