@@ -63,8 +63,8 @@ A small program, the watcher, compares the list with what the agents do. When an
 ## What it needs
 
 - The Inbox of Plannotator must run, with swarms switched on under Settings, Capabilities. The agents are reached through it, so the parts do not work without it.
-- The agents have to be Claude Code, because Towpath starts them itself. What is special to Claude Code stands in one file, `agent.py`, so that another one can be added. Codex 0.179 was tried on 2026-12-23 while Plannotator still started the agents: it read the guides, but it could not do a part.
-- The parts run in the auto mode of Claude Code, with your own rules and Towpath's guards. They never get the mode that skips permissions, also when Plannotator is set to give that to its agents.
+- The agents are Claude Code or [Antigravity](agy.md#large-work), because Towpath starts them itself. What is special to each stands in one file, `agent.py`, so that another one can be added. Codex 0.179 was tried on 2026-12-23 while Plannotator still started the agents: it read the guides, but it could not do a part.
+- The parts run in the auto mode of their program, with your own rules and Towpath's guards. They never get the mode that skips permissions, also when Plannotator is set to give that to its agents.
 - Your approval counts for a version. The rules of each repo about review and shipping hold for its parts too, and no setting of the workspace loosens them.
 
 ## Where things are
@@ -76,6 +76,7 @@ A small program, the watcher, compares the list with what the agents do. When an
 | The journal, plan and reports of a part | `~/.towpath/threads/<repo>/<main thread>-<number>/` |
 | Settings | The table [`[workspace]`](configuration.md#workspace) in `towpath.toml`, in the folder of the workspace |
 | How each agent was started | `agents/` in the thread folder of the main thread |
+| What each agent does now, of every large work | `towpath agents` |
 
 After the end the agents, the watcher and the worktrees are gone. The branches and the thread folders stay. The main thread asks you once whether its conversation leaves your list, unless [`archive`](configuration.md#the-end-of-a-thread-kind) says it already.
 

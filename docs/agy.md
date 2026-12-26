@@ -21,7 +21,20 @@ A thread stands in files, so either program can go on with it. Type the command 
 | Helpers | The type `towpath-worker`, as in Claude Code. Its guards come from the hook |
 | Usage reports | No program can switch them off. Do it once, in agy's settings |
 
+## Large work
+
+A part, or the lead of a [large work](large-work.md), can be `agy`. Say it in your words, such as "let the second part be done by Antigravity"; the lead starts it with `parts.py start <n> agent=antigravity`. Without it a part is Claude Code.
+
+| | For a part of agy |
+| --- | --- |
+| How it runs | A unit of your systemd holds `towpath-agy part`, which talks to `agy acp`. So it goes on when the lead's session ends |
+| Words to it | They wait in a file of the main thread until its turn has ended, because nothing else wakes it |
+| Your permission | The same card as for a part of Claude Code. Its two calls to the lead, `join` and `tell main`, need none |
+| A model and an effort | `opus` and `sonnet` are taken over where agy offers them, `max` as `xhigh`. Else agy keeps its own |
+
+`towpath agents` lists the agents of the parts of both programs, with `--json` for a program. `towpath agents --stop <id>` stops one of agy, and a word to the part starts it again.
+
 ## Open points
 
-- **Large work** with parts that agy does.
-- **A model and an effort for each helper,** as `towpath.toml` names them for Claude Code. agy knows `inherit`, `flash` and `pro`.
+- **A model for each helper,** as `towpath.toml` names them for Claude Code. agy knows `inherit`, `flash` and `pro`.
+- **A large work with a part of each program,** run with real agents. Stand-ins try it, and the trial of 2026-12-26 had an agy lead and one agy part.
