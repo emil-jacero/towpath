@@ -2,7 +2,8 @@
 """The program in the middle between Plannotator and agy, installed as `towpath-agy`.
 
   agy.py acp [...]   hands each line on between its caller and `agy acp`, puts the session into auto mode, and adds the
-                     folder of the threads to what agy may write, which else asks for each file there
+                     folder of the threads to what agy may write, which else asks for each file there. The caller's Inbox
+                     server is left out where agy's own settings name it too
   agy.py [...]       becomes `agy` with the same words
 
 Plannotator starts `agy acp` and sets no mode, and there agy asks before each command. So the answer about a new, loaded or
@@ -23,6 +24,8 @@ OPENS = ("session/new", "session/load", "session/resume")
 MODE_WAITS = 10   # seconds for agy to take the mode
 ENDS = 3          # seconds for agy to end by itself, before it is made to
 THREADS = Path.home() / ".towpath/threads"   # not all of ~/.towpath: what the person allowed stands there too
+CONFIG = Path.home() / ".gemini/config/mcp_config.json"
+INBOX = "plannotator-inbox"
 
 
 def found():
@@ -39,6 +42,20 @@ def message(line):
     except ValueError:
         return {}
     return said if isinstance(said, dict) else {}
+
+
+def once(said):
+    """A request for a session without the caller's Inbox server, where agy's own settings name the same one, else None.
+    agy would have it twice. Its own one gets the variables of agy, so it is left out only when agy has those of the caller's"""
+    try:
+        own = json.loads(CONFIG.read_text())["mcpServers"][INBOX]
+        if own.get("disabled") or own["args"] != ["inbox", "mcp"] or os.path.basename(own["command"]) != "plannotator":
+            return None
+        servers = said["params"]["mcpServers"]
+        left = [s for s in servers if not (s["name"] == INBOX and all(os.environ.get(v["name"]) == v["value"] for v in s.get("env") or []))]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return None if len(left) == len(servers) else said | {"params": said["params"] | {"mcpServers": left}}
 
 
 def dies_with_us():
@@ -79,6 +96,8 @@ class Between:
                 m = message(line)
                 if m.get("method") in OPENS:
                     self.opens[m.get("id")] = (m.get("params") or {}).get("sessionId")
+                    if changed := once(m):
+                        line = json.dumps(changed).encode() + b"\n"
                 self.agy(line)
             self.child.stdin.close()
         except (OSError, ValueError):   # agy is gone

@@ -14,8 +14,8 @@
         looks after the conversations of finished threads: archives what was read meanwhile, and prints what the person wrote
 
 When a copy fails, the conversation stays. Words of the person are shown to you and never weighed here. A copy is never
-replaced by one that lacks something: then the earlier one stays beside it. Nothing is deleted, not at Claude Code and not
-in the Inbox. The session that runs this is copied up to that moment.
+replaced by one that lacks something: then the earlier one stays beside it. Nothing is deleted, not at Claude Code, not at
+agy and not in the Inbox. The session that runs this is copied up to that moment.
 """
 import contextlib
 import hashlib
@@ -36,6 +36,7 @@ from repo import Stop
 
 SESSIONS = Path(os.environ.get("TOWPATH_SESSIONS") or repo.ROOT / "sessions")
 CLAUDE = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+AGY = Path.home() / ".gemini/antigravity-cli/brain"   # a folder for each conversation of agy
 WAITING = repo.ROOT / "to-archive"
 RUNNING = repo.session()
 STRANGE = (KeyError, TypeError, IndexError, AttributeError, ValueError)   # an answer of the Inbox in a shape that is not known here
@@ -87,9 +88,19 @@ def noted_for(thread):
     return {name for name, threads in notes().items() if os.path.realpath(thread.at) in threads}
 
 
-def writers(messages):
-    """The sessions of Claude Code that wrote in a conversation"""
-    return {name for m in messages if m["author"].get("host") == "claude-code" and re.fullmatch(r"[\w-]+", name := m["author"].get("session") or "")}
+def writers(there):
+    """The sessions that wrote in a conversation of the Inbox: of Claude Code, and conversations of agy. The Inbox knows an agent of
+    agy by a name of its own, and only the message that started the agent says which conversation of agy that is"""
+    messages = [*there.messages, *there.records.values()]
+    started = {m["launch"].get("session"): m["launch"].get("session_ref") for m in messages if (m.get("launch") or {}).get("agent") == "antigravity"}
+    found = set()
+    for author in (m["author"] for m in messages):
+        host, name = author.get("host"), author.get("session") or ""
+        if host == "antigravity":
+            name = started.get(name) or (name if re.fullmatch(r"[\w-]+", name) and (AGY / name).is_dir() else "")
+        if host in ("claude-code", "antigravity") and re.fullmatch(r"[\w-]+", name):
+            found.add(name)
+    return found
 
 
 def is_there(path):
@@ -100,12 +111,36 @@ def is_there(path):
         return False
 
 
+def copy_conversation(name, saved):
+    """What copy_session does, for a conversation of agy: one file holds what was said"""
+    log = AGY / name / ".system_generated/logs/transcript.jsonl"
+    try:
+        if is_there(log):
+            copy(log, saved / f"{name}.jsonl")
+            return 1, True, []
+    except OSError as e:
+        return 0, False, [f"{log}: {e.strerror or e}"]
+    return 0, False, [f"the session {name}: it runs this, and {log} is not there"] if name == RUNNING else []
+
+
+def is_agys(name):
+    """Whether the session is a conversation of agy. One that cannot be looked at counts as one, so that it is named"""
+    try:
+        return is_there(AGY / name)
+    except OSError:
+        return True
+
+
 def copy_session(name, saved):
     """Copies one session with its helpers and outputs. Gives back how many files, whether its main file was there, and what went wrong"""
+    if is_agys(name):
+        return copy_conversation(name, saved)
     wrong, count, places, main = [], 0, [], False
     fault = lambda e: wrong.append(f"{e.filename}: {e.strerror or e}")
     try:
         folders = sorted(p for p in CLAUDE.iterdir() if p.is_dir())
+    except FileNotFoundError:   # only agy ran here so far
+        folders = []
     except OSError as e:
         return 0, False, [f"the session {name}: {e.filename}: {e.strerror}"]
     for folder in folders:   # a folder that cannot be looked into may hold it, and that is no session that is gone
@@ -273,7 +308,7 @@ def gather(thread, there):
             print(f"Copied: {copy_files(there, records, saved)} files of the conversation")
         except (Stop, OSError, *STRANGE) as e:
             wrong.append(f"the messages: {e}")
-        sessions |= writers(there.messages)
+        sessions |= writers(there)
     for session in sorted(sessions):
         count, main, bad = copy_session(session, saved)
         wrong += bad
@@ -281,7 +316,7 @@ def gather(thread, there):
             print(f"Copied: the session {session}, {count} files")
         elif not bad:
             kept = (saved / f"{session}.jsonl").exists()
-            print(f"Claude Code has deleted the session {session}. " + ("The earlier copy stays" if kept else "There is no copy of it") + (f". Copied: {count} files of its helpers and outputs, which were left" if count else ""))
+            print(f"{'agy' if is_agys(session) else 'Claude Code'} has deleted the session {session}. " + ("The earlier copy stays" if kept else "There is no copy of it") + (f". Copied: {count} files of its helpers and outputs, which were left" if count else ""))
     if not sessions:
         print("No session is known that worked on this thread, so none was copied")
     return wrong
@@ -289,7 +324,7 @@ def gather(thread, there):
 
 def belongs(thread, there):
     """Whether the conversation is the one of the thread. A wrong id would archive another one"""
-    wrote, noted = writers(there.messages), notes()
+    wrote, noted = writers(there), notes()
     if wrote & noted_for(thread) or of_a_part(thread) == there.id:
         return True   # else the names have to do, as for a thread from before the notes
     return not any(noted.get(name) for name in wrote) and there.about.get("name") == thread.at.name and there.about.get("project") == thread.at.parent.name

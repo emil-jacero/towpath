@@ -263,7 +263,25 @@ def other_words(c):
     assert c.lines.get(timeout=5) == "got typed\n"
 
 
-CHECKS = [(a_new_session, {}), (a_loaded_session, {}), (a_resumed_session, {}), (mode_refused, {"how": "refuses"}), (no_session, {"how": "no-session"}),
+def one_inbox_server(c):
+    """Where agy's own settings name the Inbox server, the caller's copy of it is left out, so that agy does not have it twice.
+    It stays when those settings name something else, have it switched off, or agy does not have the variables of the caller's copy"""
+    config = c.at / ".gemini/config/mcp_config.json"
+    config.parent.mkdir(parents=True)
+    own = {"command": "/somewhere/plannotator", "args": ["inbox", "mcp"]}
+    other = {"name": "other", "command": "x", "args": [], "env": []}
+    box = lambda value: {"name": "plannotator-inbox", "command": "/somewhere/plannotator", "args": ["inbox", "mcp"], "env": [{"name": "KEPT", "value": value}]}
+    cases = [(own, "as it was", ["other"]), (own, "not agy's", ["plannotator-inbox", "other"]), (own | {"disabled": True}, "as it was", ["plannotator-inbox", "other"]),
+             ({"command": "something-else", "args": []}, "as it was", ["plannotator-inbox", "other"]), (None, "as it was", ["plannotator-inbox", "other"])]
+    for i, (entry, value, left) in enumerate(cases):
+        config.write_text(json.dumps({"mcpServers": {"plannotator-inbox": entry} if entry else {}}))
+        for method in ("session/new", "session/load"):
+            c.ask(f"{method}-{i}", method, sessionId="from-before", cwd=str(c.at), mcpServers=[box(value), other])
+            got = [m for m in map(json.loads, c.heard()) if m.get("id") == f"{method}-{i}"][0]["params"]
+            assert [s["name"] for s in got["mcpServers"]] == left and got["cwd"] == str(c.at), (entry, value, got)
+
+
+CHECKS = [(one_inbox_server, {}), (a_new_session, {}), (a_loaded_session, {}), (a_resumed_session, {}), (mode_refused, {"how": "refuses"}), (no_session, {"how": "no-session"}),
           (a_long_line, {}), (agy_ends, {}), (caller_leaves, {}), (stopped, {"how": "stays"}), (other_words, {})]
 
 
