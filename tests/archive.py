@@ -1285,6 +1285,17 @@ def no_card_wanted(h):
     assert asks_for_a_card(out), "an ordinary one: " + out
 
 
+def part_gets_no_card(h):
+    """A thread that was there before and is a part now is sent no card when its pull request is merged: the work asks once, in its main thread"""
+    h.inbox(name="1. greeter: greets", messages=[{"id": "m1", "author": {"kind": "agent", "name": "An agent"}, "body": "You do a part"}])
+    h.journal(messages="Plannotator Inbox, msg_12")   # the conversation from before, which parts.py left alone
+    (h.thread / "part-of.md").write_text("# This thread is a part of a larger work\n\n**Part of:** part 1 of the main thread /x. What is different\n**Messages:** Plannotator Inbox, msg_1. The conversation that the journal names is the one from before\n")
+    h.runs(MINE, status=None)
+    h.pulls(laundry="MERGED")
+    for out in (h.later(), another_ends(h)):
+        assert "swap" not in out and "card" not in out.lower(), out
+
+
 def github_down(h):
     """When GitHub does not answer, no thread is named, and what waits is looked after all the same. Later it is noticed"""
     h.other_thread()
@@ -1401,7 +1412,7 @@ def old_words_are_left(h):
     assert "| The page is white." in out and "Are you done" not in out, out
 
 
-LATE = [old_words_are_left, pressed_days_later, kept_days_later, work_not_done, merged_by_hand, noticed_at_an_end, pull_request_forms, not_all_merged, still_at_work, no_card_wanted, github_down, words_in_an_archived_thread, archived_by_hand, not_words_of_theirs, only_towpath_threads, words_are_not_lost]
+LATE = [old_words_are_left, pressed_days_later, kept_days_later, work_not_done, merged_by_hand, noticed_at_an_end, pull_request_forms, not_all_merged, still_at_work, no_card_wanted, part_gets_no_card, github_down, words_in_an_archived_thread, archived_by_hand, not_words_of_theirs, only_towpath_threads, words_are_not_lost]
 
 
 CHECKS = [typed_with_the_press, press_as_a_row, card_pressed, press_nobody_got, card_keep, card_open, newest_card, not_the_card, pressed_and_written, pressed_and_held, pressed_and_pinned, pressed_not_copied, yes_removes, yes_in_an_answer, removes_nothing, whose_agent, terminal_window, two_threads, two_threads_after_clear, other_without_conversation, running_last, removal_refused, ends_with_its_agent, removes, in_the_main_thread, of_an_agent, yes_in_words, still_waits, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders, *LATE]
