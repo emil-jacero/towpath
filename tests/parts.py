@@ -268,12 +268,16 @@ class Try:
         (self.home / "text.md").write_text(text)
         self.list, self.session = self.folder / "parts.md", "s-main"
 
+    alone = False   # the session runs in a sandbox of a cluster
+
     def call(self, *words, at=None):
         if words[0] == "make" and len(words) == 2:
             words = (*words, "approved=msg_yes")
         env = {"PATH": f"{self.home / 'bin'}:{os.environ['PATH']}", "HOME": str(self.home), "GIT_CONFIG_GLOBAL": str(self.home / "gitconfig"), "TOWPATH_WATCH": "0.1 0.5 2"}
         if self.session:
             env |= {"CLAUDE_CODE_SESSION_ID": self.session, "PLANNOTATOR_SESSION_TAG": f"claude-code:{self.session}", "PLANNOTATOR_SESSION_PROJECT": "x"}
+        if self.alone:
+            env["TOWPATH_ALONE"] = "1"
         done = subprocess.run([PROGRAM, "--thread", "greetings", *words], cwd=at or self.home, env={k: v for k, v in (env | self.more).items() if k not in self.unset}, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
         kept = self.folder / "parts.json"
         if words[0] == "make" and not self.own and kept.exists():   # as a work looks that began before Towpath started the agents
@@ -410,6 +414,10 @@ def sh(folder, text):
 def a_whole_work():
     t = Try()
     t.no("no list yet", "show", says="has no list yet")
+    t.alone = True
+    t.no("parts in a sandbox", "make", str(t.home / "text.md"), "approved=msg_yes", says="where one agent works on one thread")
+    t.no("an agent in a sandbox", "start", "1", says="Only the page of Towpath starts agents there")
+    t.alone = False
     t.ok("make", "make", str(t.home / "text.md"), says=["with 4 parts"])
     t.expect("a part without a state begins with its design", 2, "designing", [1])
     t.no("a second list", "make", str(t.home / "text.md"), says="there is a list already")

@@ -1,0 +1,104 @@
+diff --git a/manifests/ate-install/ate-api-server.yaml b/manifests/ate-install/ate-api-server.yaml
+index 9195e4d4..3de21d7f 100644
+--- a/manifests/ate-install/ate-api-server.yaml
++++ b/manifests/ate-install/ate-api-server.yaml
+@@ -153,7 +153,17 @@ spec:
+         # the kind overlay). ate-api-server exits if ATE_STORAGE_BACKEND is
+         # set on it.
+         - name: ATE_STORAGE_BACKEND
+-          value: "gcs"
++          value: "s3"
++        - name: AWS_S3_USE_PATH_STYLE
++          value: "true"
++        - name: AWS_ENDPOINT_URL
++          valueFrom: {secretKeyRef: {name: towpath-s3, key: AWS_ENDPOINT_URL}}
++        - name: AWS_REGION
++          valueFrom: {secretKeyRef: {name: towpath-s3, key: AWS_REGION}}
++        - name: AWS_ACCESS_KEY_ID
++          valueFrom: {secretKeyRef: {name: towpath-s3, key: AWS_ACCESS_KEY_ID}}
++        - name: AWS_SECRET_ACCESS_KEY
++          valueFrom: {secretKeyRef: {name: towpath-s3, key: AWS_SECRET_ACCESS_KEY}}
+         - name: ATE_API_ACTOR_JWT_ISSUER
+           valueFrom:
+             configMapKeyRef:
+diff --git a/manifests/ate-install/atelet.yaml b/manifests/ate-install/atelet.yaml
+index 9bb96013..a80f5785 100644
+--- a/manifests/ate-install/atelet.yaml
++++ b/manifests/ate-install/atelet.yaml
+@@ -227,7 +227,17 @@ spec:
+         # storage settings of its own and exits if ATE_STORAGE_BACKEND is set
+         # on it.
+         - name: ATE_STORAGE_BACKEND
+-          value: "gcs"
++          value: "s3"
++        - name: AWS_S3_USE_PATH_STYLE
++          value: "true"
++        - name: AWS_ENDPOINT_URL
++          valueFrom: {secretKeyRef: {name: towpath-s3, key: AWS_ENDPOINT_URL}}
++        - name: AWS_REGION
++          valueFrom: {secretKeyRef: {name: towpath-s3, key: AWS_REGION}}
++        - name: AWS_ACCESS_KEY_ID
++          valueFrom: {secretKeyRef: {name: towpath-s3, key: AWS_ACCESS_KEY_ID}}
++        - name: AWS_SECRET_ACCESS_KEY
++          valueFrom: {secretKeyRef: {name: towpath-s3, key: AWS_SECRET_ACCESS_KEY}}
+         # On GCS each transfer runs on a token scoped to its actor, from the
+         # credential exchange the control sidecar serves on the ate-api-server
+         # Service. The plugin derives the exchange's address and certificate
+@@ -264,8 +274,6 @@ spec:
+         # plugin (mounted read-only below) rather than a cloud SDK compiled into
+         # atelet, so the same atelet authenticates to Artifact Registry on GKE
+         # and to ECR on EKS.
+-        - --image-credential-provider-config=/run/image-credential-provider/config.yaml
+-        - --image-credential-provider-bin-dir=/run/image-credential-provider/bin
+         - --grpc-server-cred-bundle=/run/podidentity.podcert.ate.dev/credential-bundle.pem
+         - --client-ca-certs=/run/podidentity.podcert.ate.dev/trust-bundle.pem
+         - --ateapi-ca-file=/run/servicedns.podcert.ate.dev/trust-bundle.pem
+@@ -384,12 +392,6 @@ spec:
+         - name: host-dev
+           mountPath: /host/dev
+           readOnly: true
+-        - name: image-credential-provider-bin
+-          mountPath: /run/image-credential-provider/bin
+-          readOnly: true
+-        - name: image-credential-provider-config
+-          mountPath: /run/image-credential-provider/config.yaml
+-          readOnly: true
+         - name: kube-api-access
+           mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+           readOnly: true
+@@ -435,14 +437,6 @@ spec:
+       # node's other kubelet-installed binaries -- the plugin contract is
+       # directory-scoped, so a narrower mount would have to hard-code the
+       # provider name and give up being cloud-agnostic.
+-      - name: image-credential-provider-bin
+-        hostPath:
+-          path: /home/kubernetes/bin
+-          type: DirectoryOrCreate
+-      - name: image-credential-provider-config
+-        hostPath:
+-          path: /etc/srv/kubernetes/cri_auth_config.yaml
+-          type: FileOrCreate
+       # Identity for mutual TLS with the ate-apiserver. atelet is not behind a
+       # Service, so it uses a podidentity (SPIFFE) cert rather than a servicedns
+       # serving cert (which requires DNS SANs it would not have); the
+diff --git a/manifests/ate-install/base/kustomization.yaml b/manifests/ate-install/base/kustomization.yaml
+index a472aefa..1854a1e6 100644
+--- a/manifests/ate-install/base/kustomization.yaml
++++ b/manifests/ate-install/base/kustomization.yaml
+@@ -32,6 +32,5 @@ resources:
+   - ../ate-controller.yaml
+   - ../atelet.yaml
+   - ../atenet-router.yaml
+-  - ../atenet-router-monitoring.yaml
+   - ../ate-otel-config.yaml
+   - ../ate-system-networkpolicies.yaml
+diff --git a/manifests/ate-install/postgres/postgres.yaml b/manifests/ate-install/postgres/postgres.yaml
+index b40b3c97..8b6a939c 100644
+--- a/manifests/ate-install/postgres/postgres.yaml
++++ b/manifests/ate-install/postgres/postgres.yaml
+@@ -256,4 +256,4 @@ spec:
+           # PANIC that drops every connection. Size also scales provisioned
+           # IOPS/throughput on PD-backed storage classes. The kind overlay
+           # shrinks this claim back down.
+-          storage: 500Gi
++          storage: 10Gi

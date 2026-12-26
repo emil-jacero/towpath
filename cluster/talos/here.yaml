@@ -1,0 +1,21 @@
+# Only for a node in Docker on this computer.
+#
+# Without the kernel module br_netfilter an answer between two pods of one node does not find its way back.
+apiVersion: v1alpha1
+kind: KubeProxyConfig
+config:
+  nftables: {masqueradeAll: true}
+  iptables: {masqueradeAll: true}
+---
+# The node sees the disk of the whole computer. When that is nearly full, the node would throw out its pods.
+apiVersion: v1alpha1
+kind: KubeletConfig
+config:
+  evictionHard: {imagefs.available: "1%", nodefs.available: "1%", memory.available: 100Mi}
+  imageGCHighThresholdPercent: 100
+---
+apiVersion: v1alpha1
+kind: RegistryMirrorConfig
+name: localhost:5005
+endpoints:
+- url: http://10.78.0.250:5000

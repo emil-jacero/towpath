@@ -2309,6 +2309,9 @@ def main(words):
     number = len(plain) == 1 and plain[0].isdigit()
     if what in ("make", "set", "add", "take", "agree", "start", "alone", "check", "button", "out", "end"):
         thread.only_main()
+    if what in ("make", "start") and os.environ.get("TOWPATH_ALONE"):
+        raise Stop("Not done: this session runs in a sandbox of a cluster, where one agent works on one thread. Only the page of Towpath starts agents there. "
+                   "Propose to the person to begin with one part as this thread, and to start a thread on the page for each of the others")
     if what == "show" and not rest:
         show(thread)
     elif what == "make" and len(plain) == 1 and set(named) <= {"approved", "questions"}:

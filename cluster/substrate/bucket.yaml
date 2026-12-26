@@ -1,0 +1,29 @@
+# The bucket for the sessions that sleep, and the login to it: once for the job that makes the bucket, once for Substrate.
+apiVersion: v1
+kind: Namespace
+metadata: {name: storage, labels: {pod-security.kubernetes.io/enforce: privileged}}
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: login, namespace: storage}
+data: {AWS_ENDPOINT_URL: ${endpoint}, AWS_REGION: ${region}, AWS_ACCESS_KEY_ID: ${key}, AWS_SECRET_ACCESS_KEY: ${secret}}
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: towpath-s3, namespace: ate-system}
+data: {AWS_ENDPOINT_URL: ${endpoint}, AWS_REGION: ${region}, AWS_ACCESS_KEY_ID: ${key}, AWS_SECRET_ACCESS_KEY: ${secret}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: bucket, namespace: storage}
+spec:
+  backoffLimit: 20
+  template:
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      containers:
+      - name: bucket
+        image: ${aws_image}
+        envFrom: [{secretRef: {name: login}}]
+        command: [sh, -c, "aws s3api head-bucket --bucket ${bucket} || aws s3api create-bucket --bucket ${bucket} || { sleep 3; exit 1; }"]

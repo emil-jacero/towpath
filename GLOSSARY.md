@@ -98,6 +98,24 @@ _Avoid_: Capture, logger
 The program that puts Towpath and its Plannotator on a computer, in a fixed version. It asks for a lowest version of what the computer brings itself.
 _Avoid_: Setup, plugin
 
+### In a cluster
+
+**Sandbox**:
+The closed place in which one thread runs in a cluster: its session, its repos, its Inbox and its terminal. It holds no token, and goes when the thread is closed.
+_Avoid_: Actor, container, pod
+
+**Project**:
+In a cluster, the repos that a thread gets into its folder, and the GitHub account that it acts as. Everywhere else the word has its usual meaning.
+_Avoid_: Workspace
+
+**Manager**:
+The program that starts the sandboxes, puts them to sleep and wakes them, and shows the page.
+_Avoid_: Controller, operator
+
+**Place**:
+What a session needs to work: room for one sandbox on the server. A session without one sleeps, or waits.
+_Avoid_: Worker, slot
+
 ### What is kept
 
 **Thread folder**:

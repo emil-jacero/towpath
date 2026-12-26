@@ -1,0 +1,13 @@
+/* GoTTY brings the styles of Bootstrap along, and they come last. So the bar names everything that they would change. */
+html,body{height:100%}
+body{display:flex;flex-direction:column;overflow:hidden;background:#000!important}
+header.bar{flex:none;min-height:48px;padding:5px 60px 5px 12px;flex-wrap:nowrap;font:15px/1.45 "IBM Plex Sans",system-ui,sans-serif;color:var(--ink)}
+header.bar a{flex:none;padding:6px 12px;border:1px solid var(--line);border-radius:8px;font-size:14px;color:var(--ink);text-decoration:none}
+header.bar b,header.bar .m{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header.bar b{font-weight:600;flex:0 1 auto}
+header.bar .m{flex:0 2 auto}
+#wait{flex:none;color:#cfc1ad;padding:14px;margin:0;font:15px/1.45 "IBM Plex Sans",system-ui,sans-serif}
+#terminal{flex:1;min-height:0;height:auto;width:100%;background:#000}
+/* Where it stands by itself it covers what the session writes. */
+#gotty-theme-btn{top:7px!important;bottom:auto!important;right:12px!important}
+#gotty-theme-picker{top:52px!important;bottom:auto!important;max-height:calc(100% - 64px);overflow:auto}

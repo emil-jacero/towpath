@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Towpath</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="#threads"><span>T</span>Towpath</a>
+  <nav class="nav"><a href="#threads">Threads</a><a href="#projects">Projects</a><a href="#settings">Settings</a></nav>
+  <div class="places" id="places"></div>
+</header>
+<p class="alarm" id="alarm" role="status" hidden></p>
+<main>
+  <section class="panel needs" id="needs" hidden><header><h2></h2><button class="btn" type="button" id="copy">Copy the command</button></header><ul></ul><pre></pre></section>
+  <section class="page" id="threads">
+    <section class="panel">
+      <header><h2>Start a thread</h2></header>
+      <form id="start">
+        <div class="two">
+          <select name="project" aria-label="Project" required></select>
+          <select name="model" aria-label="Model">
+            <option value="">Claude Code's own choice</option>
+            <option value="opus">Opus</option>
+            <option value="sonnet">Sonnet</option>
+            <option value="haiku">Haiku</option>
+          </select>
+        </div>
+        <textarea name="idea" aria-label="Idea" placeholder="What do you want to have at the end?" required></textarea>
+        <button class="btn pri">Start</button>
+      </form>
+      <p class="wrong" id="start-wrong" role="alert"></p>
+    </section>
+    <section class="panel"><header><h2>Threads</h2><span id="threads-count"></span></header><div id="threads-list"></div></section>
+  </section>
+
+  <section class="page" id="projects">
+    <section class="panel">
+      <header><h2>Projects</h2><a class="btn" href="/projects.yaml" download>Export</a><a class="btn pri" href="#add">Add a project</a></header>
+      <div id="projects-list"></div>
+    </section>
+  </section>
+
+  <section class="page" id="project">
+    <section class="panel">
+      <header><h2 id="project-title"></h2><span id="project-sub"></span></header>
+      <div class="newer" id="newer" hidden></div>
+      <form id="project-form" class="fields">
+        <label id="project-name">Name<input name="name" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="63" placeholder="my-project" required></label>
+        <label>GitHub account<select name="account"></select></label>
+        <fieldset><legend>Repos <span class="m">each lies in a folder of its own, side by side</span></legend><div id="repos"></div>
+          <button class="btn" type="button" id="add-repo">Add a repo</button></fieldset>
+        <div class="do"><button class="btn pri">Save</button><button class="btn" type="button" id="undo">Undo</button></div>
+      </form>
+      <p class="wrong" id="project-wrong" role="alert"></p>
+    </section>
+    <section class="panel" id="found"><header><h2>What a session can do there</h2><span id="found-at"></span><button class="btn" type="button" id="again">Look again</button></header><div id="found-list"></div></section>
+    <section class="panel" id="project-threads"><header><h2>Threads</h2></header><div id="project-threads-list"></div></section>
+    <section class="panel" id="remove"><header><h2>Remove from Towpath</h2><button class="btn" type="button" id="remove-it">Remove</button></header><span class="m" id="remove-why"></span></section>
+  </section>
+
+  <section class="page" id="settings">
+    <section class="panel">
+      <header><h2>Accounts</h2><span>a token goes in here once and is never shown again</span></header>
+      <div id="accounts"></div>
+      <form id="token" class="fields" hidden>
+        <label><b id="token-for"></b><span class="m" id="token-how"></span><input name="token" type="password" autocomplete="off" required></label>
+        <div class="do"><button class="btn pri">Keep it</button><button class="btn" type="button" id="token-no">Cancel</button></div>
+      </form>
+      <p class="wrong" id="token-wrong" role="alert"></p>
+      <p><button class="btn" type="button" id="add-account">Add a GitHub account</button></p>
+    </section>
+    <section class="panel" id="computers" hidden>
+      <header><h2>Your other Inboxes</h2><span>their threads stay there, and whoever holds this cluster can read and answer them</span></header>
+      <div id="computers-list"></div>
+      <form id="computer" class="fields">
+        <label>Code of the other computer<span class="m">Give this command there. The code holds for 10 minutes: <code>plannotator inbox link --offer --tailscale</code></span><input name="code" type="password" autocomplete="off" placeholder="plannotator://link?…" required></label>
+        <div class="do"><button class="btn pri">Link</button></div>
+      </form>
+      <p class="wrong" id="computer-wrong" role="alert"></p>
+    </section>
+    <section class="panel"><header><h2>This install</h2></header><dl class="kv" id="about"></dl><p class="m">Set where Towpath was installed, not here.</p></section>
+  </section>
+</main>
+<dialog id="sure"><p id="sure-words"></p><form method="dialog"><button class="btn" value="">Cancel</button><button class="btn pri" value="yes" id="sure-yes"></button></form></dialog>
+</body>
+</html>

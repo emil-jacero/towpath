@@ -1,0 +1,27 @@
+# Stands in for a storage like S3, in a throwaway cluster on this computer. Its login is no secret: no sandbox gets there.
+apiVersion: v1
+kind: Namespace
+metadata: {name: storage, labels: {pod-security.kubernetes.io/enforce: privileged}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: s3, namespace: storage}
+spec: {selector: {app: s3}, ports: [{port: 9000}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: s3, namespace: storage}
+spec:
+  selector: {matchLabels: {app: s3}}
+  strategy: {type: Recreate}
+  template:
+    metadata: {labels: {app: s3}}
+    spec:
+      securityContext: {runAsUser: 0, runAsGroup: 0}
+      containers:
+      - name: s3
+        image: ${storage_image}
+        env: [{name: RUSTFS_ADDRESS, value: ":9000"}, {name: RUSTFS_VOLUMES, value: /data}, {name: RUSTFS_ACCESS_KEY, value: towpath-here}, {name: RUSTFS_SECRET_KEY, value: towpath-here}]
+        volumeMounts: [{name: data, mountPath: /data}]
+      # On the disk of the node: a restart of the node begins a new pod, with new empty folders.
+      volumes: [{name: data, hostPath: {path: /var/local/towpath/storage, type: DirectoryOrCreate}}]

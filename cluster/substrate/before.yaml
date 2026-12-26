@@ -1,0 +1,27 @@
+# What must be there before Substrate: its namespace, with the rights that Talos does not give by itself, and places on
+# the disk of the node for its database and for Towpath.
+apiVersion: v1
+kind: Namespace
+metadata: {name: ate-system, labels: {pod-security.kubernetes.io/enforce: privileged}}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: substrate-db}
+spec:
+  capacity: {storage: 10Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef: {namespace: ate-system, name: data-postgres-0}
+  local: {path: /var/mnt/substrate-db}
+  nodeAffinity: {required: {nodeSelectorTerms: [{matchExpressions: [{key: kubernetes.io/os, operator: In, values: [linux]}]}]}}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: towpath-data}
+spec:
+  capacity: {storage: 10Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  claimRef: {namespace: towpath, name: data}
+  local: {path: /var/mnt/towpath-data}
+  nodeAffinity: {required: {nodeSelectorTerms: [{matchExpressions: [{key: kubernetes.io/os, operator: In, values: [linux]}]}]}}

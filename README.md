@@ -24,12 +24,15 @@ Work that is too large for one thread, or that goes across several repos, gets [
 
 In such a session, [small programs](docs/guards.md) save work that git does not hold yet, and leave merges, releases and pushes to the main branch to you, unless the repo's own file `towpath.toml` says that the agent does them, or you allow it to one thread with a button. It also says how you review finished work, which model builds, and how many helpers the agent uses. Type `/towpath-setup` in a repo to get such a file, or to look after the one that is there. [The reference](docs/configuration.md) has every setting.
 
+To run the sessions in sandboxes on a server, or for a trial in a throwaway cluster on your own computer, see [Towpath in a cluster](docs/in-a-cluster.md).
+
 ## Layout
 
 | Folder | What it holds |
 | --- | --- |
 | `guides/` | What the agent reads: one folder for each phase, `towpath-lead/` for large work, `towpath-setup/` for the settings of a repo, `towpath-forms/`, the helper `towpath-worker.md`, and the programs in `towpath-guards/`. All of it gets installed. |
 | `installer/` | The command `towpath`, the versions, and the image of Plannotator. |
+| `cluster/` | Towpath in a Kubernetes cluster: the command that makes one, the two images, the manager, and the program inside a sandbox. |
 | `examples/` | Small projects with a recorded thread, to try the guides on. Whoever writes guides does not open an `answers/` folder in it. |
 | `evals/` | The script that runs a phase on an example. |
 | `tests/` | The tests of the programs. |

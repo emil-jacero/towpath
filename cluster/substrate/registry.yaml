@@ -1,0 +1,32 @@
+# Holds our images until they are public. Only a cluster at Hetzner has it. Its address is fixed, because the node and
+# Substrate have to know it without the names of the cluster.
+apiVersion: v1
+kind: Namespace
+metadata: {name: registry, labels: {pod-security.kubernetes.io/enforce: privileged}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: registry, namespace: registry}
+spec: {clusterIP: 10.96.5.5, selector: {app: registry}, ports: [{port: 5000}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: registry, namespace: registry}
+spec:
+  selector: {matchLabels: {app: registry}}
+  strategy: {type: Recreate}
+  template:
+    metadata: {labels: {app: registry}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsUser: 0, seccompProfile: {type: RuntimeDefault}}
+      containers:
+      - name: registry
+        image: ${registry_image}
+        ports: [{containerPort: 5000}]
+        securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+        resources: {requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 512Mi}}
+        readinessProbe: {httpGet: {path: /v2/, port: 5000}, periodSeconds: 5}
+        volumeMounts: [{name: data, mountPath: /var/lib/registry}]
+      # On the disk of the node: a restart of the node begins a new pod, with new empty folders.
+      volumes: [{name: data, hostPath: {path: /var/local/towpath/registry, type: DirectoryOrCreate}}]

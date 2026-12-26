@@ -104,6 +104,12 @@ CASES = [
     ("an issue without a place", '[workspace]\nlist = "issue"\n', "default", IS_WORKSPACE, ['"issue" needs `place`']),
     ("a store in the form of a repo", '[workspace]\nlist = "store"\nplace = "house/plans"\n', "default", IS_WORKSPACE | {"workspace.place": "house/plans"}, ['"store" needs `place`']),
     ("workspace is no table", "workspace = 1\n" + LOOSE, "default", IS_LOOSE | SLOW | IS_WORKSPACE, ["workspace: it has to be a table"]),
+    ("a command for the cluster", LOOSE + '[cluster]\nsetup = "mise install"\n', "default", IS_LOOSE | {"cluster.setup": "mise install"}, []),
+    ("a cluster with nothing in it", "[cluster]\n", "default", {}, []),
+    ("mistakes in a cluster leave all else alone", LOOSE + '[cluster]\nsetup = ["mise", "install"]\nimage = "x"\n', "default", IS_LOOSE, ["cluster.setup", "cluster.image"]),
+    ("an empty command", '[cluster]\nsetup = " "\n', "default", {}, ["cluster.setup"]),
+    ("autonomy in a cluster", LOOSE + '[cluster]\nautonomy = "full"\n', "default", IS_LOOSE | SLOW, ["cluster.autonomy"]),
+    ("cluster is no table", 'cluster = "mise install"\n' + LOOSE, "default", IS_LOOSE | SLOW, ["cluster: it has to be a table"]),
     ("a kind that does not exist", LOOSE + DOCS, "dcos", CAREFUL | SLOW | {"ship.way": "pull-request"}, ['names no kind of work "dcos"']),
     *((f"autonomy = {v}", f'[default]\nautonomy = "{v}"\n' + LOOSE, "default", IS_LOOSE | {"autonomy": v}, []) for v in ("phases", "gates", "design", "full")),
     ("a kind takes autonomy from the default", '[default]\nautonomy = "full"\n' + DOCS, "docs", {"autonomy": "full"}, []),
@@ -294,6 +300,27 @@ def drafts(top):
     return wrong
 
 
+def commands(top):
+    """The command for a cluster is printed as it stands on the main branch, because a program runs it"""
+    wrong = []
+    for name, text, says in (
+        ("one line", '[cluster]\nsetup = "mise install"\n', "mise install\n"),
+        ("several lines", "[cluster]\nsetup = \"\"\"\nset -e\necho 'a  b'\n\"\"\"\n", "set -e\necho 'a  b'\n"),
+        ("no file", None, ""),
+        ("no command", LOOSE, ""),
+        ("a mistake elsewhere", '[default]\nautonomy = "x"\n[cluster]\nsetup = "true"\n', "true\n"),
+        ("no text", "[cluster]\nsetup = 1\n", None),
+        ("another name", '[cluster]\nset-up = "true"\n', None),
+        ("no TOML", '[cluster\nsetup = "true"\n', None),
+    ):
+        project = put(top / f"command {name}", text)
+        (project / "towpath.toml").write_text('[cluster]\nsetup = "from this branch"\n')
+        done = subprocess.run([PROGRAM, "setup"], cwd=project, capture_output=True, text=True, timeout=60)
+        if done.stdout != (says or "") or bool(done.returncode) != (says is None) or says is None and "Not understood" not in done.stderr or says is not None and done.stderr:
+            wrong.append(f"a command for a cluster: {name}: {done}")
+    return wrong
+
+
 def reference(top):
     """Whether docs/configuration.md names each field, value and default of the program, and no other"""
     spec = importlib.util.spec_from_file_location("repo", PROGRAM)
@@ -316,17 +343,17 @@ def reference(top):
                     defaults[f"{table}.{field}"] = default.replace("`", "").strip('"').replace("[]", "none")
                 elif default == "yes":
                     defaults[f"{table}.{field}"] = values.strip('`"')
-    kinds = {"a list of texts": "list of patterns", "a path in the repo": "path in the repo", "a number from 1 on": "number from 1 on", "a place": "text"}
+    kinds = {"a list of texts": "list of patterns", "a path in the repo": "path in the repo", "a number from 1 on": "number from 1 on", "a place": "text", "a command": "text"}
     program = {table: {f: list(v) if isinstance(v, (tuple, list)) else [kinds[v]] for f, v in fields.items()} for table, fields in repo.FIELDS.items()}
     program["<kind>"]["when"] = ["text"]
     if named != program:
         wrong.append(f"the reference names {named}, and the program {program}")
     if defaults.get("<kind>.ask") == "all six":
         defaults["<kind>.ask"] = SIX
-    of_workspace = {f"workspace.{name}": str(value) for name, value in (repo.WORKSPACE | {"place": "none"}).items()}
+    of_workspace = {f"workspace.{name}": str(value) for name, value in (repo.WORKSPACE | {"place": "none"}).items()} | {"cluster.setup": "none"}
     if defaults.pop("<kind>.when", None) != "required" or {name.removeprefix("<kind>."): v for name, v in defaults.items()} != DEFAULTS | of_workspace:
         wrong.append(f"the defaults of the reference: {dict(set(defaults.items()) ^ set((DEFAULTS | of_workspace).items()))}")
-    if set(re.findall(r"`(\w+)`", re.search(r"\*\*Names:\*\* not possible: (.*?)\. ", text)[1])) != {"default", "design", "workspace", *repo.NOT_A_KIND}:
+    if set(re.findall(r"`(\w+)`", re.search(r"\*\*Names:\*\* not possible: (.*?)\. ", text)[1])) != {"default", "design", "workspace", "cluster", *repo.NOT_A_KIND}:
         wrong.append("the reference names other words that cannot be a kind")
     # what is looser for a thread, held against the program: the rows name each field that has a loose side, and no other
     part = text.split("## For one thread", 1)[1].split("\n## ", 1)[0]
@@ -353,7 +380,7 @@ def reference(top):
     # the list of the setup guide: each field with its values, its default in bold, and the day on which it came
     rows = re.findall(r"^\| ((?:`[a-z._]+`(?:, )?)+) \| (.*?) \| .* \| (\d{4}-\d\d-\d\d)(?:, `\w+` \d{4}-\d\d-\d\d)? \|$", (REPO / "guides/towpath-setup/settings.md").read_text(), re.M)
     listed = {name: values for names, values, _ in rows for name in re.findall(r"`([a-z._]+)`", names)}
-    every = repo.ALL | {f"workspace.{name}": good for name, good in repo.FIELDS["workspace"].items()}
+    every = repo.ALL | {f"workspace.{name}": good for name, good in repo.FIELDS["workspace"].items()} | {f"cluster.{name}": good for name, good in repo.FIELDS["cluster"].items()}
     if set(listed) != set(every):
         wrong.append(f"the list of the setup guide names other fields: {set(listed) ^ set(every)}")
     if any(not "2026-12-22" <= day <= time.strftime("%Y-%m-%d") for *_, day in rows) or "**All six**" not in listed.get("ask", ""):
@@ -365,7 +392,7 @@ def reference(top):
     whole, example = re.findall(r"```toml\n(.*?)```", text, re.S)
     shown = repo.Settings(whole.encode())
     fields = {f"{table}.{field}".removeprefix("<kind>.") for table in repo.FIELDS for field in repo.FIELDS[table]}
-    if shown.wrong or {*shown.kinds["default"], *(f"design.{f}" for f in shown.design), *(f"workspace.{f}" for f in shown.workspace)} != fields or len(shown.kinds) != 2:
+    if shown.wrong or {*shown.kinds["default"], *(f"design.{f}" for f in shown.design), *(f"workspace.{f}" for f in shown.workspace), *(f"cluster.{f}" for f in shown.cluster)} != fields or len(shown.kinds) != 2:
         wrong.append(f"the list of every setting: {shown.wrong} {fields ^ {*shown.kinds['default'], *(f'design.{f}' for f in shown.design)}}")
     if any(shown.kinds["default"].get(name) != value for name, value in repo.DEFAULTS.items()) or any(shown.workspace.get(name) != value for name, value in repo.WORKSPACE.items()):
         wrong.append("the list of every setting shows a default that the program does not have")
@@ -377,6 +404,6 @@ def reference(top):
 
 with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor(8) as pool:
     top = Path(temp).resolve()
-    wrong = [w for job in [pool.submit(one, top, i, case) for i, case in enumerate(CASES)] + [pool.submit(places, top), pool.submit(reference, top), pool.submit(drafts, top)] for w in job.result()]
+    wrong = [w for job in [pool.submit(one, top, i, case) for i, case in enumerate(CASES)] + [pool.submit(places, top), pool.submit(commands, top), pool.submit(reference, top), pool.submit(drafts, top)] for w in job.result()]
 print("\n".join(wrong) or f"All right: {len(CASES)} files were read as they should, only the one on the main branch counts, and the reference names what the program knows")
 sys.exit(bool(wrong))
