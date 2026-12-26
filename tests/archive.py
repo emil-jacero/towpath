@@ -221,7 +221,7 @@ class Home:
     def job(self, id, *flags):
         """The note that Claude Code keeps of how an agent is started again"""
         (self.at / ".claude/jobs" / id).mkdir(parents=True, exist_ok=True)
-        (self.at / ".claude/jobs" / id / "state.json").write_text(json.dumps({"respawnFlags": list(flags)}))
+        (self.at / ".claude/jobs" / id / "state.json").write_text(json.dumps({"respawnFlags": list(flags), "inFlight": {"tasks": 0, "kinds": []}}))
 
     def listed(self):
         return sorted(x["id"] for x in json.loads((self.at / "claude.json").read_text()))
@@ -1127,6 +1127,33 @@ def agent_at_work_stays(h):
     assert h.listed() == [], h.listed()
 
 
+def agent_with_a_timer_stays(h):
+    """An agent that rests with a timer of its own is not removed, and its merged thread is left to it"""
+    h.session(OLD, "swap", "the second agent of this thread\n")
+    h.runs(MINE)
+    h.runs(OLD)
+    note = h.at / ".claude/jobs/33333333/state.json"
+    note.write_text(json.dumps({"respawnFlags": [], "inFlight": {"tasks": 0, "kinds": ["session_cron"]}}))
+    h.journal()
+    h.pulls(laundry="MERGED")
+    out = h.later()
+    assert not told(h), out
+    live(h)
+    code, out = close(h, "yes")
+    assert not code and h.listed() == ["33333333"] and "at work" in out, (h.listed(), out)
+
+
+def merged_and_a_new_card(h):
+    """A card that comes after the wake asks anew: without a press the thread stays"""
+    merged_and_left(h)
+    h.later()
+    h.agent("I found more to do, and did it.")
+    card(h)
+    live(h)
+    code, out = close(h)
+    stays(h, out, "the new card is not pressed")
+
+
 def shared_stays_when_unknown(h):
     """While the Inbox cannot say whether the other conversation of an agent is archived, the agent stays"""
     h.noted(MINE, "swap", "other")
@@ -1476,7 +1503,11 @@ def not_all_merged(h):
     h.remote()
     for pull, states in (("1 and 2", {"laundry": "MERGED"}), ("house/laundry#1; infra#2", {"laundry": "MERGED", "infra": "OPEN"}),
                          ("house/laundry#1 (house/infra#2)", {"laundry": "MERGED", "infra": "OPEN"}), ("infra #1", {"laundry": "MERGED"}),
-                         ("1, and infra#2 later", {"laundry": "MERGED", "infra": "OPEN"})):
+                         ("1, and infra#2 later", {"laundry": "MERGED", "infra": "OPEN"}), ("house/laundry#1, infra PR 2", {"laundry": "MERGED", "infra": "OPEN"}),
+                         ("house/laundry#1 (the second is PR 2)", {"laundry": "MERGED"}), ("house/laundry#1 (and 2)", {"laundry": "MERGED"}),
+                         ("house/laundry#1, the one for infra is not opened yet", {"laundry": "MERGED"}),
+                         ("house/laundry#1\n  and house/infra#2", {"laundry": "MERGED", "infra": "OPEN"}),
+                         ("house/laundry#1 · **Pull request (infra):** house/infra#2", {"laundry": "MERGED", "infra": "OPEN"})):
         h.journal(pull=pull)
         h.pulls(**states)
         out = h.later()
@@ -1813,10 +1844,10 @@ def the_first_look_stays(h):
 FOUND = [note_on_the_card, words_after_the_press, something_unsent, not_the_agent_that_starts, nothing_is_lost_with_the_agent, yes_in_words_with_the_card_open, thanks_after_the_press, gone_is_no_refusal, late_with_a_failed_copy, the_first_look_stays]
 
 
-KEPT = [agent_at_work_stays, shared_stays_when_unknown, a_part_that_keeps, a_read_row, a_note_from_before_the_card]
+KEPT = [agent_at_work_stays, agent_with_a_timer_stays, shared_stays_when_unknown, a_part_that_keeps, a_read_row, a_note_from_before_the_card]
 
 
-LATE = [*FOUND, *KEPT, old_words_are_left, pressed_days_later, kept_days_later, work_not_done, merged_by_hand, merged_with_a_card, merged_and_something_open, merged_and_words_of_theirs, merged_and_taken_out_again, merged_and_settings, merged_and_its_agent_is_gone, merged_and_two_agents, merged_and_the_inbox_fails, merged_and_told_to_stop, merged_and_skips_checks, noticed_at_an_end, pull_request_forms, not_all_merged, still_at_work, nobody_to_wake, part_is_not_woken, github_down, words_in_an_archived_thread, archived_by_hand, not_words_of_theirs, only_towpath_threads, words_are_not_lost]
+LATE = [*FOUND, *KEPT, old_words_are_left, pressed_days_later, kept_days_later, work_not_done, merged_by_hand, merged_with_a_card, merged_and_something_open, merged_and_words_of_theirs, merged_and_taken_out_again, merged_and_settings, merged_and_its_agent_is_gone, merged_and_two_agents, merged_and_the_inbox_fails, merged_and_told_to_stop, merged_and_a_new_card, merged_and_skips_checks, noticed_at_an_end, pull_request_forms, not_all_merged, still_at_work, nobody_to_wake, part_is_not_woken, github_down, words_in_an_archived_thread, archived_by_hand, not_words_of_theirs, only_towpath_threads, words_are_not_lost]
 
 
 CHECKS = [typed_with_the_press, press_as_a_row, card_pressed, press_nobody_got, card_keep, card_open, newest_card, not_the_card, pressed_and_written, pressed_and_held, pressed_and_pinned, pressed_not_copied, yes_removes, yes_in_an_answer, removes_nothing, whose_agent, terminal_window, two_threads, two_threads_after_clear, other_without_conversation, running_last, removal_refused, ends_with_its_agent, removes, in_the_main_thread, of_an_agent, yes_in_words, still_waits, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders, *LATE]

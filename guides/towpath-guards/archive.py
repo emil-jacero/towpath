@@ -224,6 +224,9 @@ class Conversation:
             self.reached |= {id for id, _ in by_whom if id and not any(session for other, session in by_whom if other == id)}
             # The card of the end. The newest one counts, and only a choice that was sent is a press
             cards = [q for m in whole if m["author"]["kind"] == "agent" for q in m.get("questions") or [] if is_card(q)]
+            # A card that came after the wake for a merge asks anew, so the merge is no yes any more
+            after = [m["id"] for m in whole].index(woken["after"]) if woken.get("after") in [m["id"] for m in whole] else len(whole)
+            self.merged = self.merged and not any(is_card(q) for m in whole[after + 1:] if m["author"]["kind"] == "agent" for q in m.get("questions") or [])
             picked = (cards[-1].get("answer") or {}).get("selected") if cards and cards[-1].get("state") == "sent" else None
             self.pressed = picked[0] if picked in [[choice] for choice in CARD] else None
             self.open_cards = sum(q["state"] == "open" and is_card(q) for m in whole if m["author"]["kind"] == "agent" for q in m.get("questions") or [])
@@ -490,6 +493,12 @@ def noted_by(listed, noted):
     return set().union(*(threads for session, threads in noted.items() if session == listed.get("sessionId") or session.startswith(listed["id"] + "-")), set())
 
 
+def at_work(listed):
+    """Whether an agent works, waits for a permission, or runs and has something of its own going on"""
+    status = listed.get("status")
+    return status in ("busy", "waiting") or bool(status) and agent.of().going(listed["id"])
+
+
 def is_archived(folder):
     """Whether the conversation of a thread is archived. When that is not known, it is not. A thread whose folder is gone has none"""
     if not os.path.isdir(folder):
@@ -561,7 +570,7 @@ def close_agents(itself=True):
             continue
         if open := sorted(Path(at).name for at in theirs - set(here) if not is_archived(at)):
             print(f"The agent {one['id']} stays: it also worked on {', '.join(open)}")
-        elif (not itself) if own(one) else one.get("status") in ("busy", "waiting"):
+        elif (not itself) if own(one) else at_work(one):
             thread, id = here[min(theirs & set(here))]
             note(AGAIN, id, {"thread": str(thread.at)})
             print(f"The agent {one['id']} stays for now: it is at work")
@@ -611,13 +620,23 @@ def towpath_threads():
 
 
 def pulls_of(head):
-    """The pull requests that the head of a journal names, as `gh` takes them. None when a number there cannot be placed for
-    certain, such as `name#2`: it can be one that still waits"""
-    named = re.search(r"\*\*Pull request:\*\*(.*?)(?= · \*\*|$)", head, re.M)
-    words = re.sub(r"\((?![^()]*(?:#\d|/pull/))[^()]*\)", "", named[1]).strip() if named else ""   # without "(draft, base x-2)"
-    alone = r"(?:^|(?<=[,;&+])|(?<=[,;&+] )|(?<=\band )|(?<=\bPR ))#?\d+\b(?![\w./-])"   # a number of the project's own repo
-    ref = r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+|[\w.-]+/[\w.-]+#\d+|" + alone
-    return None if re.search(r"\d", re.sub(ref, "", words)) else re.findall(ref, words)
+    """The pull requests that the head of a journal names, as `gh` takes them. None when that is not certain: the field may
+    hold nothing but pull requests and a few words about them, else one of those words can speak of one that still waits"""
+    ref = r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+|[\w.-]+/[\w.-]+#\d+|"
+    ref += r"(?:^|(?<=[,;&+])|(?<=[,;&+] )|(?<=\band ))#?\d+\b(?![\w./-])"   # a number of the project's own repo
+    if len(re.findall(r"\*\*Pull request[^*\n]*:\*\*", head)) != 1:
+        return None
+    named = re.search(r"\*\*Pull request[^*\n]*:\*\*(.*?)(?= · \*\*|$)((?:\n(?!\*\*|[ \t]*$).*)*)", head, re.M)
+    if not named or re.search(r"#\d|/pull/\d", named[2]):   # one more on a line below
+        return None
+    words = named[1]
+    for inside in re.findall(r"\([^()]*\)", words):   # "(draft, base x-2)" is left out, "(and 12)" is not
+        if not re.search(r"#\d|/pull/|(?<![\w.-])\d+(?![\w.-])", inside):
+            words = words.replace(inside, "")
+    words = words.strip()
+    rest = re.sub(ref, "", words)
+    rest = re.sub(r"`[^`]*`|[\w.-]+:|\b(?:and|both|a|draft|ready|merged|into|next|main)\b|[\s,;.&+]", "", rest)
+    return None if rest else re.findall(ref, words)
 
 
 def is_merged(head):
@@ -688,7 +707,7 @@ def merged_by_hand(rows, but):
                 return
         here = os.path.realpath(thread.at)
         theirs = [a for a in listed if here in noted_by(a, noted)]
-        if any(a.get("status") in ("busy", "waiting") for a in theirs):
+        if any(map(at_work, theirs)):
             continue
         setting = archive_setting(thread, head)
         if setting not in ("ask", "yes") or not is_merged(head):

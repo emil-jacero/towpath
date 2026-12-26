@@ -99,15 +99,24 @@ class ClaudeCode:
         ends the program of a session that rests for long, and that counts as stopped"""
         return {id: {None: "stopped", "busy": "working"}.get(s.get("status"), s.get("status")) for id, s in self.all().items()}
 
+    def note(self, id):
+        """What Claude Code notes about one in the background. Nothing when that cannot be read"""
+        file = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "jobs" / id / "state.json"
+        try:
+            return dict(json.loads(file.read_text()))
+        except (OSError, ValueError, TypeError):
+            return {}
+
     def unchecked(self, id):
         """Whether a stopped one would go on in the mode that skips every permission check. When its note cannot tell, it would.
         A program starts no such one"""
-        note = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "jobs" / id / "state.json"
-        try:
-            flags = json.loads(note.read_text())["respawnFlags"]
-            return any("bypassPermissions" in f or "dangerously-skip-permissions" in f for f in flags)
-        except (OSError, ValueError, KeyError, TypeError):
-            return True
+        flags = self.note(id).get("respawnFlags")
+        return not isinstance(flags, list) or any("bypassPermissions" in str(f) or "dangerously-skip-permissions" in str(f) for f in flags)
+
+    def going(self, id):
+        """Whether one that runs has something of its own going on while it rests, such as a timer, a command or a helper"""
+        pending = self.note(id).get("inFlight")
+        return isinstance(pending, dict) and any(pending.get(what) for what in ("tasks", "queued", "drainableMonitors", "kinds"))
 
     def wake(self, id, seconds=40):
         """Starts a stopped one again in the same session, and says what it does then"""
