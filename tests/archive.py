@@ -19,6 +19,10 @@ REPO = Path(__file__).resolve().parent.parent
 PROGRAMS = REPO / "guides/towpath-guards"
 MINE, OTHER, OLD = "11111111-aaaa", "22222222-bbbb", "33333333-cccc"
 AGENT = {"kind": "agent", "host": "claude-code", "session": MINE}
+# A conversation of agy, one of another thread, and a helper of agy. The Inbox knows the agent by an id of its own (BOX), not by
+# agy's conversation: only the message that started it names both, as a real Inbox kept it on 2026-12-26.
+AGY, AGY_OTHER, AGY_HELPER = "dd470f13-aaaa", "ee581024-bbbb", "ff692135-cccc"
+BOX, BOX_OTHER = "553dc51a-aaaa", "664ed62b-bbbb"
 INBOX = '''#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
@@ -69,6 +73,29 @@ class Home:
             {"id": "m3", "author": {"kind": "person"}, "hidden": True, "body": "a note"}, {"id": "m4", "author": AGENT, "body": "The thread is closed."}], **inbox)
         self.session(MINE, "swap", "one\ntwo\n")
         self.session(OTHER, "other", "of another thread\n")
+
+    def brain(self, conversation):
+        """Where agy keeps what was said in one conversation"""
+        return self.at / ".gemini/antigravity-cli/brain" / conversation / ".system_generated/logs/transcript.jsonl"
+
+    def agy(self, conversation, thread, text):
+        """A conversation of agy, noted for a thread as repo.py notes it. With no thread it is noted as agy's hook does: with no line"""
+        self.brain(conversation).parent.mkdir(parents=True, exist_ok=True)
+        self.brain(conversation).write_text(text)
+        (self.sessions / conversation).write_text(f"{self.thread.with_name(thread)}\t{self.project}\n" if thread else "")
+
+    def agys_messages(self, conversation=AGY, box=BOX):
+        """A conversation that an agent of agy began and closed"""
+        by = {"kind": "agent", "host": "antigravity", "session": box}
+        return [{"id": "m1", "author": {"kind": "agent", "name": "An agent"}, "body": "start", "delivery": {"state": "delivered"},
+                 "launch": {"agent": "antigravity", "session": box, "session_ref": conversation}},
+                {"id": "m2", "author": by, "body": "a plan"},
+                {"id": "m3", "author": {"kind": "person"}, "body": "yes", "delivery": {"state": "delivered"}},
+                {"id": "m4", "author": by, "body": "The thread is closed."}]
+
+    def copied(self, conversation):
+        """The files of saved/ that are named after this conversation of agy and hold what agy holds of it, byte for byte"""
+        return [p for p in self.saved.rglob("*") if p.is_file() and conversation in str(p.relative_to(self.saved)) and p.read_bytes() == self.brain(conversation).read_bytes()]
 
     def inbox(self, **new):
         file = self.at / "inbox.json"
@@ -580,7 +607,125 @@ def two_folders(h):
     assert not code and {p.read_text() for p in h.saved.glob("*.jsonl")} == {"one\ntwo\n", "in a worktree\n"}, out
 
 
-CHECKS = [in_the_main_thread, of_an_agent, yes_in_words, still_waits, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
+def agy_alone(h):
+    """A thread that agy did alone: what was said in its conversation is copied into saved/, that of another thread is not, and agy's own stays"""
+    (h.sessions / MINE).unlink()
+    h.inbox(messages=h.agys_messages())
+    h.agy(AGY, "swap", "one of agy\n")
+    h.agy(AGY_OTHER, "other", "of another thread, by agy\n")
+    before = {p: p.read_bytes() for p in (h.at / ".gemini").rglob("*") if p.is_file()}
+    code, out = h.end(*YES)
+    assert not code and h.copied(AGY), "the conversation of agy was not copied: " + out
+    assert not [p for p in h.saved.rglob("*") if AGY_OTHER in str(p)], "that of another thread was copied"
+    assert before == {p: p.read_bytes() for p in (h.at / ".gemini").rglob("*") if p.is_file()}, "something of agy changed"
+    assert h.state() == "archived" and "Claude Code has deleted" not in out and BOX not in out, out
+
+
+def agy_no_claude(h):
+    """The same where Claude Code has not saved a session yet, so that its folder is not there"""
+    shutil.rmtree(h.at / ".claude")
+    (h.sessions / MINE).unlink()
+    (h.sessions / OTHER).unlink()
+    h.agy(AGY, "swap", "one of agy\n")
+    code, out = h.end(messages=None)
+    assert not code and h.copied(AGY), out
+
+
+def agy_runs_it(h):
+    """agy, or a helper of it, ends its own thread: it is copied up to that moment. One that is not found is a fault, and nothing is archived"""
+    h.inbox(messages=h.agys_messages())
+    h.agy(AGY, "swap", "one of agy\n")
+    for running in ({"ANTIGRAVITY_CONVERSATION_ID": AGY}, {"ANTIGRAVITY_CONVERSATION_ID": AGY_HELPER, "ANTIGRAVITY_ROOT_CONVERSATION_ID": AGY}):
+        h.inbox(state="quiet")
+        code, out = h.run("--thread", "swap", "--messages", "msg_1", *YES, **running)
+        assert not code and h.copied(AGY) and h.state() == "archived", (running, out)
+    h.inbox(state="quiet")
+    h.brain(AGY).unlink()
+    code, out = h.run("--thread", "swap", "--messages", "msg_1", *YES, ANTIGRAVITY_CONVERSATION_ID=AGY)
+    assert code and "it runs this" in out and h.state() == "quiet", out
+
+
+def both_programs(h):
+    """A thread that one program began and the other went on with: the sessions of both are copied, whichever of the two ends it"""
+    h.agy(AGY, "swap", "one of agy\n")
+    d = json.loads((h.at / "inbox.json").read_text())
+    later = [m | {"id": f"a{i}"} for i, m in enumerate(h.agys_messages())]
+    for messages in ([*d["messages"], *later], [*later, *d["messages"]]):   # Claude Code began it, or agy did
+        for running in ({"CLAUDE_CODE_SESSION_ID": MINE}, {"ANTIGRAVITY_CONVERSATION_ID": AGY}):
+            h.inbox(state="quiet", messages=messages)
+            shutil.rmtree(h.saved, ignore_errors=True)
+            code, out = h.run("--thread", "swap", "--messages", "msg_1", *YES, **running)
+            assert not code and h.state() == "archived" and h.all_there() and h.copied(AGY), (running, out)
+
+
+def agy_wrote_only(h):
+    """A conversation of agy that is noted for no thread, and wrote in the thread's conversation, is copied: by agy's id, not by the Inbox's"""
+    (h.sessions / MINE).unlink()
+    h.inbox(messages=h.agys_messages())
+    h.agy(AGY, None, "one of agy\n")
+    code, out = h.end()
+    assert not code and h.copied(AGY), out
+    assert BOX not in out, "the Inbox's name for the agent was taken for a conversation of agy: " + out
+
+
+def agy_other_name(h):
+    """The Inbox names the conversation of an agy agent itself. It is the thread's all the same, because a session of the thread wrote there"""
+    h.inbox(name="greet-name", messages=h.agys_messages())
+    h.agy(AGY, "swap", "one of agy\n")
+    code, out = h.end(*YES)
+    assert not code and h.state() == "archived", out
+
+
+def agy_wrong_one(h):
+    """The conversation of an agy agent of another thread is left alone, also when it has the thread's name"""
+    h.inbox(messages=h.agys_messages(AGY_OTHER, BOX_OTHER))
+    h.agy(AGY, "swap", "one of agy\n")
+    h.agy(AGY_OTHER, "other", "of another thread, by agy\n")
+    code, out = h.end(*YES)
+    assert code and "Nothing was done" in out and h.state() == "quiet" and not h.saved.exists(), out
+
+
+def agy_grown(h):
+    """A conversation of agy that grew, got shorter or was deleted loses nothing that was copied before"""
+    h.agy(AGY, "swap", "one\n")
+    h.end()
+    h.agy(AGY, "swap", "one\ntwo\n")
+    h.end()
+    assert h.copied(AGY) and not list(h.saved.rglob("*earlier*")), "not copied, or a copy that only grew was kept twice"
+    holds = lambda text: any(p.is_file() and p.read_text(errors="replace") == text for p in h.saved.rglob("*"))
+    h.brain(AGY).write_text("shorter\n")
+    h.end()
+    assert holds("one\ntwo\n") and h.copied(AGY), "the longer copy is gone, or the new one is not there"
+    h.brain(AGY).unlink()
+    code, out = h.end(*YES)
+    assert not code and holds("shorter\n") and h.state() == "archived", out
+
+
+def agy_failed(h):
+    """A conversation of agy that cannot be read is named, the conversation in the Inbox stays, and the next run mends it"""
+    h.inbox(messages=h.agys_messages())
+    h.agy(AGY, "swap", "one of agy\n")
+    for closed, mode in ((h.brain(AGY), 0o600), (h.brain(AGY).parent, 0o700)):
+        closed.chmod(0)
+        code, out = h.end(*YES)
+        closed.chmod(mode)
+        assert code and "NOT COPIED" in out and AGY in out and h.state() == "quiet" and not h.left(), out
+    code, out = h.end(*YES)
+    assert not code and h.copied(AGY) and h.state() == "archived", out
+
+
+def agy_after_the_end(h):
+    """What agy said after the end is copied too, when a later thread finds the conversation read and archives it"""
+    h.inbox(messages=h.agys_messages(), unread=True)
+    h.agy(AGY, "swap", "one of agy\n")
+    h.end(*YES)
+    h.agy(AGY, "swap", "one of agy\nwritten after the end\n")
+    h.inbox(unread=False)
+    h.later()
+    assert h.state() == "archived" and h.copied(AGY)
+
+
+CHECKS = [agy_alone, agy_no_claude, agy_runs_it, both_programs, agy_wrote_only, agy_other_name, agy_wrong_one, agy_grown, agy_failed, agy_after_the_end, in_the_main_thread, of_an_agent, yes_in_words, still_waits, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
 
 
 def judge(check, top):
@@ -589,7 +734,7 @@ def judge(check, top):
         home = Home(top / check.__name__)
         before = originals(home)
         check(home)
-        assert check is grown or before == originals(home), "a file of another thread changed"
+        assert check in (grown, agy_no_claude) or before == originals(home), "a file of another thread changed"
     except Exception as e:  # noqa: BLE001  a failed check must not stop the others
         return f"FAIL {check.__name__}: {check.__doc__}\n     {type(e).__name__}: {str(e)[:900]}"
 
