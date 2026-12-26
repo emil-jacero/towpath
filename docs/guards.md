@@ -138,6 +138,9 @@ Settings of git that somebody hands to Claude Code in the variables `GIT_CONFIG_
 | Only a new tag, and only on work of the main branch | Moving a tag changes what others already have. A tag on unmerged work would publish what nobody approved |
 | What the person types with `!` in a session of Towpath is stopped like a push of the agent | Git cannot tell the two apart, and their own terminal is always free |
 | The agent may replace its own commits on its own branch, also by force | What counts is whether this computer has seen the work that goes away |
+| What becomes of a finished thread is asked with a card of two choices after the last yes, and a program reads the press | A question in a sentence was passed by. A program still acts on a press that comes after the agent has ended |
+| A merged thread that was left alone is finished by its own agent, which a program wakes. No card: the merge is the yes | The person wants it finished and archived. A "Keep" that was pressed before holds, and so does what they write afterwards |
+| A program starts no agent that skips every permission check, also not to finish a thread | Nobody watches what it does then |
 
 ## Open points
 
