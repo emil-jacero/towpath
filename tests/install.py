@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tries the installer in throwaway home folders.   python3 tests/install.py [check ...]
 
-Needs Docker, Claude Code, gh and the network. Fetches Plannotator and its plugin several times. Nothing here may reach
+Needs Docker, Claude Code, gh and the network. Needs no agy: a small stand-in under that name is all the installer sees. Fetches Plannotator and its plugin several times. Nothing here may reach
 the person's own Plannotator: each home has a PATH of its own without it, and the last check looks whether all is as before.
 """
 import hashlib
@@ -30,6 +30,9 @@ EARLIER = {"plannotator": "0.29.50", "plannotator_sha256": "15160841aebf60006c3a
            "plannotator_commit": "592e22d3a103aeb1afd4531a33e134aa61fdfbd4"}
 TRY = CACHE.resolve() / f"install-{os.getpid()}"
 REAL = Path.home()
+AGY_MIN = "1.6.4"  # the lowest agy that Towpath takes
+AGY = re.compile(r"\bagy\b|Antigravity")  # not the lower case `antigravity`, which may stand in the name of a folder
+MERGE = "gh pr merge 1 --squash"
 
 
 class Home:
@@ -147,6 +150,22 @@ class Home:
         code, said = self.install()
         assert code == 0 and "Everything is as Towpath" in said, said
         return True
+
+    def agy(self, version=AGY_MIN, folder=".local/bin"):
+        """An `agy` of this home, in the PATH of a login and of each call"""
+        (self.at / folder).mkdir(parents=True, exist_ok=True)
+        program = self.at / folder / "agy"
+        program.write_text(f'#!/bin/sh\n[ "$1" != --version ] || exec echo {version}\necho "agy got $*"\n')
+        program.chmod(0o755)
+        (self.at / ".profile").write_text(f'PATH="$HOME/{folder}:$HOME/.local/bin:$PATH"\n')
+        return program
+
+    def gemini(self, name):
+        return self.at / ".gemini/config" / name
+
+    def for_agy(self):
+        """What stands in the home for agy"""
+        return {n: v for n, v in self.files().items() if n.startswith(".gemini/") or n == ".local/bin/towpath-agy"}
 
     def end(self):
         if (self.bin / "plannotator").exists() and b"Towpath" in (self.bin / "plannotator").read_bytes()[:400]:
@@ -547,10 +566,275 @@ def updated():
         home.end()
 
 
+# ---- what is there for agy
+
+def read(file):
+    return json.loads(file.read_text() or "{}") if file.exists() else {}
+
+
+def guides_of_repo():
+    return sorted(str(p.relative_to(REPO / "guides")) for p in (REPO / "guides").glob("towpath-*/**/*") if p.is_file() and "__pycache__" not in p.parts)
+
+
+def inbox_entry(home):
+    """The entry as `plannotator inbox` names it for Antigravity"""
+    return {"command": str(home.called / ".local/share/plannotator-container/plannotator"), "args": ["inbox", "mcp"]}
+
+
+def asked_by_agy(home, tool, command, said, conversation):
+    """What the hook in agy's hooks.json answers about one tool, run as agy runs it"""
+    groups = [g for g in read(home.gemini("hooks.json"))["towpath"]["PreToolUse"] if g.get("matcher", "") in ("", "*") or re.fullmatch(g["matcher"], tool)]
+    hooks = [h for g in groups for h in g["hooks"]]
+    assert len(hooks) == 1, f"{tool}: {len(hooks)} hooks of Towpath are asked"
+    assert hooks[0].get("timeout", 0) > 17, f"agy's time limit ends before the hook's own, and then agy runs the tool: {hooks[0]}"
+    call = {"toolCall": {"id": "t1", "name": tool, "args": {"CommandLine": command, "BypassSandbox": True} if command else {}},
+            "conversationId": conversation, "workspacePaths": [str(home.at / "a project")], "cwd": str(home.at / "a project"),
+            "lastUserInput": said, "hookEventName": "PreToolUse"}
+    done = subprocess.run(["sh", "-c", hooks[0]["command"]], env=home.env | {"ANTIGRAVITY_CONVERSATION_ID": conversation}, cwd="/",
+                          input=json.dumps(call), capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, f"the hook ended with {done.returncode}: {done.stderr[-300:]}"
+    return json.loads(done.stdout)
+
+
+def agy_row(said):
+    return [line.split()[0] for line in said.splitlines() if re.match(r"(ok|differs)\s+agy\s", line)]
+
+
+def complete_for_agy(home):
+    """All that the installer puts there for agy is there, and works"""
+    launcher = home.bin / "towpath-agy"
+    assert launcher.exists() and os.access(launcher, os.X_OK), "no towpath-agy"
+    code, said = home.run(launcher, "models", "a b")
+    assert code == 0 and said == "agy got models a b\n", f"towpath-agy does not become agy: {code} {said}"
+
+    skills = home.gemini("skills")
+    missing = [n for n in guides_of_repo() if not (skills / n).is_file()]
+    assert not missing, f"not in agy's skills: {missing}"
+    helper = home.gemini("agents/towpath-worker.md")
+    assert helper.is_file() and "SKILLS_FOLDER" not in helper.read_text(), "the helper is not there, or names no folder"
+
+    for tool in ("run_command", "call_mcp_tool", "invoke_subagent"):
+        asked_by_agy(home, tool, "", "go on", "nobody")
+    guard = str(home.called / ".claude/skills/towpath-guards/agy-hook")
+    command = read(home.gemini("hooks.json"))["towpath"]["PreToolUse"][0]["hooks"][0]["command"]
+    assert guard in command, f"the hook does not name the one set of guards under ~/.claude/skills: {command}"
+    assert asked_by_agy(home, "run_command", MERGE, "go on", "other") == {"decision": "allow"}, "a session without Towpath is held"
+    answer = asked_by_agy(home, "run_command", MERGE, "/towpath-build swap", "ours")
+    assert answer["decision"] == "deny" and "Towpath" in answer["reason"], f"a merge is not refused: {answer}"
+
+    entry = read(home.gemini("mcp_config.json")).get("mcpServers", {}).get("plannotator-inbox", {})
+    assert Path(entry.get("command", "")).name == "plannotator" and entry.get("args") == ["inbox", "mcp"], f"agy's way to the Inbox: {entry}"
+    assert shutil.which(entry["command"], path=home.env["PATH"]), f"there is no {entry['command']}"
+
+    code, said = home.run("towpath", "check")
+    assert code == 0 and agy_row(said) == ["ok"], said
+    assert home.run("towpath", "check", "--short") == (0, ""), home.run("towpath", "check", "--short")[1]
+    code, said = home.install()
+    assert code == 0 and "Everything is as Towpath" in said, said
+
+
+def stand_in_for_agy(home):
+    """Whether Plannotator's container can start an agy"""
+    return subprocess.run(["docker", "exec", container_of(home), "test", "-L", "/opt/outside/bin/agy"], capture_output=True).returncode == 0
+
+
+def only_told(home, words):
+    """`check` and `check --short` say that something of agy differs, the latter in one line with these words"""
+    code, said = home.run("towpath", "check")
+    assert code == 1 and agy_row(said) == ["differs"], said
+    code, said = home.run("towpath", "check", "--short")
+    assert code == 0 and len(said.splitlines()) == 1 and AGY.search(said) and all(w in said for w in words), f"check --short: {said!r}"
+
+
+def with_agy():
+    """With agy: a no changes nothing, a yes puts all there for agy too and says to switch its reports off, a second run changes nothing"""
+    home = Home("whole")  # no `agy` in the name: the output names the folder
+    home.agy()
+    try:
+        before = home.files()
+        code, said = home.answer("n")
+        assert code == 2 and AGY.search(said) and home.files() == before, f"the list says nothing of agy, or a no changed something: {said}"
+        code, said = home.answer("y")
+        assert code == 0, said
+        assert [line for line in said.splitlines() if AGY.search(line) and "report" in line.lower()], f"nothing about agy's reports: {said}"
+        complete_for_agy(home)
+        home.complete()
+        assert stand_in_for_agy(home), "the Inbox cannot start an agy"
+        first = home.for_agy()
+        assert "Everything is as Towpath" in home.answer("y")[1] and home.for_agy() == first
+        complete_for_agy(home)
+    finally:
+        home.end()
+
+
+def without_agy():
+    """Without agy nothing is listed, written or checked for it, and the person's files in ~/.gemini stay as they are"""
+    home = Home("plain")
+    try:
+        home.gemini("").mkdir(parents=True)
+        home.gemini("mcp_config.json").write_text("")
+        home.gemini("hooks.json").write_text('{"mine": {"Stop": [{"type": "command", "command": "true"}]}}')
+        before = home.for_agy()
+        for code, said in (home.answer("n"), home.install("--yes"), home.run("towpath", "check"), home.run("towpath", "check", "--short"), home.install()):
+            assert not AGY.search(said), said
+        assert home.run("towpath", "check")[0] == 0 and home.for_agy() == before, set(home.for_agy().items()) ^ set(before.items())
+        code, said = home.run("towpath", "remove", "--yes")
+        assert code == 0 and not AGY.search(said) and home.for_agy() == before, said
+    finally:
+        home.end()
+
+
+def agy_later():
+    """An agy that comes after the install is said by `check`, and the next install adds it and restarts the Inbox, but not from its Run button.
+    An agy that is too old is said too, and a newer one is fine"""
+    home = Home("later")
+    try:
+        code, said = home.install("--yes")
+        assert code == 0 and not stand_in_for_agy(home), said
+        # Only a login finds this one.
+        program = home.agy(folder="own programs")
+        login = home.env["PATH"]
+        only_told(home, ["towpath install"])
+        was = home.inbox()["pid"]
+        code, said = home.press(home.bin / "towpath", "install", "--yes")
+        assert code == 2 and "Run it in a terminal" in said and home.inbox()["pid"] == was and not home.for_agy(), said
+        home.env["PATH"] = f"{program.parent}:{login}"
+        code, said = home.install("--yes")
+        assert code == 0 and stand_in_for_agy(home), f"the Inbox cannot start the agy that is there now: {said}"
+        complete_for_agy(home)
+
+        home.agy("1.0.0", folder="own programs")
+        only_told(home, [AGY_MIN, "1.0.0"])
+        assert AGY_MIN in home.run("towpath", "check")[1]
+        home.agy("9.1.0", folder="own programs")
+        code, said = home.run("towpath", "check")
+        assert code == 0 and agy_row(said) == ["ok"] and home.run("towpath", "check", "--short") == (0, ""), said
+    finally:
+        home.end()
+
+
+def agy_guard_gone():
+    """A guard of agy that is gone, changed or switched off is said by `check`, and the next install puts it back"""
+    home = Home("guard-gone")
+    home.agy()
+    try:
+        code, said = home.install("--yes")
+        assert code == 0, said
+        complete_for_agy(home)
+        hooks = home.gemini("hooks.json")
+        def entry(change):
+            data = read(hooks)
+            change(data)
+            hooks.write_text(json.dumps(data))
+        cases = {
+            "no file": hooks.unlink,
+            "no entry": lambda: entry(lambda d: d.pop("towpath")),
+            "switched off": lambda: entry(lambda d: d["towpath"].update(enabled=False)),
+            "no commands asked": lambda: entry(lambda d: d["towpath"]["PreToolUse"][0].update(matcher="view_file")),
+            "another program": lambda: entry(lambda d: d["towpath"]["PreToolUse"][0]["hooks"][0].update(command="true")),
+            "no launcher": (home.bin / "towpath-agy").unlink,
+            "no guides": lambda: shutil.rmtree(home.gemini("skills/towpath-build")),
+            "no helper": home.gemini("agents/towpath-worker.md").unlink,
+        }
+        bad = []
+        for name, take_out in cases.items():
+            try:
+                take_out()
+                only_told(home, ["towpath install"])
+                code, said = home.install("--yes")
+                assert code == 0, said
+                complete_for_agy(home)
+            except AssertionError as e:
+                bad.append(f"{name}: {str(e)[:200]}")
+        assert not bad, "; ".join(bad)
+    finally:
+        home.end()
+
+
+def agy_own_entries():
+    """The person's own hooks, servers, skills and helpers for agy stay through install and remove, and remove takes all of Towpath's,
+    also when agy is gone by then"""
+    home = Home("own-entries")
+    program = home.agy()
+    try:
+        own = {"mine": {"enabled": False, "PreToolUse": [{"matcher": "run_command", "hooks": [{"type": "command", "command": "true"}]}]}}
+        servers = {"mcpServers": {"mine": {"command": "true", "args": ["ä 1"]}}, "last": [1, 2.5]}
+        for name, text in (("hooks.json", json.dumps(own)), ("mcp_config.json", json.dumps(servers)),
+                           ("skills/mine/SKILL.md", "mine\n"), ("agents/mine.md", "mine\n")):
+            home.gemini(name).parent.mkdir(parents=True, exist_ok=True)
+            home.gemini(name).write_text(text)
+        home.gemini("hooks.json").chmod(0o600)
+        before = home.for_agy()
+
+        for _ in range(2):  # the second run must not forget what Towpath put there
+            code, said = home.install("--yes")
+            assert code == 0, said
+        complete_for_agy(home)
+        assert read(home.gemini("hooks.json"))["mine"] == own["mine"] and home.gemini("hooks.json").stat().st_mode & 0o777 == 0o600
+        held = read(home.gemini("mcp_config.json"))
+        assert held["mcpServers"]["mine"] == servers["mcpServers"]["mine"] and held["last"] == servers["last"], held
+
+        program.unlink()
+        code, said = home.run("towpath", "remove", "--yes")
+        assert code == 0, said
+        assert read(home.gemini("hooks.json")) == own and home.gemini("hooks.json").stat().st_mode & 0o777 == 0o600, read(home.gemini("hooks.json"))
+        assert read(home.gemini("mcp_config.json")) == servers, read(home.gemini("mcp_config.json"))
+        after = home.for_agy()
+        assert set(after) == set(before), set(after) ^ set(before)
+        assert all(after[n] == before[n] for n in before if not n.endswith(".json")), after
+    finally:
+        home.end()
+
+
+def agy_own_inbox_entry():
+    """An entry `plannotator-inbox` that was there before, or that the person changed since, stays as it is, also after remove"""
+    def one(name, there_before):
+        home = Home(name)
+        home.agy()
+        try:
+            file = home.gemini("mcp_config.json")
+            file.parent.mkdir(parents=True)
+            entry = inbox_entry(home) if there_before == "the same" else {"command": "my-own", "args": ["x"]}
+            file.write_text(json.dumps({"mcpServers": {"plannotator-inbox": entry}} if there_before else {}))
+            code, said = home.install("--yes")
+            assert code == 0, said
+            if not there_before:  # changed by hand after Towpath put it there
+                assert read(file).get("mcpServers", {}).get("plannotator-inbox", {}).get("args") == ["inbox", "mcp"], f"{name}: no entry: {read(file)}"
+                file.write_text(json.dumps({"mcpServers": {"plannotator-inbox": entry}}))
+                assert home.install("--yes")[0] == 0
+            assert read(file)["mcpServers"]["plannotator-inbox"] == entry, f"{name}: install changed it: {read(file)}"
+            code, said = home.run("towpath", "remove", "--yes")
+            assert code == 0 and read(file).get("mcpServers", {}).get("plannotator-inbox") == entry, f"{name}: remove took or changed it: {read(file)}"
+            assert "towpath" not in read(home.gemini("hooks.json")) and not (home.bin / "towpath-agy").exists(), f"{name}: something stayed"
+        finally:
+            home.end()
+
+    with ThreadPoolExecutor(3) as pool:
+        list(pool.map(one, ("entry-own", "entry-same", "entry-changed"), ("another", "the same", None)))
+
+
+def agy_unreadable():
+    """A file of agy that cannot be read as settings is named, and nothing is changed"""
+    home = Home("unreadable")
+    home.agy()
+    for name in ("hooks.json", "mcp_config.json"):
+        file = home.gemini(name)
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text('{"mine": ')
+        before = home.files()
+        code, said = home.install("--yes")
+        after = home.files(without=(".local/share/plannotator-container/",))
+        assert code != 0 and name in said, f"{name}: ended with {code}: {said[-600:]}"
+        assert after == before, f"{name}: changed: {sorted(n for n, _ in set(after.items()) ^ set(before.items()))[:20]}"
+        file.unlink()
+
+
 def real_files():
     """Fingerprints of what the installer would change for the person who runs this test"""
     names = [".local/bin/plannotator", ".local/bin/towpath", ".config/gh/config.yml",
-             ".claude/skills/plannotator-review/SKILL.md", ".claude/skills/towpath-idea/SKILL.md"]
+             ".claude/skills/plannotator-review/SKILL.md", ".claude/skills/towpath-idea/SKILL.md",
+             ".local/bin/towpath-agy", ".gemini/config/hooks.json", ".gemini/config/mcp_config.json",
+             ".gemini/config/agents/towpath-worker.md", ".gemini/config/skills/towpath-idea/SKILL.md"]
     marks = {n: hashlib.sha256((REAL / n).read_bytes()).hexdigest() if (REAL / n).exists() else None for n in names}
     for name in ("known_marketplaces", "installed_plugins"):  # running sessions refresh other entries by themselves
         file = REAL / f".claude/plugins/{name}.json"
@@ -571,7 +855,8 @@ def untouched():
     assert now == BEFORE, [k for k in now if now[k] != BEFORE[k]]
 
 
-CHECKS = [empty, older, newer, refused, moved_and_removed, updated, cut_off]
+CHECKS = [empty, older, newer, refused, moved_and_removed, updated, cut_off,
+          with_agy, without_agy, agy_later, agy_guard_gone, agy_own_entries, agy_own_inbox_entry, agy_unreadable]
 
 if __name__ == "__main__":
     wanted = sys.argv[1:]
