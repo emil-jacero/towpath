@@ -18,7 +18,7 @@ towpath remove   # takes the guides away again
 
 It brings Plannotator along, in a container and in a fixed version, and switches off the reports that Claude Code, gh and Plannotator send. [The installer](docs/installer.md) says what it needs, what it changes and what that costs.
 
-Then start Claude Code in a project and type `/towpath-idea` with your idea. Or press New message in the Plannotator Inbox, pick the project and begin with the same words: that works from a phone too. After your yes the agent goes on to the next phases by itself. To go on with a thread in a new session, type the command of its phase with the name of the thread: `/towpath-build swap-a-booking`. Threads are kept in `~/.towpath/threads/`.
+Then start Claude Code in a project and type `/towpath-idea` with your idea. Or press New message in the Plannotator Inbox, pick the project and begin with the same words: that works from a phone too. The agent first offers three names for the work, and you pick one or write your own. After your yes the agent goes on to the next phases by itself. To go on with a thread in a new session, type the command of its phase with the name of the thread: `/towpath-build swap-a-booking`. Threads are kept in `~/.towpath/threads/`.
 
 Work that is too large for one thread, or that goes across several repos, gets [a main thread with parts](docs/large-work.md): start in the folder that holds the repos.
 
