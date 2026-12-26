@@ -138,6 +138,8 @@ class Between:
 
 
 def main():
+    if sys.argv[1:2] == ["part"]:
+        sys.exit("towpath-agy part: not built yet")
     program, env = found()
     if sys.argv[1:2] != ["acp"]:
         os.execve(program, ["agy", *sys.argv[1:]], env)

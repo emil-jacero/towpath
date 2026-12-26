@@ -93,7 +93,26 @@ class ClaudeCode:
         raise Stop(f"the session {id} does not stop")
 
 
-KINDS = {"claude-code": ClaudeCode()}
+class Antigravity:
+    """An agent of agy, in a unit of the person's systemd that holds `towpath-agy part`. `id` is the unit's name, `session` the conversation. Not built yet"""
+
+    def start(self, name, folder, words, main, n, model=None, effort=None):
+        return f"towpath-part-{n}", "not-built"
+
+    def all(self):
+        return {}
+
+    def states(self):
+        return {}
+
+    def wake(self, id, seconds=40):
+        return "stopped"
+
+    def stop(self, id):
+        pass
+
+
+KINDS = {"claude-code": ClaudeCode(), "antigravity": Antigravity()}
 
 
 def of(kind=None):

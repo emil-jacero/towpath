@@ -530,5 +530,6 @@ case ${1:-} in
   list) need; todo=$(todo); not_from_plannotator "$todo"; if [ -n "$todo" ]; then list "$todo"; else echo "Everything is as Towpath $(name) wants it"; fi;;
   update) update "${2:-}";;
   remove) remove "${2:-}";;
+  agents) ;;   # [--json] | --stop <id> | --ready antigravity. Not built yet
   *) sed -n '2,6s/^# //p' "$0" >&2; exit 2;;
 esac
