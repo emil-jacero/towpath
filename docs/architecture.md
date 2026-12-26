@@ -208,6 +208,8 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | What is more careful than the file counts without a press, and so does going back | Nobody has to confirm that they want to be asked |
 | What a thread wants stands in its folder, and what the person allowed stands outside of it | The agent writes in the thread folder all the time. A wish there is not a permission |
 | No field for the name of the main branch | The server knows it |
+| The person picks the name of a thread from three, or writes one, before its folder is made. At `full` the agent picks | The person reads the name in every list, and the folder and the branch are made of it. To change it later means to move all three |
+| The name is kept in words at the head of the journal, and the folder is made of it. Not the folder alone | No rule makes `VM metrics` out of `vm-metrics` |
 
 ## Open points
 
