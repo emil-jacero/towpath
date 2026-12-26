@@ -84,6 +84,10 @@ class ClaudeCode:
             time.sleep(1)
         return now
 
+    def remove(self, id):
+        """Takes a session off the list. Gives back why it was refused. Not built yet"""
+        return None
+
     def stop(self, id):
         for _ in range(20):
             if self.states().get(id, "stopped") == "stopped":

@@ -2,7 +2,8 @@
 """Tries what becomes of a thread at its end.   python3 tests/archive.py
 
 Everything lies in a throwaway home: made-up sessions, a thread, and a small program in place of Plannotator that keeps one
-conversation in a file. That the real one answers in this way is tried by the check `archived` of tests/container.py.
+conversation in a file, and a second one of another thread when a check makes it. That the real one answers in this way is
+tried by the check `archived` of tests/container.py. A small program in place of `claude` keeps the list of the agents.
 """
 import hashlib
 import json
@@ -29,6 +30,21 @@ with open(at.with_name("calls"), "a") as f:
     f.write(" ".join(words) + "\\n")
 if d.get("broken") in words:
     sys.exit("not_found: it does not work today")
+if words[:2] == ["call", "send_message"]:
+    d["sent"] = [*d.get("sent", []), json.loads(words[2])]; at.write_text(json.dumps(d)); print('{"ok": true}'); sys.exit()
+asked = words[2] if len(words) > 2 else ""
+asked = json.loads(asked).get("thread_id") if asked.startswith("{") else asked
+if asked in d.get("others", {}):   # the conversation of another thread
+    other = d["others"][asked]
+    if words[:2] == ["threads", "archive"]:
+        other["state"] = "archived"; at.write_text(json.dumps(d)); print('{"ok": true}')
+    elif words[:2] == ["files", "list"]:
+        print(json.dumps({"files": []}))
+    elif words[:2] == ["call", "read_thread"]:
+        print(json.dumps({"thread": {"thread_id": asked, "messages": other["messages"]}, "url": "x"}))
+    else:
+        print(json.dumps({"thread": {"id": asked, "name": other["name"], "project": "laundry", "state": other["state"], "unread": False, "questions": 0, "action_items": 0, "picked": 0, "pinned": False, "snoozed_until": None}, "messages": other["messages"], "total": len(other["messages"]), "next": None}))
+    sys.exit()
 if words[:2] == ["call", "read_thread"]:
     for m in d["messages"]:   # the real one notes each read, also one without a name, from the next answer on
         m |= {"read_by_agent": {"session": None}} if d.get("read") else {}
@@ -37,9 +53,9 @@ if words[:2] == ["call", "read_thread"]:
 elif words[:2] == ["threads", "show"]:
     if d.get("shape"):
         print(json.dumps({"waiting_for": "laptop"})); sys.exit()
-    seen = [m for m in d["messages"] if not m.get("hidden")]
+    seen = [{k: v for k, v in m.items() if k != "questions"} for m in d["messages"] if not m.get("hidden")]   # the window names no cards
     seen = [m | {"author": {"kind": "person"}} if m.get("by_program") else m for m in seen]   # so the window shows it
-    print(json.dumps({"thread": {"id": "msg_1", "name": d["name"], "project": d.get("project", "laundry"), "state": d["state"], "unread": d["unread"], "questions": d["questions"], "action_items": d.get("tasks", 0), "picked": 0, "pinned": d.get("pinned", False), "snoozed_until": d.get("snoozed")}, "messages": seen, "total": len(seen), "next": None}))
+    print(json.dumps({"thread": {"id": "msg_1", "name": d["name"], "project": d.get("project", "laundry"), "state": d["state"], "unread": d["unread"], "questions": d["questions"], "action_items": d.get("tasks", 0), "picked": d.get("picked", 0), "pinned": d.get("pinned", False), "snoozed_until": d.get("snoozed")}, "messages": seen, "total": len(seen), "next": None}))
 elif words[:2] == ["threads", "archive"]:
     d["state"] = "archived"; at.write_text(json.dumps(d)); print('{"ok": true}')
 elif words[:2] == ["files", "list"]:
@@ -52,6 +68,32 @@ elif words[:2] == ["files", "save"]:
 else:
     sys.exit("bad usage: " + " ".join(words))
 '''
+CLAUDE = r'''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+home, a = Path(os.environ["HOME"]), sys.argv[1:]
+file = home / "claude.json"
+now = json.loads(file.read_text())
+with open(home / "claude.calls", "a") as f:
+    f.write(json.dumps(a) + "\n")
+if (home / "claude-down").exists():
+    sys.exit("the list of sessions cannot be read")
+if a == ["agents", "--json", "--all"]:
+    print(json.dumps([{k: v for k, v in x.items() if k != "unsaved"} for x in now]))
+elif a[:1] == ["rm"] and len(a) == 2:
+    found = [x for x in now if x["id"] == a[1] and x["kind"] == "background"]
+    if not found:
+        sys.exit(f"No job matching '{a[1]}'")
+    if found[0].get("unsaved"):
+        sys.exit(found[0]["unsaved"])
+    with open(home / "claude.removed", "a") as f:   # what was so at the moment of the removal
+        saved = home / ".towpath/threads/laundry/swap/saved"
+        f.write(json.dumps({"id": a[1], "state": json.loads((home / "inbox.json").read_text())["state"], "copied": sorted(p.name for p in saved.glob("*.jsonl"))}) + "\n")
+    file.write_text(json.dumps([x for x in now if x["id"] != a[1]]))
+    print(f"removed {a[1]}")
+else:
+    sys.exit("unknown: " + " ".join(a))
+'''
 
 
 class Home:
@@ -63,6 +105,9 @@ class Home:
         subprocess.run(["git", "init", "-q", self.project], check=True)
         (at / "bin/plannotator").write_text(INBOX)
         (at / "bin/plannotator").chmod(0o755)
+        (at / "bin/claude").write_text(CLAUDE)
+        (at / "bin/claude").chmod(0o755)
+        (at / "claude.json").write_text("[]")
         self.inbox(name="swap", state="quiet", unread=False, questions=0, messages=[
             {"id": "m1", "author": {"kind": "agent", "host": "claude-code", "session": MINE}, "body": "a plan", "attachments": [{"id": "att_1", "name": "plan.md", "size": 8}, {"id": "att_2", "name": "plan.md", "sent_sha256": hashlib.sha256(b"the second plan").hexdigest()}]},
             {"id": "m2", "author": {"kind": "person", "host": None, "session": None}, "body": "yes", "delivery": {"state": "delivered"}},
@@ -93,6 +138,35 @@ class Home:
 
     def agent(self, text, new={}, **more):
         return self.writes(AGENT, text, more, new)
+
+    def messages(self):
+        return json.loads((self.at / "inbox.json").read_text())["messages"]
+
+    def noted(self, session, *threads):
+        """The threads that a session worked on, as repo.py notes them"""
+        (self.sessions / session).write_text("".join(f"{self.thread.with_name(t)}\t{self.project}\n" for t in threads))
+
+    def runs(self, session, id=None, kind="background", **more):
+        """An agent in the list of Claude Code. Its id is the start of its first session"""
+        file = self.at / "claude.json"
+        file.write_text(json.dumps([*json.loads(file.read_text()), {"id": id or session[:8], "sessionId": session, "kind": kind, "status": "idle", "pid": 999999999} | more]))
+
+    def listed(self):
+        return sorted(x["id"] for x in json.loads((self.at / "claude.json").read_text()))
+
+    def lines(self, name):
+        file = self.at / name
+        return [json.loads(line) for line in file.read_text().splitlines()] if file.exists() else []
+
+    def removals(self):
+        """Each `claude rm` that was tried, also one that was refused"""
+        return [words for words in self.lines("claude.calls") if words[:1] == ["rm"]]
+
+    def other_thread(self, state="quiet", session=MINE):
+        """Another thread with its own conversation, msg_2, in which this session wrote"""
+        for thread, id in ((self.thread, "msg_1"), (self.thread.with_name("other"), "msg_2")):
+            (thread / "journal.md").write_text(f"# x\n\n**Project:** x · **Messages:** Plannotator Inbox, {id}\n")
+        self.inbox(others={"msg_2": {"name": "other", "state": state, "messages": [{"id": "o1", "author": {"kind": "agent", "host": "claude-code", "session": session}, "body": "a plan"}]}})
 
     def run(self, *words, program="archive.py", **more):
         env = more | {"HOME": str(self.at), "PATH": f"{self.at / 'bin'}:{os.environ['PATH']}", "GIT_CONFIG_GLOBAL": "/dev/null"}
@@ -287,8 +361,8 @@ def set_aside(h):
 
 
 def unread(h):
-    """Something unread, an open question or a pin: it stays, and goes when that is over, from whatever thread"""
-    for there, gone in (({"unread": True}, {"unread": False}), ({"questions": 1}, {"questions": 0}), ({"pinned": True}, {"pinned": False})):
+    """An open question or a pin: it stays, and goes when that is over, from whatever thread"""
+    for there, gone in (({"questions": 1}, {"questions": 0}), ({"pinned": True}, {"pinned": False})):
         h.inbox(state="quiet", **there)
         code, out = h.end(*YES)
         assert not code and h.state() == "quiet" and h.marks() == ["msg_1.json"] and "stays for now" in out, out
@@ -322,7 +396,7 @@ def written_later(h):
     """The person writes twice while it waits, or their words cross with an agent's: a later thread shows all of it, once"""
     before = json.loads((h.at / "inbox.json").read_text())["messages"]
     for crossed in (False, True):
-        h.inbox(unread=True, messages=before)
+        h.inbox(pinned=True, messages=before)
         h.agent("The thread is closed.")
         h.end(*YES)
         h.says("Wait, the page is white!")
@@ -413,17 +487,17 @@ def cut_short(h):
 def old_mark(h):
     """What an earlier run wanted does not count after one that failed, or that wants no archiving"""
     for then in ("broken", "session", "no"):
-        h.inbox(state="quiet", unread=True, broken=None)
+        h.inbox(state="quiet", pinned=True, broken=None)
         h.end(*YES)
         assert h.marks()
-        h.inbox(unread=False, broken="read_thread" if then == "broken" else None)
+        h.inbox(pinned=False, broken="read_thread" if then == "broken" else None)
         (h.claude / f"{MINE}.jsonl").chmod(0 if then == "session" else 0o600)
         code, out = h.end("--archive", "no" if then == "no" else "yes")
         assert bool(code) == (then != "no") and not h.marks(), out
         h.inbox(broken=None)
         (h.claude / f"{MINE}.jsonl").chmod(0o600)
         assert not h.later() and h.state() == "quiet", then
-    h.inbox(unread=True)
+    h.inbox(pinned=True)
     h.session(MINE, "bät", "one\ntwo\n")
     there = h.thread.rename(h.thread.with_name("bät"))   # a letter that JSON writes in another way
     assert not h.run("--thread", "bät", "--messages", "msg_1", *YES)[0] and h.marks()
@@ -434,16 +508,16 @@ def old_mark(h):
 
 def deleted(h):
     """The conversation or the folder is gone, or the Inbox is off: said once or as long as it lasts, and nothing is archived"""
-    h.inbox(unread=True)
+    h.inbox(pinned=True)
     h.end(*YES)
-    h.inbox(broken="show", unread=False)
+    h.inbox(broken="show", pinned=False)
     assert "cannot be done now" in h.later() and h.marks()
     (h.at / "bin/plannotator").write_text("#!/bin/sh\necho thread_not_found >&2; exit 1\n")
     assert "was deleted" in h.later() and not h.marks() and not h.later()
     (h.at / "bin/plannotator").write_text(INBOX)
-    h.inbox(broken=None, unread=True)
+    h.inbox(broken=None, pinned=True)
     h.end(*YES)
-    h.inbox(unread=False)
+    h.inbox(pinned=False)
     shutil.rmtree(h.thread)
     assert "is gone" in h.later() and not h.marks() and h.state() == "quiet"
 
@@ -490,7 +564,7 @@ def no_space(h):
 
 def no_mark(h):
     """The mark for later cannot be written: it says so, and the conversation stays"""
-    h.inbox(unread=True)
+    h.inbox(pinned=True)
     (h.at / ".towpath/to-archive").write_text("in the way")
     code, out = h.end(*YES)
     assert code and "could not be read or written" in out and "Traceback" not in out and h.state() == "quiet", out
@@ -580,7 +654,342 @@ def two_folders(h):
     assert not code and {p.read_text() for p in h.saved.glob("*.jsonl")} == {"one\ntwo\n", "in a worktree\n"}, out
 
 
-CHECKS = [in_the_main_thread, of_an_agent, yes_in_words, still_waits, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
+# ---- the card "Archive and close" or "Keep"
+
+CHOICES = ("Archive and close", "Keep")
+PROMPT = "Archive this thread when the work is done?"
+GOT = {"delivery": {"state": "delivered"}}
+
+
+def card(h, choices=CHOICES):
+    """The agent asks after the last yes. Gives back the message with the card"""
+    question = {"key": f"q-{len(h.messages())}", "kind": "single", "prompt": PROMPT, "state": "open", "choices": [{"label": c, "description": "", "recommended": False} for c in choices]}
+    return h.agent("Approved, thank you.", {"questions": [question]}, unread=True, questions=1)
+
+
+def press(h, on, choice="Archive and close", sent=True, new=GOT):
+    """The person picks a choice of the card and sends it, as the real Inbox keeps that. With sent=False it is only picked"""
+    messages = h.messages()
+    question = next(m for m in messages if m["id"] == on)["questions"][0]
+    question |= {"state": "sent" if sent else "picked", "answer": {"v": 1, "key": question["key"], "kind": "single", "prompt": PROMPT, "selected": [choice]}}
+    if not sent:
+        return h.inbox(messages=messages, picked=1)
+    question["sent_reply_id"] = f"m{len(messages) + 1}"
+    h.inbox(messages=messages, picked=0, questions=0, unread=False)
+    body = f"Answered 1 question.\n\n## Answers to your questions\n\n1 of 1 questions answered.\n\n### Q1. {PROMPT}\nAnswer: {choice}"
+    h.writes({"kind": "person"}, body, {}, {"reply_to": on} | new)
+
+
+def live(h):
+    """The last message of the agent, which the person has not read"""
+    h.agent("It is live. The thread is closed.", unread=True)
+
+
+def close(h, value="ask", *more, running=MINE):
+    """The agent of the thread ends it"""
+    return h.run("--thread", "swap", "--messages", "msg_1", "--archive", value, *more, CLAUDE_CODE_SESSION_ID=running)
+
+
+def approved(h, choice="Archive and close", **more):
+    """The agent of the thread and one of another thread are there, the card is pressed, and the work is live"""
+    h.runs(MINE)
+    h.runs(OTHER)
+    press(h, card(h), choice, **more)
+    live(h)
+
+
+def stays(h, out, why=""):
+    """Neither the conversation nor the agent went"""
+    assert h.state() == "quiet" and h.listed() == ["11111111", "22222222"] and not h.removals(), (why, h.state(), h.listed(), out)
+
+
+def went(h, out, why=""):
+    """The conversation is archived, and its agent is off the list. The one of the other thread is not"""
+    assert h.state() == "archived" and h.listed() == ["22222222"] and not h.marks(), (why, h.state(), h.listed(), out)
+
+
+def card_pressed(h):
+    """After "Archive and close" it is copied, archived and its agent removed, in this order, also with the closing message unread"""
+    approved(h)
+    code, out = close(h)
+    assert not code and "The person wrote" not in out, out
+    went(h, out)
+    assert h.all_there() and h.lines("claude.removed") == [{"id": "11111111", "state": "archived", "copied": [f"{MINE}.jsonl"]}], (h.lines("claude.removed"), out)
+    assert not h.later() and h.removals() == [["rm", "11111111"]], h.removals()
+
+
+def press_nobody_got(h):
+    """The press itself is no words that wait for an agent, also when no agent got it"""
+    approved(h, new={})
+    code, out = close(h)
+    assert not code and "The person wrote" not in out, out
+    went(h, out)
+
+
+def card_keep(h):
+    """After "Keep" the conversation and the agent stay, and nothing waits to be asked or archived"""
+    approved(h, "Keep")
+    code, out = close(h)
+    assert not code, out
+    stays(h, out)
+    assert not h.marks() and not h.later() and h.all_there(), (h.marks(), out)
+
+
+def card_open(h):
+    """With no press nothing goes, and it is noted as waiting. A choice that is only picked is no press. Sent, it is one"""
+    h.runs(MINE)
+    h.runs(OTHER)
+    on = card(h)
+    live(h)
+    code, out = close(h)
+    assert not code and h.marks() and not h.later(), out
+    stays(h, out, "not pressed")
+    press(h, on, sent=False)
+    code, out = close(h)
+    stays(h, out, "picked and not sent")
+    press(h, on)
+    live(h)
+    code, out = close(h)
+    went(h, out, "sent")
+
+
+def newest_card(h):
+    """Of several cards the newest one counts, also while it is not pressed"""
+    h.runs(MINE)
+    h.runs(OTHER)
+    before = h.messages()
+    for first, second in (("Archive and close", None), ("Archive and close", "Keep"), ("Keep", "Archive and close")):
+        h.inbox(messages=before, state="quiet", questions=0)
+        press(h, card(h), first)
+        h.agent("One more change. Approve it, please.")
+        h.says("Approved.", GOT)
+        on = card(h)
+        if second:
+            press(h, on, second)
+        live(h)
+        code, out = close(h)
+        if second == "Archive and close":
+            went(h, out, (first, second))
+        else:
+            stays(h, out, (first, second))
+
+
+def not_the_card(h):
+    """A question with other choices is not the card, whatever was picked on it"""
+    h.runs(MINE)
+    h.runs(OTHER)
+    press(h, card(h, ("Archive and close", "Keep", "Later")))
+    press(h, card(h, ("Archive and close", "Delete it")))
+    live(h)
+    code, out = close(h)
+    stays(h, out, "not the card")
+    press(h, card(h, CHOICES))
+    live(h)
+    code, out = close(h)
+    went(h, out, "the card")
+
+
+def pressed_and_written(h):
+    """Words of the person after the press that no agent has read keep it, and are shown. When they need nothing, the press holds"""
+    approved(h)
+    wait = h.says("Wait, the page is white!")
+    for value in ("ask", "yes"):
+        code, out = close(h, value)
+        assert "| Wait, the page is white!" in out and f"--answer {wait}" in out, out
+        stays(h, out, value)
+    code, out = close(h, "ask", "--answer", wait)
+    assert not code, out
+    went(h, out)
+
+
+def pressed_and_held(h):
+    """After the press, an open question or task, an unsent answer, or something put off keeps the thread and the agent"""
+    approved(h)
+    before = h.messages()
+    for there, gone in (({"questions": 1}, {"questions": 0}), ({"tasks": 1}, {"tasks": 0}), ({"snoozed": "tomorrow"}, {"snoozed": None}), ({"picked": 1}, {"picked": 0})):
+        h.inbox(state="quiet", messages=before, **there)
+        h.agent("Which colour?" if "questions" in there else "It is live.", {"questions": [{"state": "open"}]} if "questions" in there else {}, unread=True)
+        code, out = close(h)
+        stays(h, out, there)
+        h.inbox(**gone)
+    h.inbox(messages=before)
+    live(h)
+    code, out = close(h)
+    went(h, out)
+
+
+def pressed_and_pinned(h):
+    """After the press, a pin keeps the thread and the agent. When it is gone, a later thread archives and removes, with no press"""
+    approved(h)
+    h.inbox(pinned=True)
+    code, out = close(h)
+    stays(h, out, "pinned")
+    assert h.marks() and not h.later(), out
+    stays(h, out, "still pinned")
+    h.inbox(pinned=False)
+    out = h.later()
+    went(h, out)
+
+
+def pressed_not_copied(h):
+    """After the press, a copy that fails keeps the thread and the agent"""
+    approved(h)
+    main = h.claude / f"{MINE}.jsonl"
+    main.chmod(0)
+    code, out = close(h)
+    main.chmod(0o600)
+    assert code and "NOT COPIED" in out, out
+    stays(h, out, "the session")
+    for broken in ("read_thread", "save", "show"):
+        h.inbox(broken=broken)
+        code, out = close(h)
+        assert code and "NOT COPIED" in out, out
+        stays(h, out, broken)
+    h.inbox(broken=None)
+    code, out = close(h)
+    assert not code, out
+    went(h, out)
+
+
+def yes_removes(h):
+    """archive = yes is as if it was pressed: no card, archived although the last message is unread, and the agent removed"""
+    h.runs(MINE)
+    h.runs(OTHER)
+    live(h)
+    code, out = close(h, "yes")
+    assert not code, out
+    went(h, out)
+
+
+def yes_in_an_answer(h):
+    """Agreed to in words, the agent goes too"""
+    h.runs(MINE)
+    h.runs(OTHER)
+    h.agent("Shall it leave your list?", {"questions": [{"state": "open"}]}, unread=True, questions=1)
+    code, out = close(h)
+    stays(h, out)
+    code, out = close(h, "yes", "--answer", h.says("Yes, archive it."))
+    assert not code, out
+    went(h, out)
+
+
+def removes_nothing(h):
+    """archive = no, a run with no --archive or with no conversation removes no agent, also after a press"""
+    approved(h)
+    for code, out in (close(h, "no"), h.run("--thread", "swap", "--messages", "msg_1"), h.run("--thread", "swap")):
+        assert not code, out
+        stays(h, out)
+    assert not h.later() and not h.marks()
+
+
+def whose_agent(h):
+    """An agent is the thread's when its session or its id is noted for it, also after /clear. One that only wrote there is not"""
+    h.session(OLD, "swap", "before /clear\n")
+    h.runs("99999999-dddd", id=OLD[:8])   # it went on in another session, which is not noted
+    h.runs(MINE, id="55555555")   # its first session is not noted, the one that it has now is
+    h.runs("44444444-eeee")   # it wrote into the conversation, and nothing noted it
+    h.writes({"kind": "agent", "host": "claude-code", "session": "44444444-eeee"}, "A word from another agent.", {}, {"by_program": True})
+    live(h)
+    code, out = close(h, "yes")
+    assert h.state() == "archived" and h.listed() == ["44444444"], (h.listed(), out)
+
+
+def terminal_window(h):
+    """An agent in a terminal window of the person is never removed"""
+    h.session(OLD, "swap", "in a window\n")
+    h.runs(MINE)
+    h.runs(OLD, kind="interactive")
+    live(h)
+    code, out = close(h, "yes")
+    assert not code and h.state() == "archived" and h.listed() == ["33333333"] and h.removals() == [["rm", "11111111"]], (h.listed(), h.removals(), out)
+
+
+def two_threads(h):
+    """An agent that worked on two threads stays until both are archived, and then goes"""
+    h.noted(MINE, "swap", "other")
+    h.session(OLD, "swap", "only of this one\n")
+    h.runs(MINE)
+    h.runs(OLD)
+    h.other_thread()
+    live(h)
+    code, out = close(h, "yes", running=OLD)
+    assert h.state() == "archived" and h.listed() == ["11111111"], (h.listed(), out)
+    code, out = h.run("--thread", "other", "--messages", "msg_2", "--archive", "yes", CLAUDE_CODE_SESSION_ID=MINE)
+    assert not code and h.listed() == [], (h.listed(), out)
+
+
+def two_threads_after_clear(h):
+    """Also when the agent went on to the second thread after /clear, under another session with the same id"""
+    h.session(OLD, "other", "the first thread of this agent\n")
+    h.session("66666666-ffff", "swap", "of this one only\n")
+    h.runs(MINE, id=OLD[:8])
+    h.runs("66666666-ffff")
+    h.other_thread(session=OLD)
+    live(h)
+    code, out = close(h, "yes", running="66666666-ffff")
+    assert h.state() == "archived" and h.listed() == ["33333333"], (h.listed(), out)
+
+
+def other_without_conversation(h):
+    """A thread of which no archived conversation is known is not archived: the agent that also worked on it stays"""
+    h.noted(MINE, "swap", "other")
+    h.session(OLD, "swap", "only of this one\n")
+    h.runs(MINE)
+    h.runs(OLD)
+    live(h)
+    code, out = close(h, "yes", running=OLD)
+    assert h.state() == "archived" and h.listed() == ["11111111"], (h.listed(), out)
+
+
+def running_last(h):
+    """The agent that runs it is removed after the others"""
+    for running, others in ((MINE, OLD), (OLD, MINE)):
+        h.inbox(state="quiet")
+        h.session(OLD, "swap", "the second agent of this thread\n")
+        h.session("77777777-aaaa", "swap", "the third one\n")
+        (h.at / "claude.json").write_text("[]")
+        (h.at / "claude.removed").unlink(missing_ok=True)
+        for session in (MINE, OLD, "77777777-aaaa"):
+            h.runs(session)
+        code, out = close(h, "yes", running=running)
+        gone = [x["id"] for x in h.lines("claude.removed")]
+        assert not code and len(gone) == 3 and gone[-1] == running[:8], (gone, out)
+
+
+def removal_refused(h):
+    """An agent with unsaved work stays, the thread is archived all the same, and the person is told why. Also when the list cannot be read"""
+    reason = "it has 2 files with changes that are not saved"
+    h.session(OLD, "swap", "the second agent of this thread\n")
+    h.runs(OLD, unsaved=reason)
+    approved(h)
+    code, out = close(h)
+    told = out + json.dumps(json.loads((h.at / "inbox.json").read_text()).get("sent", []))
+    assert h.state() == "archived" and h.listed() == ["22222222", "33333333"] and reason in told and "Traceback" not in out, (h.listed(), out)
+    h.inbox(state="quiet")
+    (h.at / "claude-down").touch()
+    code, out = close(h)
+    told = out + json.dumps(json.loads((h.at / "inbox.json").read_text()).get("sent", []))
+    assert h.state() == "archived" and "cannot be read" in told and "Traceback" not in out, out
+
+
+def removes(h):
+    """agent.py takes one off the list with `claude rm` and no more, and gives back why it was refused"""
+    h.runs(MINE)
+    h.runs(OTHER, unsaved="it has changes that are not saved")
+    code = "import json, sys\nsys.path.insert(0, sys.argv[1])\nimport agent\nprint(json.dumps(agent.of().remove(sys.argv[2])))"
+    env = {"HOME": str(h.at), "PATH": f"{h.at / 'bin'}:{os.environ['PATH']}"}
+    def remove(id):
+        done = subprocess.run([sys.executable, "-B", "-c", code, PROGRAMS, id], cwd=h.project, env=env, capture_output=True, text=True, timeout=60)
+        assert not done.returncode, done.stderr
+        return json.loads(done.stdout)
+    why = remove("11111111")
+    assert not why and h.listed() == ["22222222"], (why, h.listed())
+    why = remove("22222222")
+    assert why and "changes that are not saved" in why and h.listed() == ["22222222"], (why, h.listed())
+    assert h.removals() == [["rm", "11111111"], ["rm", "22222222"]], h.removals()
+
+
+CHECKS = [card_pressed, press_nobody_got, card_keep, card_open, newest_card, not_the_card, pressed_and_written, pressed_and_held, pressed_and_pinned, pressed_not_copied, yes_removes, yes_in_an_answer, removes_nothing, whose_agent, terminal_window, two_threads, two_threads_after_clear, other_without_conversation, running_last, removal_refused, removes, in_the_main_thread, of_an_agent, yes_in_words, still_waits, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
 
 
 def judge(check, top):
@@ -590,6 +999,7 @@ def judge(check, top):
         before = originals(home)
         check(home)
         assert check is grown or before == originals(home), "a file of another thread changed"
+        assert all(len(words) == 2 for words in home.removals()), f"claude rm with more than the id: {home.removals()}"
     except Exception as e:  # noqa: BLE001  a failed check must not stop the others
         return f"FAIL {check.__name__}: {check.__doc__}\n     {type(e).__name__}: {str(e)[:900]}"
 
