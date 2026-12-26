@@ -335,7 +335,7 @@ agy_launcher() {
 }
 ok_agy() {
   [ -n "$agy" ] || return 0
-  [ "$(agy_launcher)" = "$(cat "$agy_command" 2> /dev/null)" ] && [ -x "$agy_command" ] && "$here/guides" --check "$gemini/skills" &&
+  [ "$(agy_launcher)" = "$(cat "$agy_command" 2> /dev/null)" ] && [ -x "$agy_command" ] && "$here/guides" --agy --check "$gemini/skills" &&
     setting "$gemini/hooks.json" agy has "$claude/skills/towpath-guards" 2> /dev/null && setting "$gemini/mcp_config.json" inbox has 2> /dev/null
 }
 say_agy() {
@@ -345,7 +345,7 @@ say_agy() {
 }
 do_agy() {
   step "agy gets the guides and its guards"
-  "$here/guides" "$gemini/skills" || exit 1
+  "$here/guides" --agy "$gemini/skills" || exit 1
   mkdir -p "$(dirname "$agy_command")" "$own"
   agy_launcher > "$agy_command.new" && chmod 755 "$agy_command.new" && mv "$agy_command.new" "$agy_command" || fail "$agy_command could not be written"
   setting "$gemini/hooks.json" agy put "$claude/skills/towpath-guards" || fail "$gemini/hooks.json could not be changed"
@@ -510,7 +510,7 @@ remove() {
   # Also when agy is gone by now.
   [ ! -e "$gemini/hooks.json" ] || setting "$gemini/hooks.json" agy drop || fail "$gemini/hooks.json could not be changed"
   [ ! -e "$gemini/mcp_config.json" ] || setting "$gemini/mcp_config.json" inbox drop "$own/agy-inbox" || fail "$gemini/mcp_config.json could not be changed"
-  "$here/guides" --remove "$gemini/skills" || exit 1
+  "$here/guides" --agy --remove "$gemini/skills" || exit 1
   if grep -qs 'Put in place by Towpath' "$agy_command"; then rm "${agy_command:?}"; fi
   "$here/guides" --remove || exit 1
   if grep -qs 'Put in place by Towpath' "$command"; then rm "${command:?}"; fi

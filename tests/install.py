@@ -612,6 +612,8 @@ def complete_for_agy(home):
     assert not missing, f"not in agy's skills: {missing}"
     helper = home.gemini("agents/towpath-worker.md")
     assert helper.is_file() and "SKILLS_FOLDER" not in helper.read_text(), "the helper is not there, or names no folder"
+    assert "hooks:" not in helper.read_text().split("---")[1] and "name: towpath-worker" in helper.read_text(), "agy does not load a helper with hooks in its head"
+    assert "run_command" in helper.read_text().split("---")[1], "agy gives a helper that names no tools no shell"
 
     for tool in ("run_command", "call_mcp_tool", "invoke_subagent"):
         asked_by_agy(home, tool, "", "go on", "nobody")
