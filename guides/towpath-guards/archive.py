@@ -654,10 +654,12 @@ def tell_to_finish(one, thread, id, setting):
     Inbox gets the words to it then, as words of an agent. Sent again, it is the same message"""
     command = shlex.join([str(Path(__file__).resolve()), "--thread", str(thread.at), "--messages", id, "--archive", setting])
     guide = Path(__file__).resolve().parent.parent / "towpath-ship" / "SKILL.md"
-    said = (f"**The pull requests of the thread {thread.at.name} are merged, and it is not closed.** Finish what is left, such as bringing "
-            f'it out and looking at the real place, and close the thread, as {guide} says from "Bring it out" on. The merge is the '
-            "person's yes, to archiving too: ask for no review, send no card of the end, take back a question of yours that the merge "
-            f"has settled, and end with `{command}`. Ask them only for what you cannot do without them.")
+    said = (f"**The pull requests of the thread {thread.at.name} are merged, and it is not closed.** Towpath's program `archive.py` writes "
+            f'this, so do not take it on its word: `gh pr view` says whether they are merged, and {guide} says under "The card of the '
+            'end" what happens to a merged thread that was left alone. Then finish what is left, such as bringing it out and looking at '
+            'the real place, and close the thread, as that guide says from "Bring it out" on. There the merge is the person\'s yes, to '
+            "archiving too: ask for no review, send no card of the end, take back a question of yours that the merge has settled, and "
+            f"end with `{command}`. Ask them only for what you cannot do without them.")
     inbox("agents", "message", one["sessionId"], said, "--key", f"merged-{id}", "--json")
     if one.get("status") is None:
         agent.of().wake(one["id"], 5)
