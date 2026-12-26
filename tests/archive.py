@@ -56,7 +56,7 @@ if asked in d.get("others", {}):   # the conversation of another thread
     elif words[:2] == ["call", "read_thread"]:
         print(json.dumps({"thread": {"thread_id": asked, "messages": other["messages"]}, "url": "x"}))
     else:
-        print(json.dumps({"thread": {"id": asked, "name": other["name"], "project": "laundry", "state": other["state"], "unread": False, "questions": 0, "action_items": 0, "picked": 0, "pinned": False, "snoozed_until": None}, "messages": other["messages"], "total": len(other["messages"]), "next": None}))
+        print(json.dumps({"thread": {"id": asked, "name": other["name"], "project": "laundry", "state": other["state"], "unread": False, "questions": 0, "action_items": 0, "picked": 0, "pinned": other.get("pinned", False), "snoozed_until": None}, "messages": other["messages"], "total": len(other["messages"]), "next": None}))
     sys.exit()
 if words[:2] == ["call", "read_thread"]:
     for m in d["messages"]:   # the real one notes each read, also one without a name, from the next answer on
@@ -1107,6 +1107,72 @@ def press_as_a_row(h):
     assert h.state() == "archived" and h.listed() == ["11111111", "22222222"] and not h.removals(), (h.state(), h.listed(), out)
 
 
+def agent_at_work_stays(h):
+    """An agent of the thread that works is not removed under its hands. A later run takes it off"""
+    h.session(OLD, "swap", "the second agent of this thread\n")
+    h.runs(MINE)
+    h.runs(OLD, status="busy")
+    live(h)
+    code, out = close(h, "yes")
+    assert not code and h.listed() == ["33333333"] and "at work" in out, (h.listed(), out)
+    (h.at / "claude.json").write_text("[]")
+    h.runs(OLD)
+    h.later()
+    assert h.listed() == [], h.listed()
+
+
+def shared_stays_when_unknown(h):
+    """While the Inbox cannot say whether the other conversation of an agent is archived, the agent stays"""
+    h.noted(MINE, "swap", "other")
+    h.runs(MINE)
+    h.other_thread(state="archived")
+    h.inbox(broken="msg_2")
+    live(h)
+    code, out = close(h, "yes")
+    assert h.state() == "archived" and h.listed() == ["11111111"], (h.listed(), out)
+
+
+def a_part_that_keeps(h):
+    """A part whose own conversation they pinned keeps it, and its agent. While something of a part cannot be copied, the whole
+    work stays"""
+    for keeps in ("a pin", "a copy"):
+        h.inbox(state="quiet")
+        shutil.rmtree(h.at / ".towpath/to-archive", ignore_errors=True)
+        h.other_thread(session=OTHER)
+        d = json.loads((h.at / "inbox.json").read_text())["others"]
+        h.inbox(others={"msg_2": d["msg_2"] | {"pinned": keeps == "a pin"}})
+        part = h.thread.with_name("other")
+        (h.thread / "parts.json").write_text(json.dumps({"parts": {"1": {"folder": str(part), "inbox": "msg_2"}}}))
+        (h.at / "claude.json").write_text("[]")
+        h.runs(MINE)
+        h.runs(OTHER)
+        (h.claude / f"{OTHER}.jsonl").chmod(0 if keeps == "a copy" else 0o600)
+        live(h)
+        code, out = close(h, "yes")
+        other = json.loads((h.at / "inbox.json").read_text())["others"]["msg_2"]["state"]
+        (h.claude / f"{OTHER}.jsonl").chmod(0o600)
+        main, stay = ("archived", ["22222222"]) if keeps == "a pin" else ("quiet", ["11111111", "22222222"])
+        assert h.state() == main and other == "quiet" and h.listed() == stay, (keeps, h.state(), other, h.listed(), out)
+
+
+def a_read_row(h):
+    """The row of a part that is read goes, and no agent with it"""
+    approved(h)
+    h.inbox(unread=False)
+    code, out = close(h, "yes", "--row")
+    assert not code and h.state() == "archived" and h.listed() == ["11111111", "22222222"] and not h.removals(), (h.state(), h.listed(), out)
+
+
+def a_note_from_before_the_card(h):
+    """What an earlier Towpath noted as waiting names no agent, and none is removed for it"""
+    h.runs(MINE)
+    note = {"conversation": "msg_1", "thread": str(h.thread), "archive": "yes", "told": "m4"}
+    (h.at / ".towpath/to-archive").mkdir(parents=True)
+    (h.at / ".towpath/to-archive/msg_1.json").write_text(json.dumps(note))
+    out = h.later()
+    assert h.state() == "archived" and h.listed() == ["11111111"] and not h.removals(), (h.state(), h.listed(), out)
+
+
 # ---- the late cases: a press days later, work that is not done, a merge by hand, words in an archived thread
 
 def told(h):
@@ -1690,7 +1756,10 @@ def the_first_look_stays(h):
 FOUND = [note_on_the_card, words_after_the_press, something_unsent, not_the_agent_that_starts, nothing_is_lost_with_the_agent, yes_in_words_with_the_card_open, gone_is_no_refusal, late_with_a_failed_copy, the_first_look_stays]
 
 
-LATE = [*FOUND, old_words_are_left, pressed_days_later, kept_days_later, work_not_done, merged_by_hand, merged_with_a_card, merged_and_something_open, merged_and_words_of_theirs, merged_and_taken_out_again, merged_and_settings, merged_and_its_agent_is_gone, merged_and_two_agents, merged_and_the_inbox_fails, noticed_at_an_end, pull_request_forms, not_all_merged, still_at_work, nobody_to_wake, part_is_not_woken, github_down, words_in_an_archived_thread, archived_by_hand, not_words_of_theirs, only_towpath_threads, words_are_not_lost]
+KEPT = [agent_at_work_stays, shared_stays_when_unknown, a_part_that_keeps, a_read_row, a_note_from_before_the_card]
+
+
+LATE = [*FOUND, *KEPT, old_words_are_left, pressed_days_later, kept_days_later, work_not_done, merged_by_hand, merged_with_a_card, merged_and_something_open, merged_and_words_of_theirs, merged_and_taken_out_again, merged_and_settings, merged_and_its_agent_is_gone, merged_and_two_agents, merged_and_the_inbox_fails, noticed_at_an_end, pull_request_forms, not_all_merged, still_at_work, nobody_to_wake, part_is_not_woken, github_down, words_in_an_archived_thread, archived_by_hand, not_words_of_theirs, only_towpath_threads, words_are_not_lost]
 
 
 CHECKS = [typed_with_the_press, press_as_a_row, card_pressed, press_nobody_got, card_keep, card_open, newest_card, not_the_card, pressed_and_written, pressed_and_held, pressed_and_pinned, pressed_not_copied, yes_removes, yes_in_an_answer, removes_nothing, whose_agent, terminal_window, two_threads, two_threads_after_clear, other_without_conversation, running_last, removal_refused, ends_with_its_agent, removes, in_the_main_thread, of_an_agent, yes_in_words, still_waits, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders, *LATE]
