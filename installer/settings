@@ -8,6 +8,11 @@
                                                    In all sessions the agent may open the guides of the next phases unasked
   settings <file> guards has <folder> <sessions>   says by its exit code whether that is so
   settings <file> guards drop                      takes all of that out again
+  settings <file> agy put|has <folder>             <file> is agy's hooks.json: it asks agy-hook of that folder before a command,
+  settings <file> agy drop                         a tool of a server, and a helper. `drop` takes out Towpath's entry only
+  settings <file> inbox put <program> <record>     <file> is agy's mcp_config.json: an entry `plannotator-inbox` when none is there.
+  settings <file> inbox has                        <record> notes what was put, and `drop` takes it out only while it is still
+  settings <file> inbox drop <record>              that
 """
 import json
 import os
@@ -33,7 +38,33 @@ if does == "get":
     sys.exit()
 
 before = json.dumps(data)
-if does == "guards":
+INBOX = "plannotator-inbox"
+if does == "agy":
+    if rest[0] == "drop":
+        data.pop("towpath", None)
+    else:
+        hook = {"type": "command", "command": shlex.quote(rest[1] + "/agy-hook"), "timeout": 30}
+        entry = {"PreToolUse": [{"matcher": "run_command|call_mcp_tool|invoke_subagent", "hooks": [hook]}]}
+        if rest[0] == "has":
+            sys.exit(data.get("towpath") != entry)
+        data["towpath"] = entry
+elif does == "inbox":
+    servers = data.get("mcpServers", {})
+    if rest[0] == "has":
+        sys.exit(INBOX not in servers)
+    record = Path(rest[-1])
+    if rest[0] == "put" and INBOX not in servers:
+        entry = {"command": rest[1], "args": ["inbox", "mcp"]}
+        data.setdefault("mcpServers", {})[INBOX] = entry
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text(json.dumps(entry))
+    elif rest[0] == "drop" and record.exists():
+        if servers.get(INBOX) == json.loads(record.read_text()):
+            del servers[INBOX]
+            if not servers:
+                del data["mcpServers"]
+        record.unlink()
+elif does == "guards":
     # Git reads settings from numbered variables. Whatever else stands there keeps its place in the row.
     env = data.setdefault("env", {})
     held = [(env.pop(f"GIT_CONFIG_KEY_{i}", ""), env.pop(f"GIT_CONFIG_VALUE_{i}", "")) for i in range(int(env.pop("GIT_CONFIG_COUNT", 0)))]
