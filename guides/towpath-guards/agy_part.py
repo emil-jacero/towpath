@@ -181,7 +181,7 @@ class Part:
             agent.put(self.main, self.n, one)
         import parts   # here, because parts.py is large and a part that works well does not need it
         parts.to_main(self.main, parts.Thread(str(self.main)).inbox, f"The agent of part {self.n} could not do what it was told. agy said: {why[:300]}. "
-                      f'It is stopped, and what it was told waits. It gets it with the next `tell {self.n} "..."`.', print)
+                      f'It is stopped, and what it was told waits. It gets it with the next `tell {self.n} "..."`.', lambda line: print(line, flush=True))
 
     def run(self):
         for one in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
