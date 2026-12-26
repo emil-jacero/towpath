@@ -580,6 +580,20 @@ def agy_other_tools(top):
     check(answer == {"decision": "allow"}, answer)
 
 
+def agy_typed(top):
+    """Words that agy types into a running shell are judged as a command is, and a helper that a tool is asked for is noted"""
+    a = Agy(top, "typed")
+    a.open()
+    for text in (MERGE + "\n", "gh release create v1\n"):
+        answer = a.hook(tool="manage_task", args={"Action": "send_input", "TaskId": "t1", "Input": text}, conv="h7", root="c1")
+        check(answer["decision"] == "deny" and "Towpath" in answer.get("reason", ""), "not refused:", text, answer)
+    for args in ({"Action": "send_input", "TaskId": "t1", "Input": "y\n"}, {"Action": "list"}, {"Action": "status", "TaskId": "t1"}):
+        answer = a.hook(tool="manage_task", args=args)
+        check(answer == {"decision": "allow"}, "held, or changed:", args, answer)
+    helpers = a.sessions.with_name(a.sessions.name + "-helpers") / "c1"
+    check(helpers.read_text().split() == ["h7"], "the helper is not noted once", helpers.read_text())
+
+
 def agy_sandbox(top):
     """A push inside agy's sandbox is refused, with the words that say to run it outside"""
     a = Agy(top, "sandbox")
@@ -682,7 +696,7 @@ def agy_cannot_read(top):
         check(a.raw(text)["decision"] == "deny", "let pass:", text)
 
 
-AGY = [agy_unheld, agy_only_named, agy_noted_by_words, agy_noted_by_a_program, agy_helper, agy_other_ids, agy_refused, agy_mcp, agy_other_tools,
+AGY = [agy_unheld, agy_only_named, agy_noted_by_words, agy_noted_by_a_program, agy_helper, agy_other_ids, agy_refused, agy_mcp, agy_other_tools, agy_typed,
        agy_sandbox, agy_pushes, agy_variables, agy_folder_with_space, agy_keeps_work, agy_broken, agy_cannot_read]
 
 

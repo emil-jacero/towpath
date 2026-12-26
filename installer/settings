@@ -44,7 +44,7 @@ if does == "agy":
         data.pop("towpath", None)
     else:
         hook = {"type": "command", "command": shlex.quote(rest[1] + "/agy-hook"), "timeout": 30}
-        entry = {"PreToolUse": [{"matcher": "run_command|call_mcp_tool|invoke_subagent", "hooks": [hook]}]}
+        entry = {"PreToolUse": [{"matcher": "run_command|call_mcp_tool|invoke_subagent|manage_task", "hooks": [hook]}]}
         if rest[0] == "has":
             sys.exit(data.get("towpath") != entry)
         data["towpath"] = entry

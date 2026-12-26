@@ -44,6 +44,12 @@ def git_variables():
     return out
 
 
+def unhooked(command):
+    """The command without what this hook puts before it for git, and only exactly that"""
+    put = " ".join(f"{name}={shlex.quote(value)}" for name, value in git_variables().items())
+    return command.removeprefix(f"export {put}; ")
+
+
 def guard(name, event, env):
     return subprocess.run([str(GUARDS / name)], input=json.dumps(event), capture_output=True, text=True, timeout=10, env=env, check=True).stdout.strip()
 
@@ -57,13 +63,20 @@ def judge(data):
     if not isinstance(args, dict):
         raise ValueError("the arguments of the tool are not as expected")
     session = os.path.basename(str(data.get("rootConversationId") or data["conversationId"]))
-    command = str(args.get("CommandLine") or "") if tool == "run_command" else ""
+    typed = tool == "manage_task" and args.get("Action") == "send_input"   # words typed into a running shell are a command too
+    command = str(args.get("CommandLine") or "") if tool == "run_command" else str(args.get("Input") or "") if typed else ""
     sessions = Path(os.environ.get("TOWPATH_SESSIONS") or Path.home() / ".towpath/sessions")
     if not (sessions / session).exists():
         if not (re.search(r"^\s*/towpath-", str(data.get("lastUserInput") or ""), re.M) or runs_towpath(command)):
             return {"decision": "allow"}
         sessions.mkdir(parents=True, exist_ok=True)
     (sessions / session).touch()
+    helper = os.path.basename(str(data["conversationId"]))
+    if helper != session:   # archive.py copies what was said in it too
+        helpers = sessions.with_name(sessions.name + "-helpers")
+        helpers.mkdir(exist_ok=True)
+        if helper not in (known := (helpers / session).read_text().split() if (helpers / session).exists() else []):
+            (helpers / session).write_text("\n".join([*known, helper]) + "\n")
     if tool == "call_mcp_tool":
         server, name = str(args.get("ServerName") or ""), str(args.get("ToolName") or "")
         if "merge" in name or (name in CHANGES and "github" in server.lower()):
@@ -72,7 +85,7 @@ def judge(data):
     cwd = str(args.get("Cwd") or data.get("cwd") or (data.get("workspacePaths") or ["/"])[0])
     if tool == "invoke_subagent":
         guard("keep-work.sh", {"tool_name": "Agent", "tool_input": {}, "cwd": cwd}, os.environ.copy())
-    if tool != "run_command":
+    if tool != "run_command" and not typed:
         return {"decision": "allow"}
     variables = git_variables()
     env = os.environ | variables
@@ -81,6 +94,8 @@ def judge(data):
     guard("keep-work.sh", event, env)
     if said := guard("leave-to-person.py", event, env):
         return deny(json.loads(said)["hookSpecificOutput"]["permissionDecisionReason"])
+    if typed:
+        return {"decision": "allow"}
     exports = " ".join(f"{name}={shlex.quote(value)}" for name, value in variables.items())
     return {"decision": "allow", "overwrite": {"CommandLine": f"export {exports}; {command}"}}
 

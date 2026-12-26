@@ -631,6 +631,19 @@ def agy_no_claude(h):
     assert not code and h.copied(AGY), out
 
 
+def agy_helpers(h):
+    """What a helper of agy said is copied too, as the hook noted it"""
+    h.inbox(messages=h.agys_messages())
+    h.agy(AGY, "swap", "one of agy\n")
+    h.brain(AGY_HELPER).parent.mkdir(parents=True)
+    h.brain(AGY_HELPER).write_text("of its helper\n")
+    helpers = h.sessions.with_name(h.sessions.name + "-helpers")
+    helpers.mkdir()
+    (helpers / AGY).write_text(f"{AGY_HELPER}\n")
+    code, out = h.end(*YES)
+    assert not code and h.copied(AGY) and h.copied(AGY_HELPER), out
+
+
 def agy_runs_it(h):
     """agy, or a helper of it, ends its own thread: it is copied up to that moment. One that is not found is a fault, and nothing is archived"""
     h.inbox(messages=h.agys_messages())
@@ -725,7 +738,7 @@ def agy_after_the_end(h):
     assert h.state() == "archived" and h.copied(AGY)
 
 
-CHECKS = [agy_alone, agy_no_claude, agy_runs_it, both_programs, agy_wrote_only, agy_other_name, agy_wrong_one, agy_grown, agy_failed, agy_after_the_end, in_the_main_thread, of_an_agent, yes_in_words, still_waits, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
+CHECKS = [agy_helpers, agy_alone, agy_no_claude, agy_runs_it, both_programs, agy_wrote_only, agy_other_name, agy_wrong_one, agy_grown, agy_failed, agy_after_the_end, in_the_main_thread, of_an_agent, yes_in_words, still_waits, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
 
 
 def judge(check, top):

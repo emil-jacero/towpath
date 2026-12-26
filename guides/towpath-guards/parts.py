@@ -1349,7 +1349,8 @@ def launch(thread, p, words, space, options):
         journal.write_text(re.sub(r"(\*\*Messages:\*\* )Plannotator Inbox, not known yet", lambda m: m[1] + in_main(thread), journal.read_text(), count=1))
     id, session = kind.start(cut(f"{thread.folder.name} {n}. {p.name}"), space, f"{words}\n\nCall this before anything else: {Path(__file__).resolve()} --thread {thread.folder} join", thread.folder, n, **options)
     mine["agents"] = [*mine.get("agents", []), id]
-    thread.kept.setdefault("sessions", {})[session] = str(n)
+    for name in filter(None, (session, kind.known_as(id))):
+        thread.kept.setdefault("sessions", {})[name] = str(n)
     thread.kept.get("names", {}).pop(str(n), None)   # the agent before it had that name in the swarm
 
 
@@ -2253,7 +2254,7 @@ def astray(folder, main_inbox, kept, there, passed, late, began, log):
         what = f"Plannotator gave it to the agent of part {n}, because it answers a message of that part"
         if not m.get("delivery") and (n := of.get(writer)):
             agent = there.get((kept["parts"].get(n, {}).get("agents") or [None])[-1])
-            if itself(kept) and agent and program.program_of(agent["id"]) == "antigravity" and writer == kept.get("names", {}).get(n, {}).get("session", "").rpartition(":")[2]:
+            if itself(kept) and agent and program.program_of(agent["id"]) == "antigravity" and writer == program.holder(agent["id"]).known_as(agent["id"]):
                 continue   # wake_for_answer gives it to that agent
             its = kept.get("names", {}).get(n, {}).get("session", "").rpartition(":")[2] == writer
             if its and does(agent) not in ("idle", "stopped", "gone") or time.time() - late.setdefault(m["id"], time.time()) < QUIET:

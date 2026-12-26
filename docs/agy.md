@@ -19,7 +19,7 @@ A thread stands in files, so either program can go on with it. Type the command 
 | The sandbox | A command in it has no net and no login, and cannot write outside the project. The guides run what needs more outside of it |
 | The guards | One hook of agy before each command, tool of a server and helper, in place of the hooks of Claude Code. It runs the same programs. See [the guards](guards.md#in-agy) |
 | Helpers | The type `towpath-worker`, as in Claude Code. Its guards come from the hook |
-| Usage reports | No program can switch them off. Do it once, in agy's settings |
+| Usage reports | Off in the agents that the Inbox or Towpath starts. For `agy` that you start yourself, no program can switch them off: do it once, in its settings |
 
 ## Large work
 

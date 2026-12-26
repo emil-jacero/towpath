@@ -23,17 +23,11 @@ GUARDS = Path(__file__).resolve().parent
 sys.path.insert(0, str(GUARDS))
 sys.dont_write_bytecode = True
 import agent   # noqa: E402
-import agy_hook   # noqa: E402
+from agy_hook import unhooked   # noqa: E402
 import repo    # noqa: E402
 
 # A command that the shell takes word for word: no second command, no substitution, nothing sent elsewhere
 PLAIN = re.compile(r"""(?:[\w./=:@%+, \t-]|'[^']*'|"[^"$`\\]*")+""")
-
-
-def unhooked(command):
-    """The command as the part wrote it: without what the hook of agy puts before it for git, and only exactly that"""
-    put = " ".join(f"{name}={shlex.quote(value)}" for name, value in agy_hook.git_variables().items())
-    return command.removeprefix(f"export {put}; ")
 
 
 class Gone(Exception):
@@ -129,7 +123,8 @@ class Part:
         return {"outcome": "selected", "optionId": pick} if pick else {"outcome": "cancelled"}
 
     def open(self):
-        env = os.environ | {"AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1"}
+        # By this name the Inbox knows the part, in its commands and in its Inbox tool alike, as with an agent that the Inbox starts
+        env = os.environ | {"AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1", "PLANNOTATOR_ANTIGRAVITY_SESSION": agent.state_of(self.unit)["inbox"]}
         agent.THREADS.mkdir(parents=True, exist_ok=True)
         words = [agent.found_agy(), "--add-dir", str(agent.THREADS), "acp", "--disable-telemetry"]
         self.child = subprocess.Popen(words, cwd=self.tree, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)

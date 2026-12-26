@@ -2356,6 +2356,9 @@ def agy_start():
          and [m["params"] for m in noted(t, "agy-heard") if m.get("method") == "session/set_mode"] == [{"sessionId": first["session"], "modeId": "auto"}], heard)
     must("agy: the guards know the conversation before it does anything", first["noted"], first["session"])
     env = first["env"]
+    box = env.get("PLANNOTATOR_ANTIGRAVITY_SESSION", "")
+    kept = json.loads((t.folder / "parts.json").read_text())["sessions"]
+    must("agy: the Inbox would not know what the part wrote as its own", box and box != first["session"] and kept.get(box) == "1", (box, kept))
     must("agy: it would write as the main agent, or not find its sign-in", env.get("AGY_CLI_FORCE_FILE_TOKEN_STORAGE") == "1"
          and not {"CLAUDE_CODE_SESSION_ID", "PLANNOTATOR_SESSION_TAG", "PLANNOTATOR_LAUNCH", "PLANNOTATOR_LAUNCH_KEY"} & set(env), sorted(env))
     must("agy: the person sees something of the part", not t.inbox()["agents"] and not t.inbox().get("open") and not t.inbox()["said"], t.inbox())

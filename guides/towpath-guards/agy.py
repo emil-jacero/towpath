@@ -21,6 +21,10 @@ import sys
 import threading
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from agy_hook import unhooked   # noqa: E402
+
 OPENS = ("session/new", "session/load", "session/resume")
 MODE_WAITS = 10   # seconds for agy to take the mode
 ENDS = 3          # seconds for agy to end by itself, before it is made to
@@ -57,6 +61,21 @@ def once(said):
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
     return None if len(left) == len(servers) else said | {"params": said["params"] | {"mcpServers": left}}
+
+
+def shown(said):
+    """A permission question without what Towpath's hook put before the command for git, so that the card shows the command. None
+    where there is nothing to take out"""
+    if said.get("method") != "session/request_permission":
+        return None
+    try:
+        call, changed = said["params"]["toolCall"], False
+        for where, key in ((call.get("args"), "CommandLine"), (call.get("rawInput"), "CommandLine"), (call, "title")):
+            if where and isinstance(text := where.get(key), str) and (short := unhooked(text)) != text:
+                where[key], changed = short, True
+    except (KeyError, TypeError, AttributeError):
+        return None
+    return json.dumps(said).encode() + b"\n" if changed else None
 
 
 def dies_with_us():
@@ -109,7 +128,7 @@ class Between:
         for line in self.child.stdout:
             m = message(line)
             if "method" in m or "id" not in m:
-                self.caller(line)
+                self.caller(shown(m) or line)
             elif m["id"] in self.held:   # the answer about the mode, which the caller never asked for
                 self.release(m["id"])
             elif m["id"] in self.opens:

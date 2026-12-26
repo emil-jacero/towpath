@@ -64,7 +64,14 @@ while m := heard():
         say({"id": id, "error": {"code": -32602, "message": "unknown mode"}} if "refuses" in how else {"id": id, "result": {}}, caller=False)
     elif method == "session/prompt":
         say({"method": "session/update", "params": {"update": {"text": "héllo  ⟨x⟩"}}})
-        say({"id": 0, "method": "session/request_permission", "params": {"toolCall": {"title": "rm x"}, "options": [{"optionId": "no", "kind": "reject_once"}]}})
+        call = {"title": "rm x"}
+        if "hooked" in json.dumps(params):
+            sys.path.insert(0, os.environ["GUARDS"])
+            from agy_hook import git_variables
+            import shlex
+            put = "export " + " ".join(f"{k}={shlex.quote(v)}" for k, v in git_variables().items()) + "; rm x"
+            call = {"title": put, "args": {"CommandLine": put}}
+        say({"id": 0, "method": "session/request_permission", "params": {"toolCall": call, "options": [{"optionId": "no", "kind": "reject_once"}]}})
         heard()
         say({"id": id, "result": {"stopReason": "end_turn"}})
     elif method == "test/die":
@@ -98,7 +105,7 @@ class Caller:
         (self.at / "bin").mkdir(parents=True)
         (self.at / "bin/agy").write_text(STAND_IN)
         (self.at / "bin/agy").chmod(0o755)
-        env = {"PATH": f"{self.at}/bin:{os.environ['PATH']}", "HOME": str(self.at), "LANG": "C.UTF-8", "STAND": str(self.at), "HOW": how, "KEPT": "as it was"}
+        env = {"PATH": f"{self.at}/bin:{os.environ['PATH']}", "HOME": str(self.at), "LANG": "C.UTF-8", "STAND": str(self.at), "HOW": how, "KEPT": "as it was", "GUARDS": str(PROGRAM.parent), "PYTHONDONTWRITEBYTECODE": "1"}
         self.process = subprocess.Popen([str(PROGRAM), *(words or ["acp"])], cwd=self.at, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.sent, self.got, self.lines = [], [], queue.Queue()
         threading.Thread(target=lambda: [self.lines.put(l.decode()) for l in self.process.stdout], daemon=True).start()
@@ -263,6 +270,17 @@ def other_words(c):
     assert c.lines.get(timeout=5) == "got typed\n"
 
 
+def card_shows_the_command(c):
+    """A permission question reaches the caller without what Towpath's hook put before the command for git"""
+    c.ask(1, "session/new", cwd=str(c.at))
+    c.send({"id": 2, "method": "session/prompt", "params": {"prompt": [{"type": "text", "text": "hooked"}]}})
+    while (m := c.read()).get("method") != "session/request_permission":
+        pass
+    assert m["params"]["toolCall"]["title"] == "rm x" and m["params"]["toolCall"]["args"]["CommandLine"] == "rm x", m
+    c.send({"id": m["id"], "result": {}})
+    c.answer(2)
+
+
 def one_inbox_server(c):
     """Where agy's own settings name the Inbox server, the caller's copy of it is left out, so that agy does not have it twice.
     It stays when those settings name something else, have it switched off, or agy does not have the variables of the caller's copy"""
@@ -281,7 +299,7 @@ def one_inbox_server(c):
             assert [s["name"] for s in got["mcpServers"]] == left and got["cwd"] == str(c.at), (entry, value, got)
 
 
-CHECKS = [(one_inbox_server, {}), (a_new_session, {}), (a_loaded_session, {}), (a_resumed_session, {}), (mode_refused, {"how": "refuses"}), (no_session, {"how": "no-session"}),
+CHECKS = [(one_inbox_server, {}), (card_shows_the_command, {}), (a_new_session, {}), (a_loaded_session, {}), (a_resumed_session, {}), (mode_refused, {"how": "refuses"}), (no_session, {"how": "no-session"}),
           (a_long_line, {}), (agy_ends, {}), (caller_leaves, {}), (stopped, {"how": "stays"}), (other_words, {})]
 
 

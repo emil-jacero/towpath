@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -40,6 +41,9 @@ class ClaudeCode:
 
     def ready(self):
         pass
+
+    def known_as(self, id):
+        """Another name by which the Inbox knows the agent, beside its session"""
 
     def call(self, *words, folder=None):
         env = {k: v for k, v in os.environ.items() if not OF_THE_CALLER.fullmatch(k)}
@@ -206,7 +210,7 @@ class Antigravity:
         unit = f"{UNIT}{hashlib.sha256(str(main).encode()).hexdigest()[:8]}-{n}-{os.urandom(3).hex()}"
         take(main, n)   # what waited for an agent before this one
         put(main, n, words)
-        keep(unit, id=unit, session=None, main=str(main), part=str(n), folder=mine["tree"], thread=mine["folder"], model=model, effort=effort)
+        keep(unit, id=unit, inbox=str(uuid.uuid4()), session=None, main=str(main), part=str(n), folder=mine["tree"], thread=mine["folder"], model=model, effort=effort)
         self.run(unit)
         for _ in range(240):
             if session := state_of(unit).get("session"):
@@ -216,6 +220,9 @@ class Antigravity:
             time.sleep(0.25)
         self.stop(unit)
         raise Stop(f"the agent of agy did not begin a conversation. What it said: journalctl --user -u {unit}")
+
+    def known_as(self, id):
+        return state_of(id).get("inbox")
 
     def all(self):
         return {f.stem: now for f in sorted(AGENTS.glob(f"{UNIT}*.json")) if (now := state_of(f.stem))}
@@ -299,7 +306,7 @@ def main(words):
         KINDS["antigravity"].ready()
         print("agy is ready for a part")
     elif words[:1] == ["--stop"] and len(words) == 2:
-        if words[1] not in {id for _, _, id in parts() if program_of(id) == "antigravity"}:
+        if not (words[1].startswith(UNIT) and words[1] == os.path.basename(words[1]) and state_of(words[1])):
             raise Stop(f"{words[1]!r} is no agent of agy that Towpath started for a part, so nothing was stopped")
         KINDS["antigravity"].stop(words[1])
     elif words == ["--json"]:

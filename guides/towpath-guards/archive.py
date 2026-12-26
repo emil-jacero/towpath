@@ -113,14 +113,25 @@ def is_there(path):
 
 def copy_conversation(name, saved):
     """What copy_session does, for a conversation of agy: one file holds what was said"""
-    log = AGY / name / ".system_generated/logs/transcript.jsonl"
+    log = lambda conversation: AGY / conversation / ".system_generated/logs/transcript.jsonl"
+    helpers = SESSIONS.with_name(SESSIONS.name + "-helpers") / name   # as agy's hook noted them
+    count, wrong = 0, []
     try:
-        if is_there(log):
-            copy(log, saved / f"{name}.jsonl")
-            return 1, True, []
+        if is_there(log(name)):
+            copy(log(name), saved / f"{name}.jsonl")
+            count = 1
     except OSError as e:
-        return 0, False, [f"{log}: {e.strerror or e}"]
-    return 0, False, [f"the session {name}: it runs this, and {log} is not there"] if name == RUNNING else []
+        return 0, False, [f"{log(name)}: {e.strerror or e}"]
+    for helper in helpers.read_text().split() if helpers.is_file() else []:
+        try:
+            if re.fullmatch(r"[\w-]+", helper) and is_there(log(helper)):
+                copy(log(helper), saved / name / f"{helper}.jsonl")
+                count += 1
+        except OSError as e:
+            wrong.append(f"{log(helper)}: {e.strerror or e}")
+    if count:
+        return count, True, wrong
+    return 0, False, [f"the session {name}: it runs this, and {log(name)} is not there"] if name == RUNNING else []
 
 
 def is_agys(name):

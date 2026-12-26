@@ -55,7 +55,7 @@ Your messages stay in `~/.plannotator`. Before Plannotator changes its version t
 | `~/.gemini/config/mcp_config.json` | An entry `plannotator-inbox`, when you have none. It is how `agy` in a terminal reaches the Inbox |
 | `~/.local/bin/towpath-agy` | The program that Plannotator runs in place of `agy` |
 
-A Plannotator that runs without knowing of `agy` is started again. `towpath remove` takes all of this out. **agy's usage reports stay on:** switch them off yourself, in its settings. When `agy` comes later, `towpath check` says so and `towpath install` adds it.
+A Plannotator that runs without knowing of `agy` is started again. `towpath remove` takes all of this out. **The usage reports of an `agy` that you start yourself stay on:** switch them off in its settings. The agents that the Inbox starts have them off. When `agy` comes later, `towpath check` says so and `towpath install` adds it.
 
 ## How it is made
 

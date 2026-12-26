@@ -39,8 +39,9 @@ number() { "$1" --version 2> /dev/null | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | 
 
 # ---- what is there now
 
-# Where agy is, by the PATH of this call or else of a login, and empty where it is not installed. Then nothing is done for it.
-agy=$(command -v agy || "${SHELL:-/bin/sh}" -lc 'command -v agy' 2> /dev/null | tail -n 1)
+# Where agy is by the PATH of a login, which is where Plannotator looks for it too, and empty where it is not installed. Then
+# nothing is done for it.
+agy=$("${SHELL:-/bin/sh}" -lc 'command -v agy' 2> /dev/null | tail -n 1)
 agy_old() { [ -n "$agy" ] && now=$(number "$agy") && ! at_least "$agy_min" "${now:-0}"; }
 
 ours() { grep -qs 'Put in place by Towpath' "$start"; }

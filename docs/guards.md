@@ -105,7 +105,7 @@ It needs git 2.54. Where git does not ask, `leave-to-person.py` stops every push
 
 ## In agy
 
-agy has one hook before a tool, in `~/.gemini/config/hooks.json`. [`agy-hook`](../guides/towpath-guards/agy-hook) stands there. It hands what agy says to the programs above, and puts git's hook into the command, because agy has no settings for variables. A session is noted by the first words `/towpath-…`, or by its first call of a program of Towpath, and a helper is held as its main conversation is. **When the check itself fails, the command does not run:** agy would run it, so `agy-hook` says no. A push from inside agy's sandbox is refused with the words to run it outside, because the sandbox has a git that does not ask. [`tests/guards.py`](../tests/guards.py) tries the hook.
+agy has one hook before a tool, in `~/.gemini/config/hooks.json`. [`agy-hook`](../guides/towpath-guards/agy-hook) stands there. It hands what agy says to the programs above, and puts git's hook into the command, because agy has no settings for variables. Words that agy types into a running shell are judged as a command is. A session is noted by the first words `/towpath-…`, or by its first call of a program of Towpath, and a helper is held as its main conversation is. **When the check itself fails, the command does not run:** agy would run it, so `agy-hook` says no. A push from inside agy's sandbox is refused with the words to run it outside, because the sandbox has a git that does not ask. [`tests/guards.py`](../tests/guards.py) tries the hook.
 
 ## What they do not reach
 
