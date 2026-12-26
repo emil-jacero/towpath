@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The agents of the parts: how one is started, woken and stopped, and what it does now. `parts.py` uses it, nobody calls it.
+"""The agents: how one is started, woken, stopped and taken off the list, and what it does now. `parts.py` and `archive.py`
+use it, nobody calls it.
 
 This is the only place that knows the program behind an agent. A program has a class of its own with the same calls, and its name
 in KINDS: Claude Code, and Antigravity (agy).
@@ -11,6 +12,7 @@ in KINDS: Claude Code, and Antigravity (agy).
 An agent gets the rights that the person's own rules give, in auto mode. It never gets the mode that skips permissions. What
 needs a permission goes through permission.py into the main thread.
 """
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -34,6 +36,27 @@ ASKS = Path(__file__).resolve().parent / "permission.py"
 OF_THE_CALLER = re.compile(r"CLAUDECODE|CLAUDE_(PID|EFFORT)|CLAUDE_CODE_(SESSION|CHILD|ENTRYPOINT|EXECPATH|MESSAGING|STARTER|SSE).*|AI_AGENT|PLANNOTATOR_(SESSION|LAUNCH|ANTIGRAVITY).*|ANTIGRAVITY_.*")
 
 SECRET = re.compile(r"KEY|TOKEN|SECRET|PASSW|CREDENTIAL|AUTH")   # what is written down holds none of these
+
+
+def apart(work):
+    """Runs `work` in a process that is not below this one, and gives back its words. It goes on also when this process is ended
+    with everything below it"""
+    heard, said = os.pipe()
+    if not (between := os.fork()):
+        try:
+            os.close(heard)
+            os.setsid()
+            if not os.fork():   # the one between ends at once, so the other one hangs below nothing of ours
+                nothing = os.open(os.devnull, os.O_RDWR)
+                for stream in (0, 1, 2):   # nobody waits for it, and it can write after this process is gone
+                    os.dup2(nothing, stream)
+                os.write(said, (work() or "").encode("utf-8", "replace"))
+        finally:
+            os._exit(0)
+    os.close(said)
+    os.waitpid(between, 0)
+    with os.fdopen(heard, "rb") as words:
+        return words.read().decode("utf-8", "replace")
 
 
 class ClaudeCode:
@@ -91,6 +114,25 @@ class ClaudeCode:
         ends the program of a session that rests for long, and that counts as stopped"""
         return {id: {None: "stopped", "busy": "working"}.get(s.get("status"), s.get("status")) for id, s in self.all().items()}
 
+    def note(self, id):
+        """What Claude Code notes about one in the background. Nothing when that cannot be read"""
+        file = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "jobs" / id / "state.json"
+        try:
+            return dict(json.loads(file.read_text()))
+        except (OSError, ValueError, TypeError):
+            return {}
+
+    def unchecked(self, id):
+        """Whether a stopped one would go on in the mode that skips every permission check. When its note cannot tell, it would.
+        A program starts no such one"""
+        flags = self.note(id).get("respawnFlags")
+        return not isinstance(flags, list) or any("bypassPermissions" in str(f) or "dangerously-skip-permissions" in str(f) for f in flags)
+
+    def going(self, id):
+        """Whether one that runs has something of its own going on while it rests, such as a timer, a command or a helper"""
+        pending = self.note(id).get("inFlight")
+        return isinstance(pending, dict) and any(pending.get(what) for what in ("tasks", "queued", "drainableMonitors", "kinds"))
+
     def wake(self, id, seconds=40):
         """Starts a stopped one again in the same session, and says what it does then"""
         self.call("respawn", id)
@@ -98,6 +140,24 @@ class ClaudeCode:
         while (now := self.states().get(id, "gone")) in ("stopped", "gone") and time.time() < end:
             time.sleep(1)
         return now
+
+    def remove(self, id, refused=None):
+        """Takes a session off the list, with its own worktree when nothing in that is unsaved. Gives back why it was refused,
+        and hands that to `refused` too. No flag that discards work is ever given.
+
+        It can be the session that runs this. Claude Code then ends it with all that it started, `claude rm` among them, and at
+        times before that is done. So a process that is not below this one makes the call, and `refused` runs there"""
+        def work():
+            try:
+                self.call("rm", id)
+            except Exception as e:  # noqa: BLE001  whatever it is, the session is not known to be gone
+                with contextlib.suppress(Stop):
+                    if id not in self.all():   # another run was quicker
+                        return ""
+                if refused:
+                    refused(str(e))
+                return str(e) or type(e).__name__
+        return apart(work) or None
 
     def stop(self, id):
         for _ in range(20):
@@ -114,6 +174,9 @@ AGENTS = repo.ROOT / "agents"
 THREADS = Path(os.environ.get("TOWPATH_THREADS") or repo.ROOT / "threads")
 AGY_MIN = "1.6.4"   # as agy_min in installer/versions
 UNIT = "towpath-part-"   # each unit of an agy part begins so
+OVERVIEW = Path.home() / ".local/share/towpath-overview/agy"   # what the overview notes about each agy that it runs in a terminal
+TERMINAL = re.compile(r"agy-[0-9a-f]{8}")   # the name of such a note, and of its window of tmux
+AT_WORK = "it is at work"   # what a removal gives back when the agent was not at rest after all
 
 
 def state_of(unit):
@@ -173,6 +236,64 @@ def command(*words, check=True):
     return done
 
 
+def tmux(*words, check=True):
+    return command("tmux", "-L", "towpath", "-u", *words, check=check)
+
+
+def windows():
+    """The program of each terminal of the overview that runs, and whether somebody looks at it now"""
+    said = tmux("list-panes", "-a", "-F", "#{session_name} #{pane_pid} #{pane_dead} #{session_attached}", check=False)
+    if said.returncode:
+        if re.search(r"no server running|error connecting.*No such file", said.stderr):
+            return {}
+        raise Stop(f"the terminals of the overview cannot be asked: {said.stderr.strip()[-300:]}")
+    return {name: (pid, seen != "0") for name, pid, dead, seen in (line.split() for line in said.stdout.splitlines() if len(line.split()) == 4) if dead == "0"}
+
+
+def screen_says(screen):
+    """What agy does, as its screen shows it: the footer, and above it the keys of a question. It says it nowhere else"""
+    lines = [line.strip() for line in screen.splitlines() if line.strip()]
+    footer, end = lines[-1] if lines else "", "\n".join(lines[-2:])
+    if "⚑" in footer and "need" in footer or "↑/↓ Navigate" in end:
+        return "waiting"
+    return "busy" if footer.startswith("esc to cancel") else "idle"
+
+
+def held(pid):
+    """The conversations that a program has open, by the locks that agy holds on them"""
+    found = set()
+    with contextlib.suppress(OSError):
+        for file in Path(f"/proc/{pid}/fd").iterdir():
+            with contextlib.suppress(OSError):
+                to = Path(os.readlink(file))
+                if to.parent.name == "presence" and to.suffix == ".lock":
+                    found.add(to.stem)
+    return found
+
+
+def terminals():
+    """The agents of agy in terminals of the overview, in the shape of `claude agents`"""
+    notes = [file for file in sorted(OVERVIEW.glob("*.json")) if TERMINAL.fullmatch(file.stem)]
+    if not notes:
+        return {}
+    open_ones, found = windows(), {}
+    for file in notes:
+        try:
+            noted = json.loads(file.read_text())
+            sessions = {noted.get("conversation"), *noted.get("past", [])}
+        except (OSError, ValueError, TypeError, AttributeError) as e:
+            print(f"Not understood: {file}: {e}", file=sys.stderr)
+            continue
+        pid, seen = open_ones.get(file.stem, (None, False))
+        status = None
+        if pid:
+            screen = tmux("capture-pane", "-p", "-t", f"={file.stem}:", check=False)
+            status = "busy" if screen.returncode else screen_says(screen.stdout)
+            sessions |= held(pid)   # the note is only as new as the last look of the overview
+        found[file.stem] = {"id": file.stem, "where": "terminal", "kind": "background", "sessions": sessions - {None, ""}, "status": status, "looked_at": seen, "pid": pid}
+    return found
+
+
 def lives(units):
     """Which of these units run"""
     if not units:
@@ -200,7 +321,7 @@ class Antigravity:
         env = {k: v for k, v in os.environ.items() if (k in ("HOME", "PATH", "LANG") or k.startswith(("PLANNOTATOR_", "TOWPATH_"))) and not OF_THE_CALLER.fullmatch(k) and not SECRET.search(k)}
         words = [sys.executable, Path(__file__).resolve().parent / "agy.py", "part", now["main"], now["part"], unit]
         words += [w for option, value in (("--resume", now.get("session")), ("--model", now.get("model")), ("--effort", now.get("effort"))) if value for w in (option, value)]
-        keep(unit, state="working", open=False)
+        keep(unit, state="working", open=False, removed=False)
         command("systemd-run", "--user", "--collect", "--quiet", f"--unit={unit}", f"--working-directory={now['folder']}", "--property=KillMode=control-group",
                 *[f"--setenv={k}={v}" for k, v in env.items()], "--", *words)
 
@@ -225,7 +346,64 @@ class Antigravity:
         return state_of(id).get("inbox")
 
     def all(self):
-        return {f.stem: now for f in sorted(AGENTS.glob(f"{UNIT}*.json")) if (now := state_of(f.stem))}
+        return {f.stem: now for f in sorted(AGENTS.glob(f"{UNIT}*.json")) if (now := state_of(f.stem)) and not now.get("removed")}
+
+    def listed(self):
+        """Its agents for parts and in terminals of the overview, in the shape of `claude agents`, with all conversations of each.
+        Those that the Inbox started are not among them: the Inbox knows these, and `archive.py` asks it"""
+        states = self.states()
+        parts = {unit: {"id": unit, "where": "part", "kind": "background", "sessions": {now.get("session")} - {None},
+                        "status": {"working": "busy", "stopped": None}.get(states.get(unit, "stopped"), states.get(unit))}
+                 for unit, now in self.all().items() if unit in states}
+        return parts | terminals()
+
+    def going(self, id):
+        """agy tells nothing of a timer or a command that runs on while it rests"""
+        return False
+
+    def unchecked(self, id):
+        """Towpath and the Inbox start none of agy that skips every permission check"""
+        return False
+
+    def remove(self, one, own=False, refused=None):
+        """Takes one of listed() off: a part off `towpath agents`, a terminal off the overview. Gives back why that failed. Its
+        conversation stays in agy, which has no way to delete one. `own` when it is the one that runs this: what failed then goes to
+        `refused`, because nobody is left to read it"""
+        id = one["id"]
+        if one["where"] == "part":
+            keep(id, removed=True)
+            queue_of(state_of(id)["main"], state_of(id)["part"]).unlink(missing_ok=True)
+            try:
+                if own:   # its unit ends with this program in it, so systemd does it by itself
+                    command("systemctl", "--user", "stop", "--no-block", f"{id}.service")
+                else:
+                    self.stop(id)
+            except Stop as e:
+                keep(id, removed=False)
+                if refused:
+                    refused(str(e))
+                return str(e)
+            return None
+
+        def work():
+            try:
+                if one["pid"]:
+                    tmux("kill-session", "-t", f"={id}")
+                    for _ in range(100):
+                        with contextlib.suppress(OSError):
+                            if Path(f"/proc/{one['pid']}/comm").read_text().strip() == "agy":
+                                time.sleep(0.1)
+                                continue
+                        break
+                    else:
+                        raise Stop("its terminal is closed, and its program still runs")
+                for file in (f"{id}.words", f"{id}.json"):
+                    (OVERVIEW / file).unlink(missing_ok=True)
+            except (Stop, OSError) as e:
+                if refused:
+                    refused(str(e))
+                return str(e)
+        return (apart(work) if own else work()) or None
 
     def states(self):
         """What each agent does: working, idle, waiting for a permission, or stopped"""

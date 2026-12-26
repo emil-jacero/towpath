@@ -34,7 +34,28 @@ A part, or the lead of a [large work](large-work.md), can be `agy`. Say it in yo
 
 `towpath agents` lists the agents of the parts of both programs, with `--json` for a program. `towpath agents --stop <id>` stops one of agy, and a word to the part starts it again.
 
+## The end of a thread
+
+[What happens with each value of `archive`](configuration.md#the-end-of-a-thread-kind) is the same, and so is the rule for agents: one goes only when every thread that it worked on is archived, never one that is at work, the one that runs the end goes last, and the copies are made first. agy and Plannotator give fewer ways to remove one, so this is what it comes to:
+
+| The agy agent | What happens to it | At work means |
+| --- | --- | --- |
+| Started by the Inbox, its conversation is the archived one | It is stopped. The Inbox lists no agent of an archived conversation, and can delete none: take that conversation out of the archive, and the agent is listed again, stopped | The Inbox says that it works, or a turn of it waits, such as for a permission |
+| Started by the Inbox, its conversation is not archived | It is stopped, and stays on the list of the Inbox | As above |
+| Of a part that Towpath started | It is stopped, and `towpath agents` shows it no more | It works, or waits for your permission |
+| In a terminal of the overview of a VM | Its terminal is closed, and the overview's note of it is removed | Its screen shows that it works or asks, or you have it open |
+| In a terminal of your own | Nothing, as for Claude Code | |
+
+The conversation of agy itself always stays: agy has no way to delete one. It opens again with `agy --conversation <id>`.
+
+- **An agent that the Inbox started keeps running when its conversation is archived.** To reach it, the program takes the conversation out of the archive for a moment, stops the agent and puts it back. When the stop fails, the conversation says so.
+- **Who stops itself** does that from a unit of its own, because a stop by the Inbox ends everything that the agent started.
+- **With both programs on one thread,** the sessions of both are copied, and the agents of each go in their own way.
+- **A merged thread that was left alone** is finished by its agy agent when the Inbox started that one. For one in a terminal, you are told to write `/towpath-ship <name>` there.
+
 ## Open points
 
+- **An agy that rests with a timer or a command of its own** counts as at rest: agy says nothing about that, where Claude Code does.
+- **A stopped main agent of agy** is not started again when a part says something to the lead. That is done for Claude Code only, and was not tried with agy.
 - **A model for each helper,** as `towpath.toml` names them for Claude Code. agy knows `inherit`, `flash` and `pro`.
 - **A large work with a part of each program,** run with real agents. Stand-ins try it, and the trial of 2026-12-26 had an agy lead and one agy part.
