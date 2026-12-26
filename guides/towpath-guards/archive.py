@@ -23,6 +23,7 @@ replaced by one that lacks something: then the earlier one stays beside it. Noth
 in the Inbox. The session that runs this is copied up to that moment.
 """
 import contextlib
+import functools
 import hashlib
 import io
 import json
@@ -429,14 +430,18 @@ def close_agents():
             print(f"The agent {one['id']} stays: it is at work")
         else:
             print(f"The agent {one['id']} is taken off the list", flush=True)
-            if why := agent.of().remove(one["id"]):
+            thread, id = here[min(theirs & set(here))]
+            if why := agent.of().remove(one["id"], functools.partial(tell_that_it_stays, thread.at.name, id)):
                 print(f"It stays on the list: {why}")
-                thread, id = here[min(theirs & set(here))]
-                said = f"**The agent of {thread.at.name} stays in your list, and this conversation is archived.** Claude Code would not remove it: {why}"
-                try:
-                    inbox("call", "send_message", json.dumps({"reply_to": id, "body": said}))
-                except Stop as e:
-                    print(f"The person could not be told: {e}. Tell them")
+
+
+def tell_that_it_stays(name, conversation, why):
+    """Says in the archived conversation that its agent is still there"""
+    said = f"**The agent of {name} stays in your list, and this conversation is archived.** Claude Code would not remove it: {why}"
+    try:
+        inbox("call", "send_message", json.dumps({"reply_to": conversation, "body": said}))
+    except Stop as e:
+        print(f"The person could not be told: {e}. Tell them")
 
 
 # ---- the end

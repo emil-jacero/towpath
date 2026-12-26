@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -86,6 +87,16 @@ elif a[:1] == ["rm"] and len(a) == 2:
         sys.exit(f"No job matching '{a[1]}'")
     if found[0].get("unsaved"):
         sys.exit(found[0]["unsaved"])
+    # The removal of the agent that runs the program ends it, and all that is below it, before the record is gone.
+    kills = home / "claude-kills"
+    if kills.exists() and kills.read_text().split()[0] == a[1]:
+        test, below, pid = int(kills.read_text().split()[1]), [], os.getpid()
+        while pid > 1 and pid != test:
+            below.append(pid)
+            pid = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
+        if pid == test:
+            for one in reversed(below):
+                os.kill(one, 15)
     with open(home / "claude.removed", "a") as f:   # what was so at the moment of the removal
         saved = home / ".towpath/threads/laundry/swap/saved"
         f.write(json.dumps({"id": a[1], "state": json.loads((home / "inbox.json").read_text())["state"], "copied": sorted(p.name for p in saved.glob("*.jsonl"))}) + "\n")
@@ -972,6 +983,18 @@ def removal_refused(h):
     assert h.state() == "archived" and "cannot be read" in told and "Traceback" not in out, out
 
 
+def ends_with_its_agent(h):
+    """`claude rm` of the agent that runs this ends it with all that it started. The removal is done all the same"""
+    approved(h)
+    (h.at / "claude-kills").write_text(f"11111111 {os.getpid()}")
+    _, out = close(h)
+    for _ in range(100):
+        if h.listed() == ["22222222"]:
+            break
+        time.sleep(0.1)
+    went(h, out)
+
+
 def removes(h):
     """agent.py takes one off the list with `claude rm` and no more, and gives back why it was refused"""
     h.runs(MINE)
@@ -1013,7 +1036,7 @@ def press_as_a_row(h):
     assert h.state() == "archived" and h.listed() == ["11111111", "22222222"] and not h.removals(), (h.state(), h.listed(), out)
 
 
-CHECKS = [typed_with_the_press, press_as_a_row, card_pressed, press_nobody_got, card_keep, card_open, newest_card, not_the_card, pressed_and_written, pressed_and_held, pressed_and_pinned, pressed_not_copied, yes_removes, yes_in_an_answer, removes_nothing, whose_agent, terminal_window, two_threads, two_threads_after_clear, other_without_conversation, running_last, removal_refused, removes, in_the_main_thread, of_an_agent, yes_in_words, still_waits, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
+CHECKS = [typed_with_the_press, press_as_a_row, card_pressed, press_nobody_got, card_keep, card_open, newest_card, not_the_card, pressed_and_written, pressed_and_held, pressed_and_pinned, pressed_not_copied, yes_removes, yes_in_an_answer, removes_nothing, whose_agent, terminal_window, two_threads, two_threads_after_clear, other_without_conversation, running_last, removal_refused, ends_with_its_agent, removes, in_the_main_thread, of_an_agent, yes_in_words, still_waits, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
 
 
 def judge(check, top):

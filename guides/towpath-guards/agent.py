@@ -28,6 +28,27 @@ OF_THE_CALLER = re.compile(r"CLAUDECODE|CLAUDE_(PID|EFFORT)|CLAUDE_CODE_(SESSION
 SECRET = re.compile(r"KEY|TOKEN|SECRET|PASSW|CREDENTIAL|AUTH")   # what is written down holds none of these
 
 
+def apart(work):
+    """Runs `work` in a process that is not below this one, and gives back its words. It goes on also when this process is ended
+    with everything below it"""
+    heard, said = os.pipe()
+    if not (between := os.fork()):
+        try:
+            os.close(heard)
+            os.setsid()
+            if not os.fork():   # the one between ends at once, so the other one hangs below nothing of ours
+                nothing = os.open(os.devnull, os.O_RDWR)
+                for stream in (0, 1, 2):   # nobody waits for it, and it can write after this process is gone
+                    os.dup2(nothing, stream)
+                os.write(said, (work() or "").encode("utf-8", "replace"))
+        finally:
+            os._exit(0)
+    os.close(said)
+    os.waitpid(between, 0)
+    with os.fdopen(heard, "rb") as words:
+        return words.read().decode("utf-8", "replace")
+
+
 class ClaudeCode:
     """A session of Claude Code in the background. `id` is the short name that `claude agents` shows"""
 
@@ -85,14 +106,20 @@ class ClaudeCode:
             time.sleep(1)
         return now
 
-    def remove(self, id):
-        """Takes a session off the list, with its own worktree when nothing in that is unsaved. Gives back why it was refused.
-        No flag that discards work is ever given"""
-        try:
-            self.call("rm", id)
-        except Stop as e:
-            return str(e)
-        return None
+    def remove(self, id, refused=None):
+        """Takes a session off the list, with its own worktree when nothing in that is unsaved. Gives back why it was refused,
+        and hands that to `refused` too. No flag that discards work is ever given.
+
+        It can be the session that runs this. Claude Code then ends it with all that it started, `claude rm` among them, and at
+        times before that is done. So a process that is not below this one makes the call, and `refused` runs there"""
+        def work():
+            try:
+                self.call("rm", id)
+            except Exception as e:  # noqa: BLE001  whatever it is, the session is not known to be gone
+                if refused:
+                    refused(str(e))
+                return str(e) or type(e).__name__
+        return apart(work) or None
 
     def stop(self, id):
         for _ in range(20):
