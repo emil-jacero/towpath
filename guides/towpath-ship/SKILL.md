@@ -72,6 +72,27 @@ Answer what is a question. Sort the rest, each remark by itself, and tell them w
 
 **After any change they review again, in the same form,** however small the change is. An earlier yes does not count for the new version. Only with several guided reviews does the approval of one go on holding, as long as this work changed none of its files, as [the message form](../towpath-forms/message.md#a-guided-review) says.
 
+## The card of the end
+
+Where the settings of this thread say `archive = ask` and Plannotator runs, their **last yes** is followed by one message, a reply in the conversation of the thread: your approval of theirs where you ship, their press of the button where they do, the last approval of several reviews. Do not wait for the answer. Go on with what is left.
+
+````markdown
+:::question
+Archive this thread when the work is done?
+
+<What is left, in a line, such as merging it and looking at the real place.> "Archive and close" then takes this conversation off your list and its agent off the list of agents. All that was said stays in the thread folder.
+
+- [ ] Archive and close
+- [ ] Keep
+:::
+````
+
+- **Exactly these two choices.** `archive.py` knows the card by them, and reads their press itself.
+- **With no yes to give,** as with `review = automated` or when nothing goes out, the card stands in the summary.
+- **When they write something after the press that asks for work,** that press does not count any more. Send the card again after their next yes, or with your next summary when there is no yes to give. The newest card counts.
+- **A main thread of a large work** asks once, after the yes to the whole.
+- **A thread that was merged and left alone,** most often because they merged it by hand, gets no card. `archive.py --waiting` wakes its agent with words in its conversation: finish what is left, close the thread, and run `archive.py` as it says. Their merge is their yes, to archiving too; a "Keep" that they pressed before still holds.
+
 ## Bring it out
 
 Prepare everything up to the last act. What can be undone in a minute is yours. Who does the last act is said by `ship.shipped_by`:
@@ -87,11 +108,13 @@ Then look at the real place to see that the result arrived and works there, and 
 
 1. In `findings.md`, mark what is about Towpath itself, such as a guide that got in the way, with `Towpath:`, so that it can be found among many threads.
 2. Write as the last line of the journal: `The thread is closed.` Programs look for this sentence.
-3. Send your last message. Where the settings of this thread say `archive = ask`, and Plannotator runs, it ends with the question whether the conversation leaves their list. Say that everything stays in the thread folder, and that they can open it again.
+3. Send your last message. It asks nothing about the list: [the card](#the-card-of-the-end) did that. When no card was sent although `archive = ask`, put it into this message.
 4. Run `../towpath-guards/archive.py --thread <name> --messages <id of the conversation> --archive <ask, yes or no, as the settings say>`. It copies the messages and the sessions into `saved/`, because Claude Code deletes its own after some time, and it ends what the person allowed this thread. With no Plannotator, `--thread <name>` is enough.
 
 - **It prints what the person wrote and no agent has answered yet.** Read all of it before you go on: it can be an objection, or ask that the conversation stays. Then nothing is archived until you ran the command that stands there for the case. When something in it needs an answer, answer it, and the thread is not at its end.
-- **When they agree to the archiving,** in words or on the card, run it again with `--archive yes --answer <id of their last message>`. Send no further message there: it would be unread, and the conversation would stay.
+- **What they pressed on the card counts by itself.** After "Archive and close" the program archives, also with your last message unread, and takes the agents of this thread off the list, yours last: it is the last command that you run. After "Keep" all stays.
+- **With no press yet,** the conversation waits. When the press comes as a reply, run the same command again.
+- **When they agree to the archiving in words,** run it again with `--archive yes --answer <id of their last message>`. Send no further message there.
 - **Each line that begins with `NOT COPIED`:** tell the person, and run it again when that is put right.
 
 **Done** when the result was seen to work in its real place and the last line of the journal says that the thread is closed, in this word.

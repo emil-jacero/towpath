@@ -90,6 +90,10 @@ _Avoid_: Subagent, worker
 What a repo says in its file `towpath.toml` about how Towpath behaves there. A thread can differ from it. What gives the agent more freedom counts only once the person has pressed a button for it.
 _Avoid_: Options, preferences
 
+**Card of the end**:
+The question with "Archive and close" and "Keep" that follows the person's last yes. After "Archive and close" the conversation leaves their list, and the agents of the thread leave the list of agents.
+_Avoid_: Archive prompt, closing question
+
 **Keeper**:
 A small program that saves something that would be lost.
 _Avoid_: Capture, logger

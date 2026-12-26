@@ -1414,6 +1414,8 @@ def tell(thread, whom, text):
     else:
         got = json.loads(inbox("agents", "start", text, "--thread", place, "--json"))["delivery"]["state"]
         print(f"Written into {'the main thread' if whom == 'main' else f'the thread of part {whom}'}, where the person sees it too, because {why}. It is {got}")
+    if whom == "main" and itself(thread.kept):
+        wake_the_lead(thread.kept)
     if whom != "main" and now == "stopped":   # a message starts it again, but not when its session was removed
         if itself(thread.kept):   # nobody else starts it. What was said waits for it in the swarm
             try:
@@ -1567,7 +1569,7 @@ def end(thread, approved=None):
     print(f"{len(trees)} worktrees are removed, and the agents and the watcher are stopped. The branches and the thread folders stay")
     away = (thread.folder / "put-away").read_text().split() if (thread.folder / "put-away").exists() else []
     if there := [p for p in map(thread.of, parts.parts) if p.get("folder") and p.get("inbox") and not p.get("released") and p["inbox"] not in away]:
-        print("The conversations of these parts are still in the person's list. When yours may leave it, by their word or by the settings of your thread, these take them off too:")
+        print("The conversations of these parts are still in the person's list. When yours has left it, by its card or by the settings of your thread, it took them with it. For one that is still there, these take them off too:")
         for p in there:
             print("  " + shlex.join([str(Path(__file__).resolve().parent / "archive.py"), "--thread", p["folder"], "--messages", p["inbox"], "--archive", "yes"]))
 
@@ -2031,7 +2033,7 @@ def put_away(folder, kept, there, tried, log):
             if does(agent) in ("working", "starting", "waiting", "asks in its own window") or helped(id) or not_closed(Path(mine["folder"])) or counts_for(mine)[0]["archive"] == "no":
                 continue
             tried[n] = time.time()
-            said = repo.run([Path(__file__).resolve().parent / "archive.py", "--thread", mine["folder"], "--messages", id, "--archive", "yes"], mine["repo"], timeout=300)[1]
+            said = repo.run([Path(__file__).resolve().parent / "archive.py", "--thread", mine["folder"], "--messages", id, "--archive", "yes", "--row"], mine["repo"], timeout=300)[1]
             if not re.search(r"^The conversation is archived", said, re.M):
                 log(f"the conversation of part {n} stays for now: {said[-300:]}")
                 continue
@@ -2068,6 +2070,18 @@ def leads(kept, there, main_inbox):
     return [a for a in there.values() if (a.get("thread") or {}).get("id") == main_inbox and kept.get("sessions", {}).get(a["id"], "main") == "main"]
 
 
+def wake_the_lead(kept):
+    """Starts the main agent again when it is stopped, so that it hears what was said to it. The overview of a VM stops one that
+    has rested for long, and there wakes it only for the person"""
+    session = kept.get("names", {}).get("main", {}).get("session", "").rpartition(":")[2]
+    try:
+        for id, one in program.of().all().items():
+            if session and one.get("sessionId") == session and one.get("kind") != "interactive" and one.get("status") is None and not program.of().unchecked(id):
+                program.of().wake(id, 5)
+    except Stop as e:
+        print(e)
+
+
 def to_the_main_agent(kept, main_inbox, text):
     """The word of the watcher for the main agent, and how it went. Where there is a swarm, it goes there, to the main agent by its name.
     What is written only to the thread goes to the agent that wrote there last, and that can be a part. What is written only to the
@@ -2076,6 +2090,7 @@ def to_the_main_agent(kept, main_inbox, text):
         me = ["--session", f"towpath-watcher-{main_inbox}"]
         inbox("swarm", "join", main_inbox, "--as", "Watcher", *me)   # safe to say again
         inbox("swarm", "say", text, "--to", name, "--thread", main_inbox, *me)
+        wake_the_lead(kept)
         return "said in the swarm"
     return (json.loads(inbox("agents", "start", text, "--thread", main_inbox, "--json")).get("delivery") or {}).get("state", "waiting")
 

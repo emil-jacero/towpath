@@ -326,7 +326,7 @@ def archived():
     say("The thread is closed.")   # written before anybody read that
     code, out, err = end("yes")
     assert code == 0 and "the page is white!" in out and state() != "archived", out + err
-    code, out, err = end("yes", "--answer", wait)
+    code, out, err = end("yes", "--answer", wait, "--row")   # the row of a part stays while it is unread
     assert code == 0 and "unread" in out and state() != "archived", out + err
     plannotator("inbox", "threads", "read", id)   # as "Mark read" in the window. Only opening it does not count
     code, out, err = keeper("--waiting")

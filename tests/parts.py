@@ -54,14 +54,14 @@ if a[:2] == ["call", "steps"]:
     assert all(len(s["step"]) <= 80 and len(s.get("note", "")) <= 80 and s["status"] in ("todo", "doing", "done", "waiting", "dropped") for s in steps["steps"]), steps
     (home / "steps.new").write_text(json.dumps(steps["steps"]))   # in one act, because the bench reads it meanwhile
     (home / "steps.new").replace(home / "steps.json")
-elif a[:2] == ["threads", "show"] or a[:2] == ["call", "read_thread"] and (json.loads(a[2]).get("thread_id") or "").startswith("msg_part"):   # what archive.py reads
+elif a[:2] == ["threads", "show"] or a[:2] == ["call", "read_thread"] and ((json.loads(a[2]).get("thread_id") or "").startswith("msg_part") or json.loads(a[2]).get("thread_id") == "msg_1" and (home / "msg_1.json").exists()):   # what archive.py reads
     id = a[2] if a[0] == "threads" else json.loads(a[2])["thread_id"]
     kept = home / f"{id}.json"
     talk = {"state": "quiet", "unread": False, "extra": []} | (json.loads(kept.read_text()) if kept.exists() else {})
     said = [{"id": id, "author": {"kind": "agent"}, "body": "You do a part"}, *talk["extra"]]
-    if a[0] == "threads":   # the window shows the words of another agent as those of the person
+    if a[0] == "threads" and id != "msg_1":   # the window shows the words of another agent as those of the person
         said = [m | {"author": {"kind": "person"}} for m in said]
-    answer({"thread": {"id": id, "name": "x", "project": "x", "state": talk["state"], "unread": talk["unread"], "action_items": 0, "picked": 0, "questions": 0, "messages": said}, "messages": said, "total": len(said)})
+    answer({"thread": {"id": id, "name": "x", "project": "x", "state": talk["state"], "unread": talk["unread"], "action_items": 0, "picked": 0, "questions": talk.get("questions", 0), "messages": said}, "messages": said, "total": len(said)})
 elif a[:2] == ["threads", "archive"]:
     kept = home / f"{a[2]}.json"
     kept.write_text(json.dumps((json.loads(kept.read_text()) if kept.exists() else {}) | {"state": "archived"}))
@@ -138,16 +138,25 @@ now = json.loads(file.read_text()) if file.exists() else {}
 option = lambda name: a[a.index(name) + 1] if name in a else None
 if a[0] == "--bg":
     id = f"c{len(now) + 1}"
-    now[id] = {"id": id, "sessionId": f"own-{len(now) + 1}", "name": option("--name"), "status": "busy", "state": "working", "cwd": os.getcwd(), "words": a[-1], "mode": option("--permission-mode"),
+    now[id] = {"id": id, "kind": "background", "sessionId": f"own-{len(now) + 1}", "name": option("--name"), "status": "busy", "state": "working", "cwd": os.getcwd(), "words": a[-1], "mode": option("--permission-mode"),
                "model": option("--model"), "effort": option("--effort"), "settings": option("--settings"), "env": sorted(os.environ), "times": 1}
     print(f"backgrounded \u00b7 {id} \u00b7 {option('--name')}\n  claude agents             list sessions\n  claude stop {id}      stop this session")
 elif a[0] == "agents":
     assert a == ["agents", "--json", "--all"], a
-    print(json.dumps([{k: v for k, v in x.items() if k in ("id", "sessionId", "name", "status", "state", "cwd") and v is not None} for x in now.values()]))
+    print(json.dumps([{k: v for k, v in x.items() if k in ("id", "kind", "sessionId", "name", "status", "state", "cwd") and v is not None} for x in now.values()]))
 elif a[0] in ("stop", "respawn"):
     if a[1] not in now:
         sys.exit(f"No job matching '{a[1]}'")
     now[a[1]] |= {"status": None, "state": "stopped"} if a[0] == "stop" else {"status": "idle", "state": "working", "times": now[a[1]]["times"] + 1}
+elif a[0] == "rm":
+    assert len(a) == 2, a
+    if a[1] not in now or now[a[1]]["kind"] != "background":
+        sys.exit(f"No job matching '{a[1]}'")
+    if now[a[1]].get("unsaved"):
+        sys.exit(now[a[1]]["unsaved"])
+    with open(home / "claude.removed", "a") as f:   # whether its session was copied by the moment of the removal
+        f.write(json.dumps({"id": a[1], "copied": any(home.glob(f".towpath/threads/*/*/saved/{now[a[1]]['sessionId']}.jsonl"))}) + "\n")
+    del now[a[1]]
 else:
     sys.exit(f"unknown: {a}")
 file.write_text(json.dumps(now, indent=1))
@@ -1866,6 +1875,288 @@ def rows_leave():
         wrong.append("a row left although the settings say that it stays")
 
 
+# ---- the end of a large work: one card in the main thread, and its press covers the whole
+
+TWO = TEXT.partition("- [ ] 3.")[0] + "\n## What passes between the parts\n- 1 to 2: `greeting(language)` gives one line of text\n"
+ASKED = "Archive this thread when the work is done?"
+
+
+class Two(Try):
+    """A work of two parts, up to the yes to the whole. Claude Code lists the agent of the main thread, m0, those of the parts,
+    and one of a part of another work, zz. Each session is noted for its thread, the ones of the parts by parts.py itself"""
+
+    def __init__(self, own=True, before=None):
+        super().__init__(TWO, own=own)
+        self.repos("greeter", "page")
+        self.inbox(swarm=True)
+        self.ok("make", "make", str(self.home / "text.md"), "approved=msg_yes")
+        if before:   # part 2 is a thread that was there already
+            before(self)
+        self.of = {"1": [], "2": []}   # the agents of each part
+        for n in "12":
+            self.begin(n)
+        self.there("m0", "s-main", self.folder)
+        other = self.home / ".towpath/threads/greeter/farewells-1"
+        other.mkdir(parents=True, exist_ok=True)
+        (other / "journal.md").write_text(f"# x\n\n**Project:** {self.space}/greeter · **Messages:** in the main thread, msg_9, which is not yours: never archive it\n**Part of:** part 1 of the main thread /x. x\n")
+        self.there("zz", "s-zz", other)
+
+    def begin(self, n):
+        """An agent for a part, which makes its first call"""
+        if self.own:
+            had = set(self.claude())
+            self.ok("start", "start", n)
+            id, = set(self.claude()) - had
+            session, call = self.claude()[id]["sessionId"], "join"
+        else:   # the Inbox started it
+            self.ok("start", "start", n)
+            id, session, call = f"p{n}", f"s-{n}", "show"
+            self.there(id, session)
+        self.session = session
+        self.ok("its first call", call)
+        self.session = "s-main"
+        self.of[n].append(id)
+        self.written(session)
+
+    def there(self, id, session, thread=None):
+        """An agent in the list of Claude Code, and the thread that the guides noted for its session"""
+        with open(self.home / "claude.lock", "w") as lock:
+            program.fcntl.flock(lock, program.fcntl.LOCK_EX)
+            file = self.home / "claude.json"
+            now = json.loads(file.read_text()) if file.exists() else {}
+            now[id] = {"id": id, "kind": "background", "sessionId": session, "status": "idle", "state": "working", "times": 1}
+            file.write_text(json.dumps(now))
+        if thread:
+            self.noted(session, thread)
+            self.written(session)
+
+    def noted(self, session, *threads):
+        file = self.home / ".towpath/sessions" / session
+        file.parent.mkdir(parents=True, exist_ok=True)
+        old = file.read_text() if file.exists() else ""
+        file.write_text(old + "".join(f"{thread}\t{self.space}\n" for thread in threads))
+
+    def written(self, session):
+        """The files that Claude Code keeps of a session"""
+        at = self.home / ".claude/projects/-house"
+        (at / session / "subagents").mkdir(parents=True, exist_ok=True)
+        (at / f"{session}.jsonl").write_text(f"of {session}\n")
+        (at / session / "subagents/agent-1.jsonl").write_text(f"a helper of {session}\n")
+
+    def archive(self, *words, session="s-main"):
+        env = {"PATH": f"{self.home / 'bin'}:{os.environ['PATH']}", "HOME": str(self.home), "GIT_CONFIG_GLOBAL": str(self.home / "gitconfig"), "CLAUDE_CODE_SESSION_ID": session}
+        done = subprocess.run([PROGRAM.parent / "archive.py", *words], cwd=self.space, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        return done.returncode, done.stdout + done.stderr
+
+    def another_starts(self):
+        """A thread that has nothing to do with the work"""
+        return self.archive("--waiting", session="s-new")[1]
+
+    def thread_of(self, n):
+        return Path(json.loads((self.folder / "parts.json").read_text())["parts"][n]["folder"])
+
+    def closes(self, n, *more):
+        """A part that is out closes its thread, as the form for the parts says"""
+        self.ok("out", "set", n, "state=out")
+        journal = self.thread_of(n) / "journal.md"
+        journal.write_text(journal.read_text() + "\n**The thread is closed.**\n")
+        return self.archive("--thread", str(self.thread_of(n)), *more, session=self.claude()[self.of[n][-1]]["sessionId"])
+
+    def over(self, *which):
+        """All parts have closed their threads, the work is ended, and the journal of the main thread says that it is closed"""
+        for n in which or "12":
+            code, out = self.closes(n)
+            if code:
+                wrong.append(f"part {n} could not close its thread: {out}")
+        self.ended()
+
+    def ended(self):
+        self.ok("end", "end")
+        journal = self.folder / "journal.md"
+        journal.write_text(journal.read_text() + "\n**The thread is closed.**\n")
+
+    def card(self, choice=None, asks=True):
+        """The one card of the work, in the main thread, after the yes to the whole. Without `asks`, the same message with no card"""
+        question = {"key": "q-1", "kind": "single", "prompt": ASKED, "state": "open", "choices": [{"label": c, "description": "", "recommended": False} for c in ("Archive and close", "Keep")]}
+        by = {"kind": "agent", "host": "claude-code", "session": "s-main"}
+        (self.home / "msg_1.json").write_text(json.dumps({"extra": [{"id": "msg_card", "author": by, "body": "Approved, thank you.", "questions": [question] if asks else []}], "questions": int(asks)}))
+        if choice:
+            self.press(choice)
+
+    def press(self, choice):
+        talk = json.loads((self.home / "msg_1.json").read_text())
+        talk["extra"][0]["questions"][0] |= {"state": "sent", "sent_reply_id": "msg_press", "answer": {"v": 1, "key": "q-1", "kind": "single", "prompt": ASKED, "selected": [choice]}}
+        talk["extra"].append({"id": "msg_press", "author": {"kind": "person"}, "reply_to": "msg_card", "delivery": {"state": "delivered"},
+                              "body": f"Answered 1 question.\n\n## Answers to your questions\n\n1 of 1 questions answered.\n\n### Q1. {ASKED}\nAnswer: {choice}"})
+        (self.home / "msg_1.json").write_text(json.dumps(talk | {"questions": 0}))
+
+    def main_closes(self, value="ask"):
+        return self.archive("--thread", "greetings", "--messages", "msg_1", "--archive", value)
+
+    def gone_from_the_list(self, id="msg_1"):
+        file = self.home / f"{id}.json"
+        return file.exists() and json.loads(file.read_text()).get("state") == "archived"
+
+    def removed(self):
+        file = self.home / "claude.removed"
+        return [json.loads(line) for line in file.read_text().splitlines()] if file.exists() else []
+
+    def left(self, name, agents, out="", main=True):
+        """These agents are in the list, no other one, and the conversation of the main thread is archived or not"""
+        if sorted(self.claude()) != sorted(agents) or self.gone_from_the_list() != main:
+            wrong.append(f"{name}: the agents {sorted(self.claude())} are listed, and not {sorted(agents)}, and the main conversation is {'' if self.gone_from_the_list() else 'not '}archived. {out[-900:]}")
+        if not_copied := [x["id"] for x in self.removed() if not x["copied"]]:
+            wrong.append(f"{name}: removed before its session was copied: {not_copied}")
+
+    def all(self):
+        return [*self.of["1"], *self.of["2"], "m0", "zz"]
+
+
+def one_press():
+    """"Archive and close" in the main thread covers the whole work, and nothing of it goes before the work is over"""
+    t = Two()
+    t.card("Archive and close")
+    for n in "12":
+        code, out = t.closes(n)
+        t.left(f"one press: part {n} has closed its thread, and the work is not over", t.all(), out + t.another_starts(), main=False)
+    t.ended()
+    code, out = t.main_closes()
+    t.left("one press: the whole work is over", ["zz"], out, main=True)
+    if [x["id"] for x in t.removed()][-1:] != ["m0"]:
+        wrong.append(f"one press: the agent that runs it is not removed last: {t.removed()}")
+    t.another_starts()
+    if len(t.removed()) != 3:
+        wrong.append(f"one press: once more: {t.removed()}")
+
+
+def kept_whole():
+    """After "Keep" the whole work stays"""
+    t = Two()
+    t.card("Keep")
+    t.over()
+    code, out = t.main_closes()
+    t.left("Keep", t.all(), out + t.another_starts(), main=False)
+
+
+def pressed_late():
+    """With no press nothing of the work goes. A later press is acted on by another thread, for all of it"""
+    t = Two()
+    t.card()
+    t.over()
+    code, out = t.main_closes()
+    t.claude(m0={"status": None, "state": "stopped"})
+    t.left("not pressed", t.all(), out + t.another_starts(), main=False)
+    t.press("Archive and close")
+    out = t.another_starts()
+    t.left("pressed days later", ["zz"], out)
+
+
+def by_the_setting():
+    """`archive = no` takes nothing of the work, and `yes` all of it without a card"""
+    t = Two()
+    t.card(asks=False)
+    t.over()
+    code, out = t.main_closes("no")
+    t.left("archive = no", t.all(), out, main=False)
+    code, out = t.main_closes("yes")
+    t.left("archive = yes", ["zz"], out)
+
+
+def some_agents_stay():
+    """Of a part that had several agents all go, but one with unsaved work, one that also worked on an open thread, and one in a window"""
+    t = Two()
+    for _ in range(2):   # part 1 gets a new agent, twice
+        t.claude(**{t.of["1"][-1]: {"status": None, "state": "stopped"}})
+        t.begin("1")
+    first, elsewhere, window = t.of["1"]
+    unsaved, = t.of["2"]
+    open = t.home / ".towpath/threads/greeter/farewells"
+    open.mkdir(parents=True)
+    (open / "journal.md").write_text(f"# x\n\n**Project:** {t.space}/greeter · **Messages:** Plannotator Inbox, msg_7\n")
+    t.noted(t.claude()[elsewhere]["sessionId"], open)
+    reason = "it has 2 files with changes that are not saved"
+    t.claude(**{unsaved: {"unsaved": reason}})
+    t.card("Archive and close")
+    t.over()
+    t.claude(**{window: {"kind": "interactive"}})   # the person has it open in a terminal
+    code, out = t.main_closes()
+    t.left("some stay", [elsewhere, window, unsaved, "zz"], out)
+    if reason not in out + json.dumps(t.inbox()["said"]):
+        wrong.append(f"some stay: the person is not told why the agent of part 2 is still there: {out[-900:]}")
+
+
+def a_copy_fails():
+    """The agent of a part whose session could not be copied stays, and goes when that is put right"""
+    t = Two()
+    t.card("Archive and close")
+    one, two = t.of["1"][0], t.of["2"][0]
+    session = t.claude()[two]["sessionId"]
+    file = t.home / f".claude/projects/-house/{session}.jsonl"
+    file.chmod(0)
+    t.closes("1")
+    code, said = t.closes("2")
+    if not code or "NOT COPIED" not in said:
+        wrong.append(f"a copy fails: the part is not told: {said}")
+    t.ended()
+    code, out = t.main_closes()
+    if two not in t.claude() or any(not x["copied"] for x in t.removed()):
+        wrong.append(f"a copy fails: an agent whose session was not copied is removed: {t.removed()}. {out[-900:]}")
+    file.chmod(0o600)
+    t.archive("--thread", str(t.thread_of("2")), session=session)
+    code, out = t.main_closes()
+    t.left("the copy is put right", ["zz"], out)
+
+
+def one_goes_on_alone():
+    """A dropped part that was a thread of its own before goes on alone, and the press of the work does not reach its agent"""
+    def before(t):
+        folder = t.home / ".towpath/threads/page/old"
+        folder.mkdir(parents=True)
+        (folder / "journal.md").write_text(f"# Old\n\n**Project:** {t.space}/page · **Branch:** none yet · **Pull request:** none yet · **Messages:** Plannotator Inbox, msg_old\n**Next:** Idea\n\n## Idea\n")
+        t.ok("take", "take", "2", "old")
+    t = Two(before=before)
+    t.ok("dropped", "set", "2", "state=dropped: it goes on alone")
+    t.card("Archive and close")
+    t.over("1")
+    code, out = t.main_closes()
+    t.left("one goes on alone", [*t.of["2"], "zz"], out)
+
+
+def one_press_the_old_way():
+    """In a work whose parts have conversations of their own, the press covers those too. One with words of the person that
+    no agent has read stays, and so does its agent"""
+    t = Two(own=False)
+    t.card("Archive and close")
+    for n in "12":
+        t.closes(n, "--messages", f"msg_part{n}", "--archive", "no")
+    t.ended()
+    (t.home / "msg_part2.json").write_text(json.dumps({"extra": [{"id": "msg_x", "author": {"kind": "person"}, "body": "and one more thing"}]}))
+    if t.gone_from_the_list("msg_part1") or t.gone_from_the_list("msg_part2"):
+        wrong.append("the old way: a row of a part left before the main thread was closed, so this tries nothing")
+    code, out = t.main_closes()
+    t.left("the old way", ["p2", "zz"], out)
+    if not t.gone_from_the_list("msg_part1") or t.gone_from_the_list("msg_part2"):
+        wrong.append(f"the old way: of the parts, the conversation of the first one goes and the one with unread words stays: {t.gone_from_the_list('msg_part1')}, {t.gone_from_the_list('msg_part2')}. {out[-900:]}")
+
+
+def the_lead_is_woken():
+    """A main agent that was stopped, as the overview does after a long rest, is started again when a part writes to it"""
+    t = Two()
+    t.claude(m0={"status": None, "state": "stopped"})
+    t.session = t.claude()[t.of["1"][0]]["sessionId"]
+    note = t.home / ".claude/jobs/m0/state.json"
+    note.parent.mkdir(parents=True, exist_ok=True)
+    note.write_text('{"respawnFlags": ["--dangerously-skip-permissions"]}')
+    t.ok("a part writes", "tell", "main", "BLOCKED: the page needs a word from you")
+    if t.claude()["m0"]["state"] != "stopped":
+        wrong.append("the lead is woken: one that skips every permission check was started by a program")
+    note.write_text('{"respawnFlags": ["--permission-mode=auto"]}')
+    t.ok("a part writes again", "tell", "main", "BLOCKED: the page still needs a word from you")
+    t.session = "s-main"
+    if t.claude()["m0"]["state"] == "stopped":
+        wrong.append("the lead is woken: the main agent stays stopped, and nobody reads what the part wrote")
+
+
 def refusals():
     t = Try(TEXT.replace("3. bot", "3. shop").replace("2. page", "2. ../page"))
     t.repos("greeter")
@@ -2044,7 +2335,7 @@ def watcher():
 
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPoolExecutor(8) as pool:
-    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (changes_of_specs,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (who_waits,), (rows_leave,))
+    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (changes_of_specs,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (who_waits,), (rows_leave,), (the_lead_is_woken,), (one_press,), (kept_whole,), (pressed_late,), (by_the_setting,), (some_agents_stay,), (a_copy_fails,), (one_goes_on_alone,), (one_press_the_old_way,))
             if not sys.argv[1:] or job.__name__ in sys.argv[1:]]
     try:
         for job in jobs:
