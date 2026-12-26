@@ -203,7 +203,8 @@ class Conversation:
         except STRANGE as e:
             raise Stop(f"the Plannotator Inbox gave an answer that this Towpath does not know: {json.dumps(said)[:200]}") from e
         self.records, self.fault, self.pressed, self.presses, self.after_press, self.open_cards = {}, None, None, set(), [], 0
-        self.merged = bool(noted_in(MERGED, self.id).get("woken"))   # merged, and its agent was woken to finish it
+        woken = noted_in(MERGED, self.id)
+        self.merged = bool(woken.get("woken"))   # merged, and its agent was woken to finish it
         try:
             self.whole = inbox("call", "read_thread", json.dumps({"thread_id": self.id, "format": "full"}))
             records = {m["id"]: m for m in self.whole["thread"]["messages"]}
@@ -233,8 +234,10 @@ class Conversation:
             replies = {q.get("sent_reply_id") for m in whole for q in m.get("questions") or [] if is_card(q) and only_picked(q)}
             replies -= {q.get("sent_reply_id") for m in whole for q in m.get("questions") or [] if not (is_card(q) and only_picked(q))}
             self.presses = {m["id"] for m in whole if m["id"] in replies and not m.get("attachments") and re.match(r"Answered [^\n]*\.\s*\n## Answers to your questions", m.get("body") or "")}
-            # What they write after the press takes it back, until an agent has said that it needs nothing
-            if self.pressed and (at := next((i for i, m in enumerate(whole) if m["id"] == cards[-1].get("sent_reply_id")), None)) is not None:
+            # What they write after the press, or with none after the wake for a merge, takes that yes back until an agent has said
+            # that it needs nothing
+            yes = cards[-1].get("sent_reply_id") if self.pressed == CARD[0] else woken.get("after") if self.merged and not self.pressed else None
+            if yes and (at := next((i for i, m in enumerate(whole) if m["id"] == yes), None)) is not None:
                 self.after_press = [m["id"] for m in whole[at + 1:] if m["author"]["kind"] == "person" and m["id"] not in self.presses]
             self.records = records
         except Stop as e:
@@ -248,7 +251,7 @@ class Conversation:
         # The window shows what another agent wrote into a thread as words of the person. The whole record knows better.
         by_agent = {id for id, m in self.records.items() if (m.get("author") or {}).get("kind") == "agent"}
         return [m for i, m in enumerate(self.messages) if i > after and m["author"]["kind"] == "person" and m["id"] not in by_agent | self.presses
-                and (i > self.closing or self.records and m["id"] not in self.reached)]
+                and (i > self.closing or self.records and m["id"] not in self.reached or self.state != "archived" and m["id"] in self.after_press)]
 
     def holds(self, told=None, agreed=False):
         """What the person still has there. Words of theirs after the last question answer that one, also when its card is open.
@@ -268,17 +271,14 @@ def only_picked(question):
     return set(question.get("answer") or {}) <= {"v", "key", "kind", "prompt", "selected", "sourceLine"}
 
 
-def said_yes(there, answer=None):
-    """Whether "Archive and close" holds: they pressed it, and wrote nothing since, or an agent has read the last of that"""
-    return there.pressed == CARD[0] and (not there.after_press or answer == there.after_press[-1])
-
-
 def agrees(there, wants, answer=None):
-    """Whether the conversation may go. With `ask` it is their press. With none, their merge is the yes, once the agent of the
-    thread was woken to finish it"""
+    """Whether the conversation may go. With `ask` it is their press of "Archive and close". With none, their merge is the yes,
+    once the agent of the thread was woken to finish it. Either holds while they wrote nothing since, or an agent has read the
+    last of that and says so"""
     if wants != "ask":
         return wants == "yes"
-    return said_yes(there, answer) if there.pressed else there.merged
+    yes = there.pressed == CARD[0] if there.pressed else there.merged
+    return yes and (not there.after_press or answer == there.after_press[-1])
 
 
 def copy_messages(there, saved):
@@ -610,11 +610,19 @@ def towpath_threads():
             yield thread, head, text, id
 
 
+def pulls_of(head):
+    """The pull requests that the head of a journal names, as `gh` takes them. None when a number there cannot be placed for
+    certain, such as `name#2`: it can be one that still waits"""
+    named = re.search(r"\*\*Pull request:\*\*(.*?)(?= · \*\*|$)", head, re.M)
+    words = re.sub(r"\((?![^()]*(?:#\d|/pull/))[^()]*\)", "", named[1]).strip() if named else ""   # without "(draft, base x-2)"
+    alone = r"(?:^|(?<=[,;&+])|(?<=[,;&+] )|(?<=\band )|(?<=\bPR ))#?\d+\b(?![\w./-])"   # a number of the project's own repo
+    ref = r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+|[\w.-]+/[\w.-]+#\d+|" + alone
+    return None if re.search(r"\d", re.sub(ref, "", words)) else re.findall(ref, words)
+
+
 def is_merged(head):
     """Whether every pull request that the head of a journal names is merged. When that is not known, it is not"""
-    named = re.search(r"\*\*Pull request:\*\*(.*?)(?= · \*\*|$)", head, re.M)
-    words = re.sub(r"\([^)]*\)", "", named[1]).strip() if named else ""
-    pulls = re.findall(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+|(?:[\w.-]+/[\w.-]+)?#\d+", words) or re.findall(r"^\d+\b", words)
+    pulls = pulls_of(head)
     project = re.search(r"\*\*Project:\*\* (/[^·,\n]*)", head)
     folder = Path(project[1].strip()) if project else Path.home()
     for pull in pulls:
@@ -697,7 +705,12 @@ def merged_by_hand(rows, but):
             print(f"The thread {name} is merged and not closed, and its agent is not in the list any more. Tell them, with that name: "
                   f"`/towpath-ship {name}` in a new session finishes it")
             continue
-        note(MERGED, id, {"woken": one["id"]})   # before the words, because the woken agent can be at the close at once
+        if agent.of().unchecked(one["id"]):
+            note(MERGED, id, {"gone": True})
+            print(f"The thread {name} is merged and not closed, and its agent skips every permission check, so no program starts it or "
+                  f"writes to it. Tell them, with that name: `claude attach {one['id']}` opens it")
+            continue
+        note(MERGED, id, {"woken": one["id"], "after": there.ids[-1]})   # before the words: the woken agent can be at the close at once
         try:
             tell_to_finish(one, thread, id, setting)
         except Stop as e:

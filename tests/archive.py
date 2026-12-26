@@ -216,6 +216,12 @@ class Home:
         """An agent in the list of Claude Code. Its id is the start of its first session"""
         file = self.at / "claude.json"
         file.write_text(json.dumps([*json.loads(file.read_text()), {"id": id or session[:8], "sessionId": session, "kind": kind, "status": "idle", "pid": 999999999} | more]))
+        self.job(id or session[:8], "--permission-mode=auto")
+
+    def job(self, id, *flags):
+        """The note that Claude Code keeps of how an agent is started again"""
+        (self.at / ".claude/jobs" / id).mkdir(parents=True, exist_ok=True)
+        (self.at / ".claude/jobs" / id / "state.json").write_text(json.dumps({"respawnFlags": list(flags)}))
 
     def listed(self):
         return sorted(x["id"] for x in json.loads((self.at / "claude.json").read_text()))
@@ -1410,6 +1416,33 @@ def merged_and_the_inbox_fails(h):
     assert woke(h, out), out
 
 
+def merged_and_told_to_stop(h):
+    """What they write after the wake, also when an agent has read it, is shown at the close, and the thread stays until an
+    agent says that it needs nothing"""
+    merged_and_left(h)
+    h.later()
+    h.says("Do not archive this one.", {"read_by_agent": {"session": MINE}})
+    live(h)
+    code, out = close(h)
+    assert "| Do not archive this one." in out and "does not ask that the conversation stays" in out, out
+    stays(h, out, "their words")
+    for out in (h.later(), another_ends(h)):
+        stays(h, out, "nobody said that it needs nothing")
+
+
+def merged_and_skips_checks(h):
+    """An agent that skips every permission check, or of which nobody knows, is not started and not written to"""
+    for flags in (["--dangerously-skip-permissions"], ["--permission-mode", "bypassPermissions"], None):
+        (h.at / "claude.json").write_text("[]")
+        forget(h)
+        merged_and_left(h)
+        h.job("11111111", *(flags or []))
+        if flags is None:
+            (h.at / ".claude/jobs/11111111/state.json").unlink()
+        out = h.later()
+        assert "claude attach 11111111" in out and not told(h) and not respawns(h), (flags, out)
+
+
 def noticed_at_an_end(h):
     """The merge by hand is noticed also when another thread ends"""
     h.runs(MINE, status=None)
@@ -1440,6 +1473,14 @@ def not_all_merged(h):
     """Nobody is woken while there is no pull request, one is closed without a merge, or one of two still waits"""
     h.runs(MINE)
     two = "house/laundry#1 (draft); overview: house/infra#2 (draft)"
+    h.remote()
+    for pull, states in (("1 and 2", {"laundry": "MERGED"}), ("house/laundry#1; infra#2", {"laundry": "MERGED", "infra": "OPEN"}),
+                         ("house/laundry#1 (house/infra#2)", {"laundry": "MERGED", "infra": "OPEN"}), ("infra #1", {"laundry": "MERGED"}),
+                         ("1, and infra#2 later", {"laundry": "MERGED", "infra": "OPEN"})):
+        h.journal(pull=pull)
+        h.pulls(**states)
+        out = h.later()
+        assert not told(h) and "Traceback" not in out, (pull, states, out)
     for pull, states in (("none yet", {"laundry": "MERGED"}), ("see pr.md", {"laundry": "MERGED"}), ("house/laundry#1", {"laundry": "CLOSED"}),
                          (two, {"laundry": "MERGED", "infra": "OPEN"}), (two, {"laundry": "OPEN", "infra": "MERGED"}), (two, {"laundry": "MERGED", "infra": "CLOSED"})):
         h.journal(pull=pull)
@@ -1649,6 +1690,22 @@ def note_on_the_card(h):
         stays(h, out, answer)
 
 
+def thanks_after_the_press(h):
+    """What they wrote after the press and an agent has read, before its last message, is shown at the close. The printed
+    command then ends the thread"""
+    h.runs(MINE)
+    h.runs(OTHER)
+    press(h, card(h))
+    h.says("Thanks!", {"read_by_agent": {"session": MINE}})
+    live(h)
+    code, out = close(h)
+    assert "| Thanks!" in out and commands(out), out
+    stays(h, out, "not judged yet")
+    code, out = h.run(*commands(out)[0], CLAUDE_CODE_SESSION_ID=MINE)
+    assert not code, out
+    went(h, out, "it needed nothing")
+
+
 def words_after_the_press(h):
     """What they write after the press takes it back, also when an agent has answered it: nothing goes by itself after that"""
     h.runs(MINE)
@@ -1753,13 +1810,13 @@ def the_first_look_stays(h):
     assert (h.at / ".towpath/after-the-end/since.json").read_text() == since
 
 
-FOUND = [note_on_the_card, words_after_the_press, something_unsent, not_the_agent_that_starts, nothing_is_lost_with_the_agent, yes_in_words_with_the_card_open, gone_is_no_refusal, late_with_a_failed_copy, the_first_look_stays]
+FOUND = [note_on_the_card, words_after_the_press, something_unsent, not_the_agent_that_starts, nothing_is_lost_with_the_agent, yes_in_words_with_the_card_open, thanks_after_the_press, gone_is_no_refusal, late_with_a_failed_copy, the_first_look_stays]
 
 
 KEPT = [agent_at_work_stays, shared_stays_when_unknown, a_part_that_keeps, a_read_row, a_note_from_before_the_card]
 
 
-LATE = [*FOUND, *KEPT, old_words_are_left, pressed_days_later, kept_days_later, work_not_done, merged_by_hand, merged_with_a_card, merged_and_something_open, merged_and_words_of_theirs, merged_and_taken_out_again, merged_and_settings, merged_and_its_agent_is_gone, merged_and_two_agents, merged_and_the_inbox_fails, noticed_at_an_end, pull_request_forms, not_all_merged, still_at_work, nobody_to_wake, part_is_not_woken, github_down, words_in_an_archived_thread, archived_by_hand, not_words_of_theirs, only_towpath_threads, words_are_not_lost]
+LATE = [*FOUND, *KEPT, old_words_are_left, pressed_days_later, kept_days_later, work_not_done, merged_by_hand, merged_with_a_card, merged_and_something_open, merged_and_words_of_theirs, merged_and_taken_out_again, merged_and_settings, merged_and_its_agent_is_gone, merged_and_two_agents, merged_and_the_inbox_fails, merged_and_told_to_stop, merged_and_skips_checks, noticed_at_an_end, pull_request_forms, not_all_merged, still_at_work, nobody_to_wake, part_is_not_woken, github_down, words_in_an_archived_thread, archived_by_hand, not_words_of_theirs, only_towpath_threads, words_are_not_lost]
 
 
 CHECKS = [typed_with_the_press, press_as_a_row, card_pressed, press_nobody_got, card_keep, card_open, newest_card, not_the_card, pressed_and_written, pressed_and_held, pressed_and_pinned, pressed_not_copied, yes_removes, yes_in_an_answer, removes_nothing, whose_agent, terminal_window, two_threads, two_threads_after_clear, other_without_conversation, running_last, removal_refused, ends_with_its_agent, removes, in_the_main_thread, of_an_agent, yes_in_words, still_waits, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders, *LATE]

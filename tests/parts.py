@@ -2144,7 +2144,14 @@ def the_lead_is_woken():
     t = Two()
     t.claude(m0={"status": None, "state": "stopped"})
     t.session = t.claude()[t.of["1"][0]]["sessionId"]
+    note = t.home / ".claude/jobs/m0/state.json"
+    note.parent.mkdir(parents=True, exist_ok=True)
+    note.write_text('{"respawnFlags": ["--dangerously-skip-permissions"]}')
     t.ok("a part writes", "tell", "main", "BLOCKED: the page needs a word from you")
+    if t.claude()["m0"]["state"] != "stopped":
+        wrong.append("the lead is woken: one that skips every permission check was started by a program")
+    note.write_text('{"respawnFlags": ["--permission-mode=auto"]}')
+    t.ok("a part writes again", "tell", "main", "BLOCKED: the page still needs a word from you")
     t.session = "s-main"
     if t.claude()["m0"]["state"] == "stopped":
         wrong.append("the lead is woken: the main agent stays stopped, and nobody reads what the part wrote")

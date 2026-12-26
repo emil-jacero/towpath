@@ -2076,7 +2076,7 @@ def wake_the_lead(kept):
     session = kept.get("names", {}).get("main", {}).get("session", "").rpartition(":")[2]
     try:
         for id, one in program.of().all().items():
-            if session and one.get("sessionId") == session and one.get("kind") != "interactive" and one.get("status") is None:
+            if session and one.get("sessionId") == session and one.get("kind") != "interactive" and one.get("status") is None and not program.of().unchecked(id):
                 program.of().wake(id, 5)
     except Stop as e:
         print(e)
