@@ -91,6 +91,7 @@ Archive this thread when the work is done?
 - **With no yes to give,** as with `review = automated` or when nothing goes out, the card stands in the summary.
 - **When they write something after the press that asks for work,** that press does not count any more. Send the card again after their next yes, or with your next summary when there is no yes to give. The newest card counts.
 - **A main thread of a large work** asks once, after the yes to the whole.
+- **A thread that was merged by hand and left alone** is named by `archive.py --waiting`. Then the agent that ran it sends this card as a reply in the conversation of that thread. When their press comes to you, run `archive.py --waiting` once more: it does the rest.
 
 ## Bring it out
 

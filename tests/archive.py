@@ -1390,7 +1390,18 @@ def words_are_not_lost(h):
     assert "Traceback" not in h.later()
 
 
-LATE = [pressed_days_later, kept_days_later, work_not_done, merged_by_hand, noticed_at_an_end, pull_request_forms, not_all_merged, still_at_work, no_card_wanted, github_down, words_in_an_archived_thread, archived_by_hand, not_words_of_theirs, only_towpath_threads, words_are_not_lost]
+def old_words_are_left(h):
+    """What was written long before anything looked at archived conversations is left there: those threads are over"""
+    h.journal(closed=True)
+    h.inbox(state="archived")
+    h.says("Are you done? Then archive this thread", {"created_at": "2026-01-02T10:00:00.000Z"})
+    assert "|" not in h.later() + h.later(), "words from before are shown"
+    h.says("The page is white.")
+    out = h.later()
+    assert "| The page is white." in out and "Are you done" not in out, out
+
+
+LATE = [old_words_are_left, pressed_days_later, kept_days_later, work_not_done, merged_by_hand, noticed_at_an_end, pull_request_forms, not_all_merged, still_at_work, no_card_wanted, github_down, words_in_an_archived_thread, archived_by_hand, not_words_of_theirs, only_towpath_threads, words_are_not_lost]
 
 
 CHECKS = [typed_with_the_press, press_as_a_row, card_pressed, press_nobody_got, card_keep, card_open, newest_card, not_the_card, pressed_and_written, pressed_and_held, pressed_and_pinned, pressed_not_copied, yes_removes, yes_in_an_answer, removes_nothing, whose_agent, terminal_window, two_threads, two_threads_after_clear, other_without_conversation, running_last, removal_refused, ends_with_its_agent, removes, in_the_main_thread, of_an_agent, yes_in_words, still_waits, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders, *LATE]
