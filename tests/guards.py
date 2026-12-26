@@ -631,7 +631,9 @@ def agy_variables(top):
     a.open()
     command = "git config user.nick\ncat <<'END'\n$HOME \"q\"\nEND"
     answer, said = a.run(command)
-    check(answer.get("overwrite", {}).get("CommandLine", "").startswith("export GIT_CONFIG_") and answer["overwrite"]["CommandLine"].endswith(command), "the command:", answer)
+    line = answer.get("overwrite", {}).get("CommandLine", "")
+    check(line.startswith(". ") and line.endswith(command), "the command:", answer)
+    check("GIT_CONFIG" not in line, "agy drops the person's deny and ask rules for a command that says GIT_CONFIG:", line)
     check(said == "ä b's\n$HOME \"q\"\n", "what it says:", repr(said))
     before = a.server()["trunk"]
     said = a.run("git push origin work:trunk", **outside())[1]

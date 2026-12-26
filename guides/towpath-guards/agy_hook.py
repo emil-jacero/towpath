@@ -44,10 +44,34 @@ def git_variables():
     return out
 
 
+def sessions_folder():
+    return Path(os.environ.get("TOWPATH_SESSIONS") or Path.home() / ".towpath/sessions")
+
+
+def variables_file():
+    """Where the variables stand as a file. agy drops the person's own deny and ask rules for a command whose text sets a GIT_CONFIG
+    variable (seen with agy 1.6.4), and keeps them for one that only reads a file first"""
+    at = sessions_folder()
+    return at.with_name(f"{at.name}-git-env-{int(os.environ.get('GIT_CONFIG_COUNT') or 0)}.sh")
+
+
+def prefix():
+    return f". {shlex.quote(str(variables_file()))}; "
+
+
 def unhooked(command):
     """The command without what this hook puts before it for git, and only exactly that"""
-    put = " ".join(f"{name}={shlex.quote(value)}" for name, value in git_variables().items())
-    return command.removeprefix(f"export {put}; ")
+    return command.removeprefix(prefix())
+
+
+def put_variables(variables):
+    """Written again before each command, so that it holds what it has to, also when something changed it"""
+    text = "".join(f"export {name}={shlex.quote(value)}\n" for name, value in variables.items())
+    file = variables_file()
+    if not file.exists() or file.read_text() != text:
+        new = file.with_name(f"{file.name}.{os.getpid()}")
+        new.write_text(text)
+        new.replace(file)
 
 
 def guard(name, event, env):
@@ -65,7 +89,7 @@ def judge(data):
     session = os.path.basename(str(data.get("rootConversationId") or data["conversationId"]))
     typed = tool == "manage_task" and args.get("Action") == "send_input"   # words typed into a running shell are a command too
     command = str(args.get("CommandLine") or "") if tool == "run_command" else str(args.get("Input") or "") if typed else ""
-    sessions = Path(os.environ.get("TOWPATH_SESSIONS") or Path.home() / ".towpath/sessions")
+    sessions = sessions_folder()
     if not (sessions / session).exists():
         if not (re.search(r"^\s*/towpath-", str(data.get("lastUserInput") or ""), re.M) or runs_towpath(command)):
             return {"decision": "allow"}
@@ -96,8 +120,8 @@ def judge(data):
         return deny(json.loads(said)["hookSpecificOutput"]["permissionDecisionReason"])
     if typed:
         return {"decision": "allow"}
-    exports = " ".join(f"{name}={shlex.quote(value)}" for name, value in variables.items())
-    return {"decision": "allow", "overwrite": {"CommandLine": f"export {exports}; {command}"}}
+    put_variables(variables)
+    return {"decision": "allow", "overwrite": {"CommandLine": prefix() + command}}
 
 
 if __name__ == "__main__":

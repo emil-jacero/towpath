@@ -1395,7 +1395,7 @@ def tell(thread, whom, text):
             print(f"Said to part {whom}. It reads it when its turn has ended")
             if now == "stopped":
                 now = program.holder(there["agents"][-1]).wake(there["agents"][-1], WAKES)
-                print(f"It had stopped, and now it is {now}.")
+                print(f"It had stopped, and now it is {now}." + ("" if now in ("working", "waiting", "idle") else f" It does not start again, so give the part a new agent: start {whom}"))
             return
     elif thread.me == "main":
         raise Stop("you are the main agent")

@@ -67,9 +67,9 @@ while m := heard():
         call = {"title": "rm x"}
         if "hooked" in json.dumps(params):
             sys.path.insert(0, os.environ["GUARDS"])
-            from agy_hook import git_variables
+            from agy_hook import prefix
             import shlex
-            put = "export " + " ".join(f"{k}={shlex.quote(v)}" for k, v in git_variables().items()) + "; rm x"
+            put = prefix() + "rm x"
             call = {"title": put, "args": {"CommandLine": put}}
         say({"id": 0, "method": "session/request_permission", "params": {"toolCall": call, "options": [{"optionId": "no", "kind": "reject_once"}]}})
         heard()

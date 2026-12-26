@@ -200,7 +200,7 @@ class Antigravity:
         env = {k: v for k, v in os.environ.items() if (k in ("HOME", "PATH", "LANG") or k.startswith(("PLANNOTATOR_", "TOWPATH_"))) and not OF_THE_CALLER.fullmatch(k) and not SECRET.search(k)}
         words = [sys.executable, Path(__file__).resolve().parent / "agy.py", "part", now["main"], now["part"], unit]
         words += [w for option, value in (("--resume", now.get("session")), ("--model", now.get("model")), ("--effort", now.get("effort"))) if value for w in (option, value)]
-        keep(unit, state="working")
+        keep(unit, state="working", open=False)
         command("systemd-run", "--user", "--collect", "--quiet", f"--unit={unit}", f"--working-directory={now['folder']}", "--property=KillMode=control-group",
                 *[f"--setenv={k}={v}" for k, v in env.items()], "--", *words)
 
@@ -242,6 +242,11 @@ class Antigravity:
         """Starts a stopped one again in the same conversation, and says what it does then"""
         if id not in lives([id]) and state_of(id).get("session"):
             self.run(id)
+            end = time.time() + seconds
+            while time.time() < end:   # until its conversation is open again, or it has ended
+                if state_of(id).get("open") or id not in lives([id]):
+                    break
+                time.sleep(0.25)
         return self.states().get(id, "gone")
 
     def stop(self, id):

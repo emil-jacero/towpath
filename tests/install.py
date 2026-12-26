@@ -779,6 +779,7 @@ def agy_own_entries():
         program.unlink()
         code, said = home.run("towpath", "remove", "--yes")
         assert code == 0, said
+        assert "no guard" in said, f"not said that open sessions of agy are unguarded now: {said}"
         assert read(home.gemini("hooks.json")) == own and home.gemini("hooks.json").stat().st_mode & 0o777 == 0o600, read(home.gemini("hooks.json"))
         assert read(home.gemini("mcp_config.json")) == servers, read(home.gemini("mcp_config.json"))
         after = home.for_agy()

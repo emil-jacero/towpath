@@ -508,7 +508,13 @@ remove() {
   echo "Towpath $(name) goes from this computer: its guides in $claude/skills, their helper in $claude/agents, the command towpath, and $own."
   echo "Plannotator, its container, your messages, your threads and this clone stay."
   confirm "${1:-}"
-  # First the settings: they name a program that goes away with the guides.
+  # agy asks its hook at each tool from the file as it is then, so what runs there goes on with no guard once the entry is gone.
+  local had_agy= unit
+  if grep -qs '"towpath"' "$gemini/hooks.json"; then had_agy=yes; fi
+  for unit in "$HOME"/.towpath/agents/towpath-part-*.json; do
+    [ ! -e "$unit" ] || "$here/../guides/towpath-guards/agent.py" agents --stop "$(basename "$unit" .json)" || fail "the agent $(basename "$unit" .json) could not be stopped"
+  done
+  # Then the settings: they name a program that goes away with the guides.
   guards drop || fail "$claude/settings.json could not be changed"
   # Also when agy is gone by now.
   [ ! -e "$gemini/hooks.json" ] || setting "$gemini/hooks.json" agy drop || fail "$gemini/hooks.json could not be changed"
@@ -520,6 +526,7 @@ remove() {
   rm -f "${own:?}/clone" "${own:?}/installed"
   rmdir "$own" 2> /dev/null
   echo "Sessions of Towpath that are still open stop at every command now. Restart them."
+  if [ -n "$had_agy" ]; then echo "Those of agy do not: they go on with no guard. Close them, also the ones that the Inbox runs."; fi
   echo "Towpath is gone. Plannotator stays. To remove it as well, with the copies of your messages and what was here before:"
   sed -n '/^\*\*To remove Plannotator/,/^```$/p' "$top/docs/installer.md" | sed '1,/^```sh/d; /^```/d; s/^/  /'
   echo "The reports stay off. To switch them on again:"

@@ -42,6 +42,7 @@ class Part:
         self.tree, self.folder = mine["tree"], mine["folder"]
         self.child, self.asks, self.count = None, None, 0
         self.lines = queue.Queue()
+        self.refused = ""
 
     def note(self, **new):
         agent.keep(self.unit, **new)
@@ -73,6 +74,7 @@ class Part:
                     self.say(id=m["id"], error={"code": -32601, "message": "not here"})
             elif m.get("id") == me:
                 if "error" in m:
+                    self.refused = str(m["error"].get("message", m["error"]) if isinstance(m["error"], dict) else m["error"])
                     print(f"agy refused {method}: {m['error']}", flush=True)
                     return None
                 return m.get("result") or {}
@@ -173,20 +175,35 @@ class Part:
         self.note(state="stopped")
         os._exit(0)
 
+    def failed(self, words, why):
+        """A turn that agy did not do: what it was told waits for the next one, and the main agent hears why"""
+        for one in words:
+            agent.put(self.main, self.n, one)
+        import parts   # here, because parts.py is large and a part that works well does not need it
+        parts.to_main(self.main, parts.Thread(str(self.main)).inbox, f"The agent of part {self.n} could not do what it was told. agy said: {why[:300]}. "
+                      f'It is stopped, and what it was told waits. It gets it with the next `tell {self.n} "..."`.', print)
+
     def run(self):
         for one in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(one, self.stop)
+        words = []
         try:
             session = self.open()
+            self.note(open=True)
             while self.child.poll() is None:
                 if words := agent.take(self.main, self.n):
                     self.note(state="working")
-                    self.call("session/prompt", {"sessionId": session, "prompt": [{"type": "text", "text": "\n\n".join(words)}]})
+                    if self.call("session/prompt", {"sessionId": session, "prompt": [{"type": "text", "text": "\n\n".join(words)}]}) is None:
+                        self.failed(words, self.refused)
+                        break
+                    words = []
                 else:
                     self.note(state="idle")
                     time.sleep(0.2)
         except (Gone, FileNotFoundError) as e:
             print(f"agy ended: {e!r}", flush=True)
+            if words:
+                self.failed(words, "it ended in the middle of the turn")
         self.stop()
 
 

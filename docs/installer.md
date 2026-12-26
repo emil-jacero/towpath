@@ -21,7 +21,7 @@ Linux with systemd on an Intel or AMD processor, Docker that you may use without
 | `towpath check --short` | One line when a version or a switch has moved, else nothing. Each phase runs it when it opens a thread | always 0 |
 | `towpath check --newer` | One line when the main branch of Towpath has something newer than your clone, else nothing. It asks the server and changes nothing. `/towpath-setup` runs it | 0, or 1 when the server does not answer |
 | `towpath update` | Brings the clone to the branch main in its newest state, and installs that. Refuses when the clone has changes of its own | as `install` |
-| `towpath remove` | Takes away the guides, the guards with their entries in the settings, and the command. Restart sessions of Towpath that are still open: they stop at every command. Plannotator, your messages and your threads stay | as `install` |
+| `towpath remove` | Takes away the guides, the guards with their entries in the settings, and the command. Restart sessions of Towpath that are still open: they stop at every command. Sessions of agy do not stop: they go on with no guard, so close them. The agents that Towpath started for parts with agy are stopped. Plannotator, your messages and your threads stay | as `install` |
 
 Run `install` in a terminal, and `update` too when it brings a new Plannotator: they restart it, and refuse when its Run button starts them. An update of the guides alone also works from the button. `install`, `update` and `remove` take `--yes`, for a run without a terminal. The command uses the clone that you installed from, so keep it where it is. `./install.sh <folder>` copies only the guides into a folder, and their helper into `agents` beside it, and `./install.sh --remove <folder>` takes them out again.
 

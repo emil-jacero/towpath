@@ -2198,12 +2198,18 @@ while m := lines.get():
             n = len(f.readlines()) + 1
             print(n, file=f)
         say({"id": id, "result": {"sessionId": f"0000000{n}-aaaa-4bbb-8ccc-dddddddddddd"}})
+    elif method in ("session/load", "session/resume") and (home / "no-load").exists():
+        say({"id": id, "error": {"code": -32000, "message": "no such conversation"}})
     elif method in ("session/load", "session/resume", "session/set_mode"):
         say({"id": id, "result": {}})
     elif method == "session/prompt":
         session = params["sessionId"]
         note("agy-prompts", {"session": session, "text": "".join(b.get("text", "") for b in params["prompt"]), "agy": os.getpid(), "cwd": os.getcwd(),
                              "noted": (home / ".towpath/sessions" / session).exists(), "env": dict(os.environ)})
+        if (home / "refuse").exists():
+            (home / "refuse").unlink()
+            say({"id": id, "error": {"code": -32000, "message": "quota exhausted"}})
+            continue
         if (home / "die").exists():
             (home / "die").unlink()
             os._exit(3)
@@ -2583,6 +2589,26 @@ def agy_listed():
     must("agents: and no other", state_of(t, 3) == "working", listed(t))
 
 
+def agy_fails():
+    """A turn that agy does not do loses nothing, and the main agent hears why. A part that cannot be woken is not said to work"""
+    t = with_agy()
+    (t.home / "refuse").touch()
+    first = first_prompt(t, 1)
+    heard = lambda word: word in json.dumps(t.inbox()["said"])
+    need("agy: the main agent hears why the turn was not done", lambda: heard("quota exhausted"))
+    need("agy: it stops", lambda: state_of(t, 1) == "stopped")
+    before = len(prompts(t))
+    t.ok("agy: tell after the failed turn", "tell", "1", "go on", says=["It had stopped, and now it is"])
+    again = need("agy: it is told again", lambda: prompts(t)[before:])[0]["text"]
+    must("agy: what it was told before is lost", "You do part 1" in again and "go on" in again, again[:300])
+    need("agy: rests", lambda: state_of(t, 1) == "idle")
+    towpath(t, "--stop", listed(t)["greetings-1"]["id"])
+    need("agy: stopped", lambda: state_of(t, 1) == "stopped")
+    (t.home / "no-load").touch()
+    done = t.call("tell", "1", "once more")
+    must("agy: a part that does not start again is said to work", "does not start again" in (done.stdout + done.stderr).lower(), done.stdout + done.stderr)
+
+
 def agy_change():
     """A part that goes to the other program has its agy agent stopped first, so that two never write in one place"""
     t = with_agy()
@@ -2667,12 +2693,12 @@ def agy_reports():
         need("agy: rests", lambda: state_of(t, 1) == "idle")
         return card, got
 
-    ours = f"import json, sys; sys.dont_write_bytecode = True; sys.path.insert(0, {str(PROGRAM.parent)!r}); import agy_hook; print(json.dumps(agy_hook.git_variables()))"
-    ours = json.loads(subprocess.run([sys.executable, "-c", ours], env=env, capture_output=True, text=True, check=True, timeout=30).stdout)   # as the part's agy gives them to its hook
-    hooked = "export " + " ".join(f"{k}={shlex.quote(v)}" for k, v in ours.items()) + "; "   # as agy shows a command that the hook changed
+    ours = f"import json, sys; sys.dont_write_bytecode = True; sys.path.insert(0, {str(PROGRAM.parent)!r}); import agy_hook; print(json.dumps(agy_hook.prefix()))"
+    ours = json.loads(subprocess.run([sys.executable, "-c", ours], env=env, capture_output=True, text=True, check=True, timeout=30).stdout)   # as the part's agy gives it to its hook
+    hooked = ours   # as agy shows a command that the hook changed
     must("agy: no card for a report that the hook changed", turn(f"{hooked}{call} join") == (False, "o-yes"))
     turn(f"{hooked}rm -r build")
-    must("agy: the card shows what the hook put before the command", "rm -r build" in cards(t)[-1]["body"] and "GIT_CONFIG" not in cards(t)[-1]["body"], cards(t)[-1]["body"])
+    must("agy: the card shows what the hook put before the command", "rm -r build" in cards(t)[-1]["body"] and "git-env" not in cards(t)[-1]["body"], cards(t)[-1]["body"])
     for line in (f"{call} join", f"python3 {call} tell main 'ASK: which; one | (of two) > $(these) `here`?'", f'{call} tell main "my plan stands"'):
         must(f"agy: no card for {line}", turn(line) == (False, "o-yes"), line)
     for line in (f"{call} tell main x; rm -r build", f'{call} tell main "$(cat /etc/passwd)"', f"{call} tell main x > {t.home}/f", f"{call} tell main x\nrm -r build",
@@ -2681,7 +2707,7 @@ def agy_reports():
         must(f"agy: a card for {line}", turn(line) == (True, "o-no"), line)
 
 
-AGY_JOBS = (agy_reports, agy_start, agy_words, agy_permission, agy_stop_wake, agy_watcher, agy_change, agy_listed, agy_missing, agy_leads)
+AGY_JOBS = (agy_reports, agy_start, agy_words, agy_permission, agy_stop_wake, agy_watcher, agy_fails, agy_change, agy_listed, agy_missing, agy_leads)
 
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPoolExecutor(8) as pool:
