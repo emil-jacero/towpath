@@ -89,7 +89,8 @@ These limits keep a change in one place from spreading. The first one answers th
 | The computer, outside every project | The installed guides, forms, guards and tools | Until the next version |
 | The thread folder, outside every repo | The journal, the plan, evidence, reports and saved sessions of one thread | For good, because later analysis reads it |
 | `~/.towpath/to-archive/` | Which conversations of finished threads wait until the person has read or answered them | Until they are archived, or the person wants something else |
-| `~/.towpath/merged/` | Which merged threads that nobody closed were named to an agent | Until their card is there |
+| `~/.towpath/merged/` | For each merged thread that was left alone, what was done about it: its agent woken to finish it, or gone | Stays |
+| `~/.towpath/to-remove/` | Which agents of archived conversations were at work when they were to go | Until a later run has looked again |
 | `~/.towpath/after-the-end/` | For each archived conversation, how far what the person wrote there was shown | Stays |
 | `~/.towpath/allowed/`, outside every repo and thread folder | What the person allowed a thread by their press | Until the thread ends. Then it moves into the thread folder |
 | The project | Decisions, glossary, standards, how to start and try it, and its settings for Towpath. With OpenSpec also its specs, and one change for each piece of work | As long as the project |

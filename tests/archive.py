@@ -3,7 +3,7 @@
 
 Everything lies in a throwaway home: made-up sessions, a thread, and a small program in place of Plannotator that keeps one
 conversation in a file, and a second one of another thread when a check makes it. That the real one answers in this way is
-tried by the check `archived` of tests/container.py. A small program in place of `claude` keeps the list of the agents, and
+tried in part by the check `archived` of tests/container.py, which sends no card. A small program in place of `claude` keeps the list of the agents, and
 one in place of `gh` says what became of a pull request.
 """
 import hashlib
@@ -35,6 +35,12 @@ if d.get("broken") in words:
     sys.exit("not_found: it does not work today")
 if words[:2] == ["call", "send_message"]:
     d["sent"] = [*d.get("sent", []), json.loads(words[2])]; at.write_text(json.dumps(d)); print('{"ok": true}'); sys.exit()
+if words[:2] == ["agents", "message"]:   # as the real one: the same key twice is one message
+    told = d.setdefault("told", [])
+    if not any(key == words[5] for _, key, _ in told):
+        told.append([words[2], words[5], words[3]])
+        d["messages"].append({"id": f"m{len(d['messages']) + 1}", "author": {"kind": "agent", "name": "An agent"}, "body": words[3], "by_program": True, "delivery": {"state": "delivered"}})
+    at.write_text(json.dumps(d)); print('{"ok": true}'); sys.exit()
 if words[:2] == ["threads", "list"]:
     every = [("msg_1", d), *d.get("others", {}).items()]
     found = [{"id": id, "name": t["name"], "project": t.get("project", "laundry"), "state": t["state"], "unread": t.get("unread", False), "questions": t.get("questions", 0), "action_items": 0, "picked": 0, "pinned": t.get("pinned", False), "snoozed_until": None, "messages": len(t["messages"]), "last_activity": max((m.get("created_at", "") for m in t["messages"]), default="")} for id, t in every if t["state"] != "archived" or "--archived" in words or "archived" in words]
@@ -87,7 +93,12 @@ if (home / "claude-down").exists():
     sys.exit("the list of sessions cannot be read")
 if a == ["agents", "--json", "--all"]:
     print(json.dumps([{k: v for k, v in x.items() if k != "unsaved"} for x in now]))
+elif a[:1] == ["respawn"] and len(a) == 2:
+    file.write_text(json.dumps([x | ({"status": "idle"} if x["id"] == a[1] else {}) for x in now]))
 elif a[:1] == ["rm"] and len(a) == 2:
+    if (home / "claude-gone").exists() and (home / "claude-gone").read_text() == a[1]:   # another run was quicker
+        file.write_text(json.dumps([x for x in now if x["id"] != a[1]]))
+        sys.exit(f"No job matching '{a[1]}'")
     found = [x for x in now if x["id"] == a[1] and x["kind"] == "background"]
     if not found:
         sys.exit(f"No job matching '{a[1]}'")
@@ -1034,8 +1045,8 @@ def removal_refused(h):
     h.runs(OLD, unsaved=reason)
     approved(h)
     code, out = close(h)
-    told = out + json.dumps(json.loads((h.at / "inbox.json").read_text()).get("sent", []))
-    assert h.state() == "archived" and h.listed() == ["22222222", "33333333"] and reason in told and "Traceback" not in out, (h.listed(), out)
+    told = json.dumps(json.loads((h.at / "inbox.json").read_text()).get("sent", []))
+    assert h.state() == "archived" and h.listed() == ["22222222", "33333333"] and reason in told and reason in out and "Traceback" not in out, (h.listed(), told, out)
     h.inbox(state="quiet")
     (h.at / "claude-down").touch()
     code, out = close(h)
@@ -1098,9 +1109,24 @@ def press_as_a_row(h):
 
 # ---- the late cases: a press days later, work that is not done, a merge by hand, words in an archived thread
 
-def asks_for_a_card(out, thread="swap", conversation="msg_1"):
-    """Whether the running agent is told to send this thread its card"""
-    return thread in out and conversation in out and "card" in out.lower()
+def told(h):
+    """What a program wrote to an agent: the session, the key and the words of each"""
+    return json.loads((h.at / "inbox.json").read_text()).get("told", [])
+
+
+def woke(h, out, thread="swap", conversation="msg_1", session=MINE):
+    """Whether the agent of this thread was told to finish it, and the running agent hears of it"""
+    return thread in out and any(to == session and thread in words and conversation in words for to, _, words in told(h))
+
+
+def forget(h):
+    """As if nothing had been done about a merged thread yet"""
+    shutil.rmtree(h.at / ".towpath/merged", ignore_errors=True)
+    h.inbox(told=[])
+
+
+def respawns(h):
+    return [words for words in h.lines("claude.calls") if words[:1] == ["respawn"]]
 
 
 def another_ends(h):
@@ -1141,14 +1167,16 @@ def pressed_days_later(h):
 
 
 def kept_days_later(h):
-    """"Keep" days later: thread and agent stay, and nobody asks again, also not once the pull request is merged"""
+    """"Keep" days later: thread and agent stay, and nobody asks again, also not once the pull request is merged and its
+    agent is woken to finish it"""
     h.journal()
     h.pulls(laundry="OPEN")
     press(h, waits_for_the_press(h), "Keep")
     h.pulls(laundry="MERGED")
     for out in (h.later(), another_ends(h), h.later()):
         stays(h, out, "kept")
-        assert "swap" not in out and not h.marks(), (h.marks(), out)
+        assert "card" not in out.lower() and not h.marks(), (h.marks(), out)
+    assert len(told(h)) == 1, told(h)
 
 
 def work_not_done(h):
@@ -1171,40 +1199,159 @@ def work_not_done(h):
     assert not calls.exists() or "threads archive" not in calls.read_text(), "it was archived"
 
 
-def merged_by_hand(h):
-    """The person merged by hand and the agent is quiet: the next thread that starts is told to send the card. A press then ends it, without a press nothing goes"""
-    h.runs(MINE, status=None)
+def merged_and_left(h, status=None):
+    """The agent of the thread is stopped or rests, another one works, and the pull request is merged"""
+    h.runs(MINE, status=status)
     h.runs(OTHER, status="busy")
     h.journal()
+    h.pulls(laundry="MERGED")
+
+
+def merged_by_hand(h):
+    """The person merged by hand and the agent is stopped: the next thread that starts wakes it to finish. When it closes the
+    thread, the merge is the yes: it is archived and the agent is gone, with no card and no press"""
+    merged_and_left(h)
     h.pulls(laundry="OPEN")
     out = h.later()
-    assert "swap" not in out, "not merged yet: " + out
+    assert not told(h) and not respawns(h), "not merged yet: " + out
     h.pulls(laundry="MERGED")
     out = h.later()
-    assert asks_for_a_card(out), "nothing says that swap needs its card: " + out
-    stays(h, out, "no card yet")
-    on = card(h, by={"kind": "agent", "host": "claude-code", "session": OTHER})   # the running agent sends it
-    for line in out.splitlines():   # and runs what it was told to run, if anything
-        if "--thread" in line and "--messages" in line:
-            words = shlex.split(line.strip().strip("`"))
-            code, said = h.run(*words[1:], CLAUDE_CODE_SESSION_ID=OTHER)
-            assert not code, said
-    for out in (h.later(), h.later()):
-        stays(h, out, "the card is there, and not pressed")
-        assert not asks_for_a_card(out), "asked twice: " + out
-    press(h, on)
-    out = h.later()
-    went(h, out, "pressed")
+    assert woke(h, out), (out, told(h))
+    words = told(h)[0][2]
+    assert "--archive ask" in words and "no card" in words and str(h.thread) in words, words
+    assert respawns(h) == [["respawn", "11111111"]], h.lines("claude.calls")
+    stays(h, out, "not finished yet")
+    for out in (h.later(), another_ends(h)):
+        stays(h, out, "it is at the work")
+    assert len(told(h)) == 1 and len(respawns(h)) == 1, "told twice"
+    live(h)
+    code, out = close(h)
+    went(h, out, "their merge is the yes")
     assert h.removals() == [["rm", "11111111"]], h.removals()
 
 
+def merged_with_a_card(h):
+    """A card that was never pressed does not hold the thread after a merge, and "Keep" that they pressed still does"""
+    for choice in (None, "Archive and close", "Keep"):
+        h.inbox(state="quiet", messages=h.messages()[:4], questions=0, unread=False)
+        (h.at / "claude.json").write_text("[]")
+        (h.at / "claude.removed").unlink(missing_ok=True)
+        (h.at / "claude.calls").unlink(missing_ok=True)
+        forget(h)
+        merged_and_left(h, "idle")
+        on = card(h)
+        if choice:
+            press(h, on, choice)
+        out = h.later()
+        assert woke(h, out) and not respawns(h), (choice, out)
+        stays(h, out, (choice, "not finished yet"))
+        live(h)
+        code, out = close(h)
+        assert not code, out
+        if choice == "Keep":
+            stays(h, out, "they chose Keep")
+        else:
+            went(h, out, choice)
+
+
+def merged_and_something_open(h):
+    """A question or a file that waits for their yes keeps a merged thread, until it is taken back or answered"""
+    merged_and_left(h)
+    h.inbox(questions=1)
+    out = h.later()
+    assert woke(h, out), out
+    live(h)
+    code, out = close(h)
+    stays(h, out, "a question is open")
+    h.inbox(questions=0, unread=False)
+    out = h.later()
+    went(h, out, "nothing is open any more")
+
+
+def merged_and_words_of_theirs(h):
+    """What they wrote and no agent read is shown first. Their merge stands, so the printed command ends the thread"""
+    merged_and_left(h)
+    h.says("The page is white.")
+    h.later()
+    live(h)
+    code, out = close(h)
+    assert "| The page is white." in out and "merged" in out, out
+    stays(h, out, "their words")
+    code, out = h.run(*commands(out)[0], CLAUDE_CODE_SESSION_ID=MINE)
+    went(h, out, "read")
+
+
+def merged_and_taken_out_again(h):
+    """The merge was the yes to that one end. Taken out of the archive, the thread needs a new one"""
+    merged_and_left(h)
+    h.later()
+    live(h)
+    close(h)
+    assert h.state() == "archived"
+    h.inbox(state="quiet", unread=False, told=[])
+    h.runs(MINE)
+    out = h.later()
+    assert not told(h), "woken again: " + out
+    code, out = close(h)
+    assert not code and h.state() == "quiet", out
+
+
+def merged_and_settings(h):
+    """With `archive = "yes"` the agent is woken too, and with "no" nobody is"""
+    merged_and_left(h)
+    (h.thread / "thread.toml").write_text('archive = "no"\n')
+    out = h.later()
+    assert not told(h) and not respawns(h), out
+    (h.thread / "thread.toml").write_text('archive = "yes"\n')
+    out = h.later()
+    assert woke(h, out) and "--archive yes" in told(h)[0][2], (out, told(h))
+
+
+def merged_and_its_agent_is_gone(h):
+    """With no agent left to wake, or one in a window of theirs, the running agent tells the person, once"""
+    for kind in (None, "interactive"):
+        (h.at / "claude.json").write_text("[]")
+        forget(h)
+        if kind:
+            h.runs(MINE, kind=kind)
+        h.runs(OTHER)
+        h.journal()
+        h.pulls(laundry="MERGED")
+        out = another_ends(h)
+        assert "swap" in out and "/towpath-ship swap" in out and not told(h) and not respawns(h), (kind, out)
+        assert h.state() == "quiet" and not h.removals(), (h.state(), out)
+        assert "swap" not in h.later(), "told twice"
+
+
+def merged_and_two_agents(h):
+    """Of two agents of a thread, the one that wrote in its conversation last is woken"""
+    h.session(OLD, "swap", "the second agent of this thread\n")
+    h.writes({"kind": "agent", "host": "claude-code", "session": OLD}, "I take this thread over.", {}, {})
+    h.runs(OLD, status=None)
+    merged_and_left(h)
+    out = h.later()
+    assert woke(h, out, session=OLD) and len(told(h)) == 1 and respawns(h) == [["respawn", "33333333"]], (out, told(h))
+
+
+def merged_and_the_inbox_fails(h):
+    """When the words cannot be written, the next run writes them"""
+    merged_and_left(h)
+    h.inbox(broken="message")
+    out = h.later()
+    assert not told(h) and not respawns(h) and "swap" in out, out
+    h.inbox(broken=None)
+    out = h.later()
+    assert woke(h, out), out
+
+
 def noticed_at_an_end(h):
-    """The merge by hand is noticed also when another thread ends, and when the list holds no agent of this one any more"""
+    """The merge by hand is noticed also when another thread ends"""
+    h.runs(MINE, status=None)
     h.runs(OTHER)
     h.journal()
     h.pulls(laundry="MERGED")
     out = another_ends(h)
-    assert asks_for_a_card(out), out
+    assert woke(h, out), out
     assert h.state() == "quiet" and not h.removals(), (h.state(), out)
 
 
@@ -1213,17 +1360,18 @@ def pull_request_forms(h):
     h.remote()
     h.runs(MINE)
     for form in ("1", "#1", "house/laundry#1", "1, a draft"):
+        forget(h)
         h.journal(pull=form)
         h.pulls(laundry="OPEN")
         out = h.later()
-        assert "swap" not in out and "Traceback" not in out, (form, out)
+        assert not told(h) and "Traceback" not in out, (form, out)
         h.pulls(laundry="MERGED")
         out = h.later()
-        assert asks_for_a_card(out), (form, out)
+        assert woke(h, out), (form, out)
 
 
 def not_all_merged(h):
-    """No card while there is no pull request, one is closed without a merge, or one of two still waits"""
+    """Nobody is woken while there is no pull request, one is closed without a merge, or one of two still waits"""
     h.runs(MINE)
     two = "house/laundry#1 (draft); overview: house/infra#2 (draft)"
     for pull, states in (("none yet", {"laundry": "MERGED"}), ("see pr.md", {"laundry": "MERGED"}), ("house/laundry#1", {"laundry": "CLOSED"}),
@@ -1231,14 +1379,14 @@ def not_all_merged(h):
         h.journal(pull=pull)
         h.pulls(**states)
         out = h.later()
-        assert "swap" not in out and "Traceback" not in out, (pull, states, out)
+        assert not told(h) and "Traceback" not in out, (pull, states, out)
     h.pulls(laundry="MERGED", infra="MERGED")
     out = h.later()
-    assert asks_for_a_card(out), "both are merged: " + out
+    assert woke(h, out), "both are merged: " + out
 
 
 def still_at_work(h):
-    """While an agent of the thread works or waits for a permission, no other agent sends it the card"""
+    """While an agent of the thread works or waits for a permission, nobody is woken or told anything"""
     h.session(OLD, "swap", "the second agent of this thread\n")
     h.journal()
     h.pulls(laundry="MERGED")
@@ -1247,58 +1395,54 @@ def still_at_work(h):
         h.runs(MINE, status=first)
         h.runs(OLD, status=second)
         out = h.later()
-        assert "swap" not in out, (first, second, out)
+        assert not told(h) and "swap" not in out, (first, second, out)
     (h.at / "claude.json").write_text("[]")
     h.runs(MINE, status="idle")
     h.runs(OLD, status=None)
     out = h.later()
-    assert asks_for_a_card(out), "both are quiet: " + out
+    assert woke(h, out), "both are quiet: " + out
 
 
-def no_card_wanted(h):
-    """A closed thread, one that has its card or is archived, a part of a larger work, and one with no conversation are not named"""
+def nobody_to_wake(h):
+    """A closed thread, an archived one, a part of a larger work, and one with no conversation are left alone"""
     h.runs(MINE)
     h.pulls(laundry="MERGED")
-    before = h.messages()
 
     def silent(why):
         out = h.later()
-        assert "swap" not in out and "Traceback" not in out and not h.removals(), (why, out)
+        assert not told(h) and "swap" not in out and "Traceback" not in out and not h.removals(), (why, out)
 
     h.journal(closed=True)
     silent("closed, as the threads from before")
     h.journal()
-    card(h)
-    silent("the card is there")
-    h.inbox(messages=before, questions=0, unread=False)
-    press(h, card(h), "Keep")
-    silent("they chose Keep")
-    h.inbox(messages=before, state="archived")
+    h.inbox(state="archived")
     silent("archived by hand")
     h.inbox(state="quiet")
     h.journal(more="**Part of:** part 1 of the main thread /x. What is different\n")
-    silent("a part, and the whole asks once")
+    silent("a part, and the work is finished by its main agent")
     h.journal(messages="this conversation")
     silent("no Plannotator")
     h.journal()
     out = h.later()
-    assert asks_for_a_card(out), "an ordinary one: " + out
+    assert woke(h, out), "an ordinary one: " + out
 
 
-def part_gets_no_card(h):
-    """A thread that was there before and is a part now is sent no card when its pull request is merged: the work asks once, in its main thread"""
+def part_is_not_woken(h):
+    """A thread that was there before and is a part now is left alone when its pull request is merged"""
     h.inbox(name="1. greeter: greets", messages=[{"id": "m1", "author": {"kind": "agent", "name": "An agent"}, "body": "You do a part"}])
     h.journal(messages="Plannotator Inbox, msg_12")   # the conversation from before, which parts.py left alone
     (h.thread / "part-of.md").write_text("# This thread is a part of a larger work\n\n**Part of:** part 1 of the main thread /x. What is different\n**Messages:** Plannotator Inbox, msg_1. The conversation that the journal names is the one from before\n")
     h.runs(MINE, status=None)
     h.pulls(laundry="MERGED")
     for out in (h.later(), another_ends(h)):
-        assert "swap" not in out and "card" not in out.lower(), out
+        assert not told(h) and not respawns(h) and "swap" not in out, out
 
 
 def github_down(h):
     """When GitHub does not answer, no thread is named, and what waits is looked after all the same. Later it is noticed"""
     h.other_thread()
+    h.noted(MINE, "swap", "other")
+    h.runs(MINE)
     h.journal(closed=True, pull="none")
     h.journal("other", messages="Plannotator Inbox, msg_2")
     h.inbox(pinned=True)
@@ -1307,11 +1451,10 @@ def github_down(h):
     h.inbox(pinned=False)
     h.pulls(down=True)
     out = h.later()
-    assert h.state() == "archived" and not h.marks() and "Traceback" not in out, out
-    assert not asks_for_a_card(out, "other", "msg_2"), out
+    assert h.state() == "archived" and not h.marks() and "Traceback" not in out and not told(h), out
     h.pulls(laundry="MERGED")
     out = h.later()
-    assert asks_for_a_card(out, "other", "msg_2"), out
+    assert woke(h, out, "other", "msg_2"), out
 
 
 def ended_and_archived(h):
@@ -1412,7 +1555,142 @@ def old_words_are_left(h):
     assert "| The page is white." in out and "Are you done" not in out, out
 
 
-LATE = [old_words_are_left, pressed_days_later, kept_days_later, work_not_done, merged_by_hand, noticed_at_an_end, pull_request_forms, not_all_merged, still_at_work, no_card_wanted, part_gets_no_card, github_down, words_in_an_archived_thread, archived_by_hand, not_words_of_theirs, only_towpath_threads, words_are_not_lost]
+# ---- what Verify found
+
+def pressed_with(h, **answer):
+    """The card is pressed, and the answer says more than which choice"""
+    h.runs(MINE)
+    h.runs(OTHER)
+    on = card(h)
+    live(h)
+    reply = press(h, on, new={})
+    messages = h.messages()
+    question = next(m for m in messages if m["id"] == on)["questions"][0]
+    question["answer"] |= answer
+    words = answer.get("note") or answer.get("other")
+    next(m for m in messages if m["id"] == question["sent_reply_id"])["body"] += f"\nNote: {words}" if "note" in answer else f"\nAnswer: Other: {words}"
+    h.inbox(messages=messages)
+
+
+def note_on_the_card(h):
+    """A note on the card, or words in place of a choice, are words of the person: they are shown, and the thread stays"""
+    for answer in ({"note": "Fix the heading first"}, {"selected": [], "other": "Fix the heading first"}):
+        h.inbox(state="quiet", messages=h.messages()[:4], questions=0)
+        (h.at / "claude.json").write_text("[]")
+        pressed_with(h, **answer)
+        code, out = close(h)
+        assert not code and "Fix the heading first" in out, (answer, out)
+        stays(h, out, answer)
+
+
+def words_after_the_press(h):
+    """What they write after the press takes it back, also when an agent has answered it: nothing goes by itself after that"""
+    h.runs(MINE)
+    h.runs(OTHER)
+    on = card(h)
+    live(h)
+    code, out = close(h)
+    press(h, on)
+    h.says("The heading is wrong, fix it", GOT)
+    h.agent("I look into it now.")
+    h.inbox(unread=False)
+    for out in (h.later(), h.later()):
+        stays(h, out, "they wrote after the press")
+
+
+def something_unsent(h):
+    """While words are typed and not sent, or a comment is not sent, the thread stays"""
+    h.runs(MINE)
+    h.runs(OTHER)
+    data = h.at / ".plannotator/inbox"
+    draft, log = data / "reply-drafts/msg_1.json", data / "projects/laundry-1/annotations.jsonl"
+    comment = {"id": "c1", "thread_id": "msg_1", "removed_at": None, "sent_reply_id": None}
+    line = lambda **more: json.dumps({"v": 1, "kind": "annotation", "id": "c1", "record": comment | more}) + "\n"
+    press(h, card(h))
+    live(h)
+    for file, text in ((draft, "{}"), (log, line())):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+        h.inbox(state="quiet")
+        code, out = close(h)
+        stays(h, out, file.name)
+        file.unlink()
+    log.write_text(line() + line(sent_reply_id="m9"))
+    out = h.later()
+    assert h.state() == "archived", ("all of it is sent", out)
+
+
+def not_the_agent_that_starts(h):
+    """A thread starting never removes the agent that runs it. Another run does it later"""
+    on = waits_for_the_press(h)
+    press(h, on)
+    code, out = h.run("--waiting", CLAUDE_CODE_SESSION_ID=MINE)
+    assert not code and h.state() == "archived" and h.listed() == ["11111111", "22222222"], (h.listed(), out)
+    out = h.later()
+    assert h.listed() == ["22222222"], (h.listed(), out)
+
+
+def nothing_is_lost_with_the_agent(h):
+    """A run that takes its own agent away keeps what it would have to tell for the next one"""
+    h.other_thread()
+    h.journal("other", closed=True, messages="Plannotator Inbox, msg_2")
+    d = json.loads((h.at / "inbox.json").read_text())
+    d["others"]["msg_2"] |= {"state": "archived"}
+    d["others"]["msg_2"]["messages"].append({"id": "o2", "author": {"kind": "person"}, "body": "The page is white", "created_at": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())})
+    h.inbox(others=d["others"])
+    approved(h)
+    code, out = close(h)
+    went(h, out)
+    assert "The page is white" not in out, "said to an agent that is going: " + out
+    out = h.later()
+    assert "| The page is white" in out, out
+
+
+def yes_in_words_with_the_card_open(h):
+    """A yes in words counts while the card stands open before the last message"""
+    h.runs(MINE)
+    card(h)
+    live(h)
+    code, out = close(h)
+    yes = h.says("Yes, archive it", GOT, questions=1)
+    code, out = close(h, "yes", "--answer", yes)
+    assert not code and h.state() == "archived", out
+
+
+def gone_is_no_refusal(h):
+    """When another run removed the agent meanwhile, the person is told nothing"""
+    h.runs(MINE)
+    approved(h)
+    (h.at / "claude-gone").write_text("11111111")
+    code, out = close(h)
+    assert "stays on the list" not in out and "sent" not in json.loads((h.at / "inbox.json").read_text()), out
+
+
+def late_with_a_failed_copy(h):
+    """A press that comes late archives nothing while a copy fails"""
+    on = waits_for_the_press(h)
+    press(h, on)
+    main = h.claude / f"{MINE}.jsonl"
+    main.chmod(0)
+    out = h.later()
+    stays(h, out, "the copy failed")
+    main.chmod(0o600)
+
+
+def the_first_look_stays(h):
+    """From when on words count is noted once, and not at each run"""
+    h.journal(closed=True)
+    h.later()
+    since = (h.at / ".towpath/after-the-end/since.json").read_text()
+    time.sleep(1.1)
+    h.later()
+    assert (h.at / ".towpath/after-the-end/since.json").read_text() == since
+
+
+FOUND = [note_on_the_card, words_after_the_press, something_unsent, not_the_agent_that_starts, nothing_is_lost_with_the_agent, yes_in_words_with_the_card_open, gone_is_no_refusal, late_with_a_failed_copy, the_first_look_stays]
+
+
+LATE = [*FOUND, old_words_are_left, pressed_days_later, kept_days_later, work_not_done, merged_by_hand, merged_with_a_card, merged_and_something_open, merged_and_words_of_theirs, merged_and_taken_out_again, merged_and_settings, merged_and_its_agent_is_gone, merged_and_two_agents, merged_and_the_inbox_fails, noticed_at_an_end, pull_request_forms, not_all_merged, still_at_work, nobody_to_wake, part_is_not_woken, github_down, words_in_an_archived_thread, archived_by_hand, not_words_of_theirs, only_towpath_threads, words_are_not_lost]
 
 
 CHECKS = [typed_with_the_press, press_as_a_row, card_pressed, press_nobody_got, card_keep, card_open, newest_card, not_the_card, pressed_and_written, pressed_and_held, pressed_and_pinned, pressed_not_copied, yes_removes, yes_in_an_answer, removes_nothing, whose_agent, terminal_window, two_threads, two_threads_after_clear, other_without_conversation, running_last, removal_refused, ends_with_its_agent, removes, in_the_main_thread, of_an_agent, yes_in_words, still_waits, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders, *LATE]

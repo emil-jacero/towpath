@@ -18,12 +18,13 @@
         you read all that was printed, and nothing in it needs anybody. yes: it does not speak against the archiving, or agrees
   archive.py --waiting
         looks after the conversations of finished threads: archives what was read or pressed meanwhile, and prints what the
-        person wrote, also in one that is archived since. It names a thread whose pull requests are merged and that is not
-        closed, so that it gets its card. The same is done at the end of every run with --thread
+        person wrote, also in one that is archived since. It wakes the agent of a thread whose pull requests are merged and
+        that is not closed, to finish it and close it. The same is done at the end of every run with --thread
 
 When a copy fails, the conversation stays. Words of the person are shown to you and never weighed here. A copy is never
-replaced by one that lacks something: then the earlier one stays beside it. Nothing is deleted, not at Claude Code and not
-in the Inbox. The session that runs this is copied up to that moment.
+replaced by one that lacks something: then the earlier one stays beside it. No message and no session is deleted. An agent
+that is taken off the list loses its own worktree, and only when nothing in it is unsaved. The session that runs this is
+copied up to that moment.
 """
 import contextlib
 import functools
@@ -48,8 +49,10 @@ from repo import Stop
 SESSIONS = Path(os.environ.get("TOWPATH_SESSIONS") or repo.ROOT / "sessions")
 CLAUDE = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
 WAITING = repo.ROOT / "to-archive"
-MERGED = repo.ROOT / "merged"   # the conversations of merged threads that a run has named
+MERGED = repo.ROOT / "merged"   # for the conversation of each merged thread that was left alone, what was done about it
 AFTER = repo.ROOT / "after-the-end"   # for each archived conversation, up to where the words in it were looked at
+AGAIN = repo.ROOT / "to-remove"   # the archived conversations whose agent was at work when it was to go
+INBOX = Path(os.environ.get("PLANNOTATOR_DATA_DIR") or Path.home() / ".plannotator") / "inbox"   # read for what is typed and not sent
 RUNNING = os.environ.get("CLAUDE_CODE_SESSION_ID")
 STRANGE = (KeyError, TypeError, IndexError, AttributeError, ValueError)   # an answer of the Inbox in a shape that is not known here
 LONG = 2000   # so many letters of one message are printed
@@ -161,6 +164,22 @@ def inbox(*words):
     return said
 
 
+def has_comments(id):
+    """Whether the person has a comment in a conversation that is not sent. Plannotator appends each change to a log, and the
+    last line of a comment holds. These files are its own: when one cannot be read, a comment is taken to be there"""
+    last = {}
+    for log in sorted((INBOX / "projects").glob("*/annotations.jsonl")):
+        try:
+            lines = log.read_text(errors="replace").splitlines()
+        except OSError:
+            return True
+        for line in lines:
+            with contextlib.suppress(ValueError, *STRANGE):
+                record = json.loads(line)["record"]
+                last[record["id"]] = record["thread_id"] == id and not record.get("removed_at") and not record.get("sent_reply_id")
+    return any(last.values())
+
+
 def waiting_files(messages):
     """Where in the thread a file stands that waits for the person's yes, as the Inbox counts it: it has no verdict, and no newer version was sent"""
     return [i for i, m in enumerate(messages) if m["author"]["kind"] == "agent" for f in m.get("attachments") or [] if f.get("needs_approval")
@@ -177,11 +196,14 @@ class Conversation:
             self.id, self.state, self.ids = self.about["id"], self.about["state"], [m["id"] for m in self.messages]
             self.closing = max((i for i, m in enumerate(self.messages) if m["author"]["kind"] != "person"), default=-1)   # the last message of an agent
             self.things = [("something unread", self.about["unread"]), ("an open task", self.about["action_items"]), ("an answer that was not sent yet", self.about["picked"]),
-                           ("a pin on it", self.about.get("pinned")), ("it put off for later", self.about.get("snoozed_until"))]
+                           ("a pin on it", self.about.get("pinned")), ("it put off for later", self.about.get("snoozed_until")),
+                           ("words that are typed and not sent", (INBOX / "reply-drafts" / f"{self.id}.json").is_file()),
+                           ("comments that are not sent", has_comments(self.id))]
             self.questions, self.bodies = self.about["questions"], [m["body"] + "" for m in self.messages]
         except STRANGE as e:
             raise Stop(f"the Plannotator Inbox gave an answer that this Towpath does not know: {json.dumps(said)[:200]}") from e
-        self.records, self.fault, self.pressed, self.presses = {}, None, None, set()
+        self.records, self.fault, self.pressed, self.presses, self.after_press, self.open_cards = {}, None, None, set(), [], 0
+        self.merged = bool(noted_in(MERGED, self.id).get("woken"))   # merged, and its agent was woken to finish it
         try:
             self.whole = inbox("call", "read_thread", json.dumps({"thread_id": self.id, "format": "full"}))
             records = {m["id"]: m for m in self.whole["thread"]["messages"]}
@@ -203,10 +225,17 @@ class Conversation:
             cards = [q for m in whole if m["author"]["kind"] == "agent" for q in m.get("questions") or [] if is_card(q)]
             picked = (cards[-1].get("answer") or {}).get("selected") if cards and cards[-1].get("state") == "sent" else None
             self.pressed = picked[0] if picked in [[choice] for choice in CARD] else None
-            # A reply that only presses a card says nothing that an agent has to read
-            replies = {q.get("sent_reply_id") for m in whole for q in m.get("questions") or [] if is_card(q)}
-            replies -= {q.get("sent_reply_id") for m in whole for q in m.get("questions") or [] if not is_card(q)}
+            self.open_cards = sum(q["state"] == "open" and is_card(q) for m in whole if m["author"]["kind"] == "agent" for q in m.get("questions") or [])
+            # A card that is open is answered by words, as the question of the last message is
+            self.asked += sum(q["state"] == "open" and is_card(q) for m in whole if m["id"] in self.ids[:max(self.closing, 0)] and m["author"]["kind"] == "agent" for q in m.get("questions") or [])
+            # A reply that only presses a card says nothing that an agent has to read. A note on the card, or words in place
+            # of a choice, are words like any other
+            replies = {q.get("sent_reply_id") for m in whole for q in m.get("questions") or [] if is_card(q) and only_picked(q)}
+            replies -= {q.get("sent_reply_id") for m in whole for q in m.get("questions") or [] if not (is_card(q) and only_picked(q))}
             self.presses = {m["id"] for m in whole if m["id"] in replies and not m.get("attachments") and re.match(r"Answered [^\n]*\.\s*\n## Answers to your questions", m.get("body") or "")}
+            # What they write after the press takes it back, until an agent has said that it needs nothing
+            if self.pressed and (at := next((i for i, m in enumerate(whole) if m["id"] == cards[-1].get("sent_reply_id")), None)) is not None:
+                self.after_press = [m["id"] for m in whole[at + 1:] if m["author"]["kind"] == "person" and m["id"] not in self.presses]
             self.records = records
         except Stop as e:
             self.fault = str(e)
@@ -223,14 +252,33 @@ class Conversation:
 
     def holds(self, told=None, agreed=False):
         """What the person still has there. Words of theirs after the last question answer that one, also when its card is open.
-        Something unread does not count once they have agreed that it goes"""
+        Something unread does not count once they have agreed that it goes, and after a merge a card that is open does not either"""
         answered = told in self.ids and self.ids.index(told) > self.closing and self.records and self.questions <= self.asked
         things = self.things[1:] if agreed else self.things
-        return " and ".join(words for words, there in [*things, ("an open question", self.questions and not answered)] if there)
+        asking = self.questions > (self.open_cards if agreed and self.merged else 0)
+        return " and ".join(words for words, there in [*things, ("an open question", asking and not answered)] if there)
 
 
 def is_card(question):
     return sorted(c.get("label") or "" for c in question.get("choices") or []) == sorted(CARD)
+
+
+def only_picked(question):
+    """Whether the answer to a question says nothing but which choice"""
+    return set(question.get("answer") or {}) <= {"v", "key", "kind", "prompt", "selected", "sourceLine"}
+
+
+def said_yes(there, answer=None):
+    """Whether "Archive and close" holds: they pressed it, and wrote nothing since, or an agent has read the last of that"""
+    return there.pressed == CARD[0] and (not there.after_press or answer == there.after_press[-1])
+
+
+def agrees(there, wants, answer=None):
+    """Whether the conversation may go. With `ask` it is their press. With none, their merge is the yes, once the agent of the
+    thread was woken to finish it"""
+    if wants != "ask":
+        return wants == "yes"
+    return said_yes(there, answer) if there.pressed else there.merged
 
 
 def copy_messages(there, saved):
@@ -293,11 +341,21 @@ def copy_files(there, records, saved):
 # ---- the end of a thread
 
 def of_the_work(thread):
-    """The parts of a large work, when this is its main thread: the folder of each, and the conversation that it has of its own,
-    if any. A part that was dropped and goes on alone is none any more"""
+    """The parts of a large work, when this is its main thread: the folder of each, and the conversations that it has of its
+    own, if any: its row in the list, or the one from before it was a part. A part that was dropped and goes on alone is none
+    any more"""
     try:
         parts = json.loads((thread.at / "parts.json").read_text())["parts"]
-        return [(repo.Thread(".", mine["folder"]), None if mine.get("closed") else mine.get("inbox")) for _, mine in sorted(parts.items()) if mine.get("folder") and not mine.get("released")]
+        found = []
+        for _, mine in sorted(parts.items()):
+            if mine.get("folder") and not mine.get("released"):
+                part = repo.Thread(".", mine["folder"])
+                own = [] if mine.get("closed") else [mine.get("inbox")]
+                if (part.at / "part-of.md").exists():   # its journal was left alone, and names the conversation from before
+                    head = (part.at / "journal.md").read_text(errors="replace").partition("\n## ")[0]
+                    own += re.findall(r"\*\*Messages:\*\* Plannotator Inbox, (msg_\w+)", head)
+                found.append((part, [id for id in dict.fromkeys(own) if id]))
+        return found
     except FileNotFoundError:
         return []
     except (OSError, Stop, *STRANGE) as e:
@@ -402,8 +460,9 @@ def shown(there, thread, wants, words):
     """What the person wrote, and what the agent does then"""
     lines = ["The person wrote this, and no agent has answered it yet:", *quoted(words)]
     command = lambda value: "  " + shlex.join([str(Path(__file__).resolve()), "--thread", str(thread.at), "--messages", there.id, "--archive", value, "--answer", words[-1]["id"]])
-    if wants == "ask" and there.pressed == CARD[0]:
-        lines += [f'They pressed "{CARD[0]}". When all of this needs nothing from anybody:', command("ask")]
+    if wants == "ask" and (there.pressed == CARD[0] or there.merged and not there.pressed):
+        yes = f'They pressed "{CARD[0]}"' if there.pressed else "The pull requests are merged, and that was their yes"
+        lines += [f"{yes}. When all of this needs nothing from anybody, and does not ask that the conversation stays:", command("ask")]
     elif wants == "yes":
         lines += ["When all of this needs nothing from anybody, and does not ask that the conversation stays:", command("yes")]
     elif wants == "ask":
@@ -419,6 +478,8 @@ def put_away(there):
         raise Stop("the Plannotator Inbox did not archive the conversation")
     unmark(there.id)
     note(AFTER, there.id, {"told": there.ids[-1]})   # up to here an agent has seen it
+    if noted_in(MERGED, there.id):   # the merge was the yes to this time only
+        note(MERGED, there.id, {"done": True})
     return "The conversation is archived. The person can open it again in the Plannotator Inbox, under the archived ones"
 
 
@@ -444,16 +505,21 @@ def is_archived(folder):
     return False
 
 
-def leave_as_a_part(thread, id):
-    """Whether the thread of a part can go with the work. Its own conversation, if it has one, is copied and archived first.
-    What the person wrote there and no agent has read keeps it, and so does what else they have open in it"""
-    if not id or in_the_main_thread(thread):
-        return True
+def leave_as_a_part(thread, ids):
+    """Whether the thread of a part can go with the work. Its own conversations, if it has any, are copied and archived first.
+    What the person wrote there and no agent has read keeps one, and so does what else they have open in it. It is marked then,
+    and goes when that is over"""
+    return all([leaves(thread, id) for id in ids])
+
+
+def leaves(thread, id):
     try:
         there = Conversation(id)
         if there.state == "archived":
             return True
-        if there.words() or there.holds(agreed=True):
+        if (words := there.words()) or there.holds(agreed=True):
+            before = there.ids.index(words[0]["id"]) - 1 if words else -1
+            mark(there, thread, "yes", False, told=there.ids[before])
             print(f"The conversation of the part {thread.at.name} stays in the list, because the person has something in it. Its agent stays too")
             return False
         with contextlib.redirect_stdout(io.StringIO()):
@@ -470,9 +536,9 @@ def leave_as_a_part(thread, id):
     return True
 
 
-def close_agents():
+def close_agents(itself=True):
     """Takes the agents of the archived threads off the list, the one that runs this last. A refusal is told to the person.
-    A main thread takes its parts with it"""
+    A main thread takes its parts with it. Without `itself`, the agent that runs this stays: it is starting something else"""
     closed = list(CLOSED)
     for thread, id in CLOSED:
         try:
@@ -495,18 +561,23 @@ def close_agents():
             continue
         if open := sorted(Path(at).name for at in theirs - set(here) if not is_archived(at)):
             print(f"The agent {one['id']} stays: it also worked on {', '.join(open)}")
-        elif not own(one) and one.get("status") in ("busy", "waiting"):
-            print(f"The agent {one['id']} stays: it is at work")
-        else:
-            print(f"The agent {one['id']} is taken off the list", flush=True)
+        elif (not itself) if own(one) else one.get("status") in ("busy", "waiting"):
             thread, id = here[min(theirs & set(here))]
+            note(AGAIN, id, {"thread": str(thread.at)})
+            print(f"The agent {one['id']} stays for now: it is at work")
+        else:
+            thread, id = here[min(theirs & set(here))]
+            if own(one):   # said before, because it is ended with its agent
+                print(f"The agent {one['id']} is taken off the list", flush=True)
             if why := agent.of().remove(one["id"], functools.partial(tell_that_it_stays, thread.at.name, id)):
-                print(f"It stays on the list: {why}")
+                print(f"The agent {one['id']} stays on the list: {why}")
+            elif not own(one):
+                print(f"The agent {one['id']} is taken off the list")
 
 
 def tell_that_it_stays(name, conversation, why):
     """Says in the archived conversation that its agent is still there"""
-    said = f"**The agent of {name} stays in your list, and this conversation is archived.** Claude Code would not remove it: {why}"
+    said = f"**The agent of {name} stays in your list.** This conversation was archived, and Claude Code would not remove the agent: {why}"
     try:
         inbox("call", "send_message", json.dumps({"reply_to": conversation, "body": said}))
     except Stop as e:
@@ -557,13 +628,48 @@ def is_merged(head):
     return bool(pulls)
 
 
+def archive_setting(thread, head):
+    """What the settings of a thread say under `archive`. None when that cannot be known"""
+    project = re.search(r"\*\*Project:\*\* (/[^·,\n]*)", head)
+    folder = Path(project[1].strip()) if project else None
+    try:
+        where = folder and folder.is_dir() and repo.in_git(folder) and repo.last_known(folder)
+        file = repo.settings_in(folder, where) if where else repo.Settings(None)
+        return repo.values_of(file, "default", thread)["archive"]
+    except (Stop, OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def last_writer(there, agents):
+    """The one of these agents that wrote in a conversation last"""
+    for m in reversed(there.whole["thread"]["messages"]):
+        session = m["author"].get("session")
+        for one in agents if m["author"]["kind"] == "agent" and session else []:
+            if session == one.get("sessionId") or session.startswith(one["id"] + "-"):
+                return one
+
+
+def tell_to_finish(one, thread, id, setting):
+    """Writes into the conversation of a thread that its agent is to finish it, and starts that agent when it is stopped. The
+    Inbox gets the words to it then, as words of an agent. Sent again, it is the same message"""
+    command = shlex.join([str(Path(__file__).resolve()), "--thread", str(thread.at), "--messages", id, "--archive", setting])
+    guide = Path(__file__).resolve().parent.parent / "towpath-ship" / "SKILL.md"
+    said = (f"**The pull requests of the thread {thread.at.name} are merged, and it is not closed.** Finish what is left, such as bringing "
+            f'it out and looking at the real place, and close the thread, as {guide} says from "Bring it out" on. The merge is the '
+            "person's yes, to archiving too: ask for no review, send no card of the end, take back a question of yours that the merge "
+            f"has settled, and end with `{command}`. Ask them only for what you cannot do without them.")
+    inbox("agents", "message", one["sessionId"], said, "--key", f"merged-{id}", "--json")
+    if one.get("status") is None:
+        agent.of().wake(one["id"], 5)
+
+
 def merged_by_hand(rows, but):
-    """Names each thread that is merged, not closed and left alone by its agents. It gets no further by itself: the person
-    merged it, and no agent saw that"""
+    """Wakes the agent of each thread that is merged, not closed and left alone, so that it finishes it and closes it. It gets no
+    further by itself: the person merged it, and no agent saw that. Once"""
     listed, marked, noted = None, {noted[0] for _, noted, _ in marks() if noted}, notes()
     for thread, head, text, id in towpath_threads():
         row = rows.get(id)
-        if not row or row["state"] == "archived" or id in marked or id == but or "\n**Part of:**" in head or (thread.at / "part-of.md").exists() or re.search(r"^\s*The thread is closed\.", text, re.M):
+        if not row or row["state"] == "archived" or noted_in(MERGED, id) or id in marked or id == but or "\n**Part of:**" in head or (thread.at / "part-of.md").exists() or re.search(r"^\s*The thread is closed\.", text, re.M):
             continue
         if listed is None:
             try:
@@ -571,7 +677,11 @@ def merged_by_hand(rows, but):
             except Stop:
                 return
         here = os.path.realpath(thread.at)
-        if any(a.get("status") in ("busy", "waiting") and here in noted_by(a, noted) for a in listed) or not is_merged(head):
+        theirs = [a for a in listed if here in noted_by(a, noted)]
+        if any(a.get("status") in ("busy", "waiting") for a in theirs):
+            continue
+        setting = archive_setting(thread, head)
+        if setting not in ("ask", "yes") or not is_merged(head):
             continue
         try:
             there = Conversation(id)
@@ -579,17 +689,20 @@ def merged_by_hand(rows, but):
             continue
         if there.fault:
             continue
-        seen, asked = noted_in(MERGED, id), any(is_card(q) for m in there.whole["thread"]["messages"] if m["author"]["kind"] == "agent" for q in m.get("questions") or [])
         name = thread.at.name
-        if not asked:
-            note(MERGED, id, {"last": there.ids[-1]})
-            print(f"The thread {name} is merged and not closed, and no agent of it is at work. Send it the card of the end, as a reply in its conversation {id}. Then leave it alone")
-        elif seen.get("last") in there.ids and there.pressed != CARD[1]:   # the card came because of the line above: from here on its press counts
-            mark(there, thread, "ask", False, told=seen["last"])
-            (MERGED / f"{id}.json").unlink()
-        elif there.pressed == CARD[0] and not seen.get("told"):
-            note(MERGED, id, {"told": True})
-            print(f'The thread {name} is merged and they pressed "{CARD[0]}", but it was never closed. Tell them, with its name: a word of theirs in its conversation {id} lets its agent finish it. Then leave it alone')
+        if not (one := last_writer(there, [a for a in theirs if a.get("kind") == "background"])):
+            note(MERGED, id, {"gone": True})
+            print(f"The thread {name} is merged and not closed, and its agent is not in the list any more. Tell them, with that name: "
+                  f"`/towpath-ship {name}` in a new session finishes it")
+            continue
+        note(MERGED, id, {"woken": one["id"]})   # before the words, because the woken agent can be at the close at once
+        try:
+            tell_to_finish(one, thread, id, setting)
+        except Stop as e:
+            (MERGED / f"{id}.json").unlink(missing_ok=True)
+            print(f"The thread {name} is merged and not closed, and its agent could not be told to finish it: {e}")
+            continue
+        print(f"The thread {name} is merged and not closed. Its agent {one['id']} was told to finish it: nothing for you to do")
 
 
 def looks_since():
@@ -603,11 +716,12 @@ def looks_since():
 
 def words_after_the_end(rows, but):
     """Prints what the person wrote into the conversation of a finished thread since it was archived. Once"""
-    since = looks_since()
+    since, marked = looks_since(), {noted[0] for _, noted, _ in marks() if noted}
     for thread, _, _, id in towpath_threads():
         row, seen = rows.get(id), noted_in(AFTER, id)
         changed = row and [row.get("last_activity"), row.get("messages")]
-        if not row or row["state"] != "archived" or id == but or seen.get("changed") == changed:
+        # One that was archived and that they took out again has no reply box before that, so it is looked at too
+        if not row or row["state"] != "archived" and (not seen or id in marked) or id == but or seen.get("changed") == changed:
             continue
         try:
             there = Conversation(id)
@@ -616,9 +730,25 @@ def words_after_the_end(rows, but):
         if there.fault:
             continue
         if words := [m for m in there.words(seen.get("told")) if (m.get("created_at") or since) >= since]:
-            print("\n".join([f"The person wrote this in the archived conversation {id} of the finished thread {thread.at.name}, and no agent has answered it:",
-                             *quoted(words), "Tell them that you saw it, with the name of that thread. The conversation stays archived"]), flush=True)
+            what = "archived conversation" if row["state"] == "archived" else "conversation that they took out of the archive,"
+            print("\n".join([f"The person wrote this in the {what} {id} of the finished thread {thread.at.name}, and no agent has answered it:",
+                             *quoted(words), "Tell them that you saw it, with the name of that thread, and leave the conversation where it is"]), flush=True)
         note(AFTER, id, {"told": there.ids[-1], "changed": changed})
+
+
+def removals_again():
+    """What was to go and was at work then"""
+    for file in sorted(AGAIN.glob("*.json")) if AGAIN.is_dir() else []:
+        folder = noted_in(AGAIN, file.stem).get("thread")
+        try:
+            over = folder and inbox("threads", "show", file.stem, "--json")["thread"]["state"] == "archived"
+        except (Stop, *STRANGE) as e:
+            if "thread_not_found" not in str(e):
+                continue
+            over = bool(folder)
+        file.unlink(missing_ok=True)   # one that they took out of the archive keeps its agent
+        if over:
+            CLOSED.append((repo.Thread(".", folder), file.stem))
 
 
 def late(but=None):
@@ -670,14 +800,16 @@ def end(name, conversation, wants, answer, row):
         print("The conversation stays where it is, because not everything was copied. Tell the person, and run this again when it is put right")
     elif there:
         print(settle(there, thread, wants, answer, row))
-    late(but=conversation and (there.id if there else conversation))
+    # A run that takes its own thread away can end with its agent before it has read a word. Then the rest waits for the next run
+    if not CLOSED:
+        late(but=conversation and (there.id if there else conversation))
     return bool(wrong)
 
 
 def settle(there, thread, wants, answer, row):
     """Archives the conversation, or says why it stays"""
     now = Conversation(there.id)
-    agreed = wants == "yes" or wants == "ask" and now.pressed == CARD[0]
+    agreed = agrees(now, wants, answer)
     if now.state == "archived":
         if agreed and not row:
             CLOSED.append((thread, now.ids[-1]))
@@ -731,7 +863,7 @@ def look_after(id, at, wants, told, closes):
         unmark(id)
         return f"its folder {at} is gone, and the copies with it. The conversation stays in the list"
     thread, quiet, words = repo.Thread(".", str(at)), io.StringIO(), there.words(told)
-    agreed = wants == "yes" or wants == "ask" and there.pressed == CARD[0]
+    agreed = agrees(there, wants)
     if not words and wants == "ask" and there.pressed == CARD[1]:
         return unmark(id)
     if not words and (wants == "ask" and not agreed and there.questions or there.holds(told, agreed=agreed and closes)):
@@ -758,7 +890,8 @@ def main(words):
     row = len(rest) < len(words)
     if rest == ["--waiting"]:
         late()
-        return close_agents()
+        removals_again()
+        return close_agents(itself=False)
     while len(rest) > 1 and rest[0] in ("--thread", "--messages", "--archive", "--answer"):
         named[rest[0]], rest = rest[1], rest[2:]
     wants, answer = named.get("--archive", "no"), named.get("--answer")

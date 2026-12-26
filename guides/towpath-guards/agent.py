@@ -8,6 +8,7 @@ calls, and its name in KINDS. Today there is Claude Code, and nothing else was t
 An agent gets the rights that the person's own rules give, in auto mode. It never gets the mode that skips permissions. What
 needs a permission goes through permission.py into the main thread.
 """
+import contextlib
 import json
 import os
 import re
@@ -116,6 +117,9 @@ class ClaudeCode:
             try:
                 self.call("rm", id)
             except Exception as e:  # noqa: BLE001  whatever it is, the session is not known to be gone
+                with contextlib.suppress(Stop):
+                    if id not in self.all():   # another run was quicker
+                        return ""
                 if refused:
                     refused(str(e))
                 return str(e) or type(e).__name__
