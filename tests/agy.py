@@ -25,7 +25,7 @@ import json, os, sys, time
 from pathlib import Path
 at, how = Path(os.environ["STAND"]), os.environ.get("HOW", "").split()
 (at / "started").write_text(json.dumps({"pid": os.getpid(), "argv": sys.argv[1:], "cwd": os.getcwd(), "file_tokens": os.environ.get("AGY_CLI_FORCE_FILE_TOKEN_STORAGE"), "kept": os.environ.get("KEPT")}))
-if sys.argv[1:2] != ["acp"]:
+if "acp" not in sys.argv[1:4]:
     print("got " + sys.stdin.readline().strip(), flush=True)
     sys.exit(7)
 
@@ -177,7 +177,8 @@ def a_new_session(c):
     c.only_the_mode_added()
     started = c.started()
     assert started["file_tokens"] == "1", "agy would not find its sign-in"
-    assert started["cwd"] == str(c.at) and started["kept"] == "as it was" and started["argv"] == ["acp"], started
+    assert started["cwd"] == str(c.at) and started["kept"] == "as it was" and started["argv"] == ["--add-dir", f"{c.at}/.towpath/threads", "acp"], started
+    assert (c.at / ".towpath/threads").is_dir()
 
 
 def gone_on(c, method):

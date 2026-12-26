@@ -487,6 +487,15 @@ class Store(Away):
 PLACES = {"file": File, "issue": Issue, "store": Store}
 
 
+def own_tag():
+    """The name under which Plannotator knows who writes, as <program>:<session>, or None for nobody"""
+    if tag := os.environ.get("PLANNOTATOR_SESSION_TAG"):
+        return tag
+    if not (session := repo.session()):
+        return None
+    return ("claude-code:" if os.environ.get("CLAUDE_CODE_SESSION_ID") else "antigravity:") + session
+
+
 class Thread:
     """The folder of the main thread. parts.json in it holds what the list does not show, and only this program writes it"""
 
@@ -504,14 +513,14 @@ class Thread:
         kept = self.folder / "parts.json"
         self.kept = json.loads(kept.read_text()) if kept.exists() else {"parts": {}}
         self.me = self.who()
-        tag = os.environ.get("PLANNOTATOR_SESSION_TAG") or ("claude-code:" + os.environ["CLAUDE_CODE_SESSION_ID"] if os.environ.get("CLAUDE_CODE_SESSION_ID") else None)
+        tag = own_tag()
         if tag and self.me == "main":
             self.kept["leader"] = tag   # the Inbox takes a checklist only under the name of a session, and the watcher has none
 
     def who(self):
         """The number of the part whose agent calls, or "main". The session tells it, so that no agent has to say it. Agents other
         than Claude Code hand on no session, so there it is the place that they call from: the worktree or the folder of a part"""
-        session = (os.environ.get("PLANNOTATOR_SESSION_TAG") or os.environ.get("CLAUDE_CODE_SESSION_ID") or "").rpartition(":")[2]
+        session = (own_tag() or "").rpartition(":")[2]
         here = Path.cwd().resolve()
         by_place = next((n for n, p in self.kept["parts"].items() if any(p.get(k) and here.is_relative_to(Path(p[k]).resolve()) for k in ("tree", "folder"))), "main")
         if not session:
@@ -1129,7 +1138,7 @@ def closed(text, name):
 
 def at_work(thread, folder):
     """What the sessions do now whose last work was on a thread, as the Inbox knows it: (session, state) of each that has not ended. The main agent is none of them, also when that thread was its own once"""
-    main = {os.path.basename(os.environ.get("CLAUDE_CODE_SESSION_ID") or ""), *(s for s, n in thread.kept.get("sessions", {}).items() if n == "main")}
+    main = {repo.session(), *(s for s, n in thread.kept.get("sessions", {}).items() if n == "main")}
     out, asked = [], False
     for note in sorted((Path(os.environ.get("TOWPATH_SESSIONS") or repo.ROOT / "sessions")).glob("*")):
         lines = [line for line in note.read_text().splitlines() if "\t" in line]
@@ -1439,7 +1448,7 @@ def begin(thread):
 
 def join(thread, again=False):
     """Gives this session its name in the swarm, when it has none yet. `again` asks the Inbox in any case, because a swarm can have ended"""
-    names, session = thread.kept.setdefault("names", {}), os.environ.get("PLANNOTATOR_SESSION_TAG") or os.environ.get("CLAUDE_CODE_SESSION_ID")
+    names, session = thread.kept.setdefault("names", {}), own_tag()
     if names.get(thread.me, {}).get("session") == session:
         if again:
             inbox("swarm", "join", thread.inbox, "--as", names[thread.me]["name"])
@@ -1929,7 +1938,7 @@ def keep_watch(thread):
         end_old_watch(thread)
     if any(p.get("agents") for p in thread.kept["parts"].values()) and not thread.kept.get("ended") and not watched(thread):
         # Without the name of this session: with it the watcher would write to the main agent as the main agent.
-        nobody = kept | {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "PLANNOTATOR_SESSION"))}
+        nobody = kept | {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "ANTIGRAVITY", "PLANNOTATOR_SESSION"))}
         with open(thread.folder / "watch.log", "a") as log:
             subprocess.Popen([sys.executable, __file__, "--thread", str(thread.folder), "watch"], cwd=thread.folder, env=nobody, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
     trouble = thread.folder / "watch.trouble"
@@ -2350,7 +2359,7 @@ def main(words):
 
 def note_session():
     """The guards work in the sessions that are noted here. A part never typed the command of a guide, so this notes it"""
-    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    session = repo.session()
     if session and re.fullmatch(r"[\w-]+", session):
         folder = Path(os.environ.get("TOWPATH_SESSIONS") or Path.home() / ".towpath/sessions")
         folder.mkdir(parents=True, exist_ok=True)

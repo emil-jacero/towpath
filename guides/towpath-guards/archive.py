@@ -37,7 +37,7 @@ from repo import Stop
 SESSIONS = Path(os.environ.get("TOWPATH_SESSIONS") or repo.ROOT / "sessions")
 CLAUDE = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
 WAITING = repo.ROOT / "to-archive"
-RUNNING = os.environ.get("CLAUDE_CODE_SESSION_ID")
+RUNNING = repo.session()
 STRANGE = (KeyError, TypeError, IndexError, AttributeError, ValueError)   # an answer of the Inbox in a shape that is not known here
 LONG = 2000   # so many letters of one message are printed
 
@@ -476,7 +476,7 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(errors="backslashreplace")   # words with a broken letter are shown all the same
     sys.stderr.reconfigure(errors="backslashreplace")
     os.umask(0o077)   # the copies hold all that was said
-    for name in ("PLANNOTATOR_SESSION_TAG", "PLANNOTATOR_SESSION_PROJECT", "CLAUDE_CODE_SESSION_ID"):
+    for name in ("PLANNOTATOR_SESSION_TAG", "PLANNOTATOR_SESSION_PROJECT", *repo.SESSION):
         os.environ.pop(name, None)   # else the Inbox takes it that the agent has read what is only copied here
     try:
         sys.exit(1 if main(sys.argv[1:]) else 0)

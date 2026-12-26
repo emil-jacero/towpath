@@ -51,6 +51,7 @@ start() {
   [ ! -e /etc/localtime ] || set -- "$@" --mount "type=bind,src=$(realpath /etc/localtime),dst=/etc/localtime,readonly"
   cmp -s "$me" "$own" || { cp "$me" "$own.new" && chmod 755 "$own.new" && mv "$own.new" "$own"; } || fail "$own could not be written"
   docker run -d --pull=never --name "$name" --label "stamp=$stamp" --user "$(id -u):$(id -g)" --network host --pid host --security-opt label=disable \
+    --tmpfs "/opt/outside/bin:exec,mode=755,uid=$(id -u),gid=$(id -g)" \
     "$@" --mount type=bind,src=/tmp,dst=/tmp --mount "type=bind,src=$session,dst=$session" \
     --mount type=bind,src=/etc/passwd,dst=/etc/passwd,readonly --mount type=bind,src=/etc/group,dst=/etc/group,readonly \
     --mount "type=bind,src=$here/program,dst=$own,readonly" \
