@@ -494,6 +494,8 @@ def card(folder, thread, kind, waits, kinds):
 def hand():
     """How the person runs this by their own hand: by a button of the Inbox, or in a terminal. Else it raises Stop"""
     no = "this is the person's own hand. Send them the card that `repo.py settings --thread` prints, and go on with what counts without it"
+    if os.environ.get("ANTIGRAVITY_CONVERSATION_ID"):   # in agy's sandbox the line of parents does not reach agy
+        raise Stop(f"Not allowed: {no}")
     try:
         pid = "self"
         while pid not in ("0", "1"):
@@ -502,7 +504,7 @@ def hand():
             program = ""
             with contextlib.suppress(OSError):   # that of another user cannot be read
                 program = os.readlink(process / "exe")
-            if status["Name"].strip() == "claude" or re.search(r"/claude(-code)?(/|$)", program):
+            if status["Name"].strip() in ("claude", "agy", "towpath-agy") or re.search(r"/claude(-code)?(/|$)|/(towpath-)?agy( \(deleted\))?$", program):
                 raise Stop(f"Not allowed: {no}")
             pid = status["PPid"].strip()
         unit = Path("/proc/self/cgroup").read_text().strip().rsplit("/", 1)[-1]

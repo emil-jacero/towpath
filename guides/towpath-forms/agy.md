@@ -19,6 +19,7 @@ A command in agy's sandbox has no net and no login, cannot write outside the pro
 - the programs of Towpath: `repo.py`, `parts.py`, `archive.py`, and `towpath`
 - `plannotator`, `gh`, and `git push`, `git fetch` and what else reaches a server
 - what writes into a thread folder under `~/.towpath/threads/`
+- what writes into `.git`, such as `git add`, `git commit` and `git checkout`
 
 ## The guards
 

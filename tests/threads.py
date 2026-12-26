@@ -328,6 +328,12 @@ def agy_presses(top):
             wrong.append(f"a button below another program did not press: {said}")
         if not goes and (done.returncode == 0 or pressed or "the person's own hand" not in said):
             wrong.append(f"pressed below {name}{' (by its path)' if linked else ''}: {said[-300:]}")
+    house = House(top / "press-agy-sandbox", None)   # no parent to be seen, only what agy sets for its commands
+    house.step(O + "autonomy=full")
+    env = {"PATH": os.environ["PATH"], "HOME": str(house.at), "LANG": "C.UTF-8", "TOP": str(os.getpid()), "ANTIGRAVITY_CONVERSATION_ID": "c1"}
+    done = subprocess.run([sys.executable, "-c", BUTTON, *house.card(house.settings()[2])], cwd=house.at, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    if done.returncode == 0 or "the person's own hand" not in done.stdout + done.stderr:
+        wrong.append(f"pressed with agy's variable set: {done.stdout + done.stderr}"[:400])
     return wrong
 
 

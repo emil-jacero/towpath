@@ -330,6 +330,7 @@ def may_release(words, whole_command):
 
 
 PRESS = "the press that lets a thread go further than its repo"
+SANDBOX = "a push inside agy's sandbox"
 
 
 def wrong_with_press(words):
@@ -357,7 +358,7 @@ def git_asks():
 
 def wrong_with(text):
     """The act in a piece of shell that has to be left to the person, in words, or None"""
-    pushes, all_words = False, commands(text)
+    pushes, inside, all_words = False, False, commands(text)
     whole = "\n".join(" ".join(words) for words in all_words)
     for words in all_words:
         if wrong_with_press(words):
@@ -374,6 +375,7 @@ def wrong_with(text):
         rest, before = after(words, "git")
         act = acts(rest or [], {"-C", "-c", "--git-dir", "--work-tree", "--namespace"})[:1]
         line = " ".join(words)
+        inside = inside or bool(act) and (act[0] == "push" or not seen(act[0]))
         if act and (act[0] in ("send-pack", "http-push") or (not seen(act[0]) and act[0].endswith("-pack"))):
             return "a push that git does not check"
         if re.search(r"\bpush\b", line) and act != ["stash"] and not (ELSEWHERE & names and rest is None and "jj" not in names):
@@ -382,10 +384,12 @@ def wrong_with(text):
             if ELSEWHERE & {os.path.basename(w) for w in before} or re.search(r"\benv\b.*\s(-\w*i\w*|-|--ignore-environment)(\s|$)|\bexec\s+-\w*c", ahead) or re.search(r"\s--no-veri", line):
                 return "a push that git does not check"
     if pushes and re.search(r"\bgit\b", whole):   # without it, it is another push: docker, npm, or a list in JavaScript
-        if re.search(FEEDS, text) or re.search(r"hook\.towpath|\bGIT_CONFIG|CLAUDE_CODE_SESSION_ID|\.towpath/sessions|\bunset\b.*\$|(^|\s)\w+=--no-veri", whole):
+        if re.search(FEEDS, text) or re.search(r"hook\.towpath|\bGIT_CONFIG|CLAUDE_CODE_SESSION_ID|ANTIGRAVITY_(ROOT_)?CONVERSATION_ID|\.towpath/sessions|\bunset\b.*\$|(^|\s)\w+=--no-veri", whole):
             return "a push that git does not check"
         if not git_asks():
             return "a push, and git does not ask Towpath here before it pushes. It does in a new session of Claude Code, once `towpath install` has run and git is 2.54 or newer"
+    if inside and call.get("agy_sandbox"):   # only agy_hook.py says so
+        return SANDBOX
     return None
 
 
@@ -425,6 +429,8 @@ if found:
         instead = ("A merge, a release and a push to the main branch are the person's own act, unless the repo or this thread leaves it to you: then "
                    f"`{os.path.join(guards, 'repo.py')} ship` does it. Else give them the exact command on a button, "
                    f"as {form} shows under the two gates, and go on with what does not need it.")
+    if found == SANDBOX:
+        instead = ("In there an older git runs, which does not ask Towpath, so nobody would check it. Run the push again in a command of its own with `BypassSandbox` true.")
     if found == "a release":
         instead += (" Where releases are left to you (`ship.release.dedicated = agent`), a release goes out with one plain `gh release create <tag>`, in a command of its own, "
                     "with `--notes-file <file>` or `--generate-notes`, and with each file by its name.")
