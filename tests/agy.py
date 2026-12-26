@@ -177,7 +177,7 @@ def a_new_session(c):
     c.only_the_mode_added()
     started = c.started()
     assert started["file_tokens"] == "1", "agy would not find its sign-in"
-    assert started["cwd"] == str(c.at) and started["kept"] == "as it was" and started["argv"] == ["--add-dir", f"{c.at}/.towpath/threads", "acp"], started
+    assert started["cwd"] == str(c.at) and started["kept"] == "as it was" and started["argv"] == ["--add-dir", f"{c.at}/.towpath/threads", "acp", "--disable-telemetry"], started
     assert (c.at / ".towpath/threads").is_dir()
 
 

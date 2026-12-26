@@ -839,7 +839,9 @@ def agents(kept):
     """All agents, in the words of the Inbox. It does not know those that Towpath started"""
     there = {a["id"]: a for a in json.loads(inbox("agents", "list", "--all", "--json"))["agents"]}
     if itself(kept):
-        there |= {id: {"id": id, "state": "idle" if now in ("stopped", "waiting") else now, "run": "stopped" if now == "stopped" else None, "blocked": now == "waiting"} for id, now in program.of().states().items()}
+        used = {program.program_of(id) for mine in kept.get("parts", {}).values() for id in mine.get("agents", [])}
+        states = {id: now for kind in sorted(used) for id, now in program.of(kind).states().items()}
+        there |= {id: {"id": id, "state": "idle" if now in ("stopped", "waiting") else now, "run": "stopped" if now == "stopped" else None, "blocked": now == "waiting"} for id, now in states.items()}
     return there
 
 
@@ -1294,7 +1296,7 @@ def start(thread, n, **how):
     if now not in ("gone", "stopped") and "error" not in now and not lost:
         raise Stop(f'part {n} has an agent: it is {now}. Write to it with tell {n} "..."')
     if itself(thread.kept):
-        program.of((mine.get("how", {}) | how).get("agent"))
+        program.of((mine.get("how", {}) | how).get("agent")).ready()
         try:
             join(thread, again=True)
         except Stop as e:
@@ -1324,6 +1326,8 @@ def start(thread, n, **how):
     words = (f"You do part {n} of a large piece of work: {p.name}. Your thread folder is {mine['folder']}. Read its journal.md first, then {FORM}, and go on at Next.{again} "
              f"Do all work in {mine['tree']}, and read the rules of that repo there first, such as AGENTS.md and CLAUDE.md. It is a worktree of your own already: go there with cd, and use no tool that makes or enters one, because that asks the person for a permission. Call parts.py from there too: it can know you by that place. {how_far(thread, n)}\n\n{where_to_ask(thread, n)}")
     options = {k: mine["how"][k] for k in ("model", "effort") if mine["how"].get(k)}
+    if mine["how"].get("agent") == "antigravity":
+        words += f" You are an agent of agy: read {FORM.parent}/agy.md before your first command."
     if itself(thread.kept):
         launch(thread, p, words, space, options)
     else:
@@ -1337,7 +1341,7 @@ def launch(thread, p, words, space, options):
     """Towpath starts the agent itself, so that it has no row in the list of the person"""
     n, mine, kind = p.n, thread.of(p.n), program.of(thread.of(p.n)["how"].get("agent"))
     for before in mine.get("agents", []):
-        kind.stop(before)   # else two could write in one place
+        program.holder(before).stop(before)   # else two could write in one place
     journal = Path(mine["folder"]) / "journal.md"
     if mine.get("taken"):
         write_part_of(thread, n)
@@ -1385,6 +1389,13 @@ def tell(thread, whom, text):
         place, now = there.get("inbox"), does(agents(thread.kept).get(there["agents"][-1]))
         if now == "gone":
             raise Stop(f"the agent of part {whom} is gone, so nobody would read that. Give the part a new one: start {whom}")
+        if itself(thread.kept) and program.program_of(there["agents"][-1]) == "antigravity":   # no swarm wakes it, so the words wait in its queue
+            program.put(thread.folder, whom, f"The main agent says: {text}" if thread.me == "main" else text)
+            print(f"Said to part {whom}. It reads it when its turn has ended")
+            if now == "stopped":
+                now = program.holder(there["agents"][-1]).wake(there["agents"][-1], WAKES)
+                print(f"It had stopped, and now it is {now}.")
+            return
     elif thread.me == "main":
         raise Stop("you are the main agent")
     else:
@@ -1426,7 +1437,7 @@ def tell(thread, whom, text):
     if whom != "main" and now == "stopped":   # a message starts it again, but not when its session was removed
         if itself(thread.kept):   # nobody else starts it. What was said waits for it in the swarm
             try:
-                now = program.of(there.get("how", {}).get("agent")).wake(there["agents"][-1], WAKES)
+                now = program.holder(there["agents"][-1]).wake(there["agents"][-1], WAKES)
             except Stop as e:
                 print(e)
         else:
@@ -1541,7 +1552,7 @@ def end(thread, approved=None):
         there = agents(thread.kept)
         alive = [id for id in ours if does(there.get(id)) not in ("gone", "stopped")]
         for id in alive:
-            program.of().stop(id) if itself(thread.kept) else inbox("agents", "stop", id)
+            program.holder(id).stop(id) if itself(thread.kept) else inbox("agents", "stop", id)
         if not alive:
             break
         time.sleep(EVERY / 5)
@@ -1938,7 +1949,7 @@ def keep_watch(thread):
         end_old_watch(thread)
     if any(p.get("agents") for p in thread.kept["parts"].values()) and not thread.kept.get("ended") and not watched(thread):
         # Without the name of this session: with it the watcher would write to the main agent as the main agent.
-        nobody = kept | {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "ANTIGRAVITY", "PLANNOTATOR_SESSION"))}
+        nobody = kept | {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "ANTIGRAVITY", "PLANNOTATOR_SESSION", "PLANNOTATOR_ANTIGRAVITY"))}
         with open(thread.folder / "watch.log", "a") as log:
             subprocess.Popen([sys.executable, __file__, "--thread", str(thread.folder), "watch"], cwd=thread.folder, env=nobody, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
     trouble = thread.folder / "watch.trouble"
@@ -1989,7 +2000,7 @@ def watch(folder):
         said = astray(folder, main_inbox, kept, there, passed, late, began, log)
         if itself(kept):
             left_cards(kept, there, main_inbox, said, left, log)
-            wake_for_answer(kept, there, said, now, log)
+            wake_for_answer(folder, kept, there, said, now, log)
         else:
             put_away(folder, kept, there, tried, log)
         due = now - looked >= QUIET   # a server is not asked at every round
@@ -2054,16 +2065,27 @@ def put_away(folder, kept, there, tried, log):
             log(f"the conversation of part {n} could not be archived: {' '.join(str(e).split())[:300]}")
 
 
-def wake_for_answer(kept, there, said, now, log):
-    """The person answered a message of a part that has stopped. The Inbox starts only the agents that it started itself"""
+def wake_for_answer(folder, kept, there, said, now, log):
+    """The person answered a message of a part that has stopped. The Inbox starts only the agents that it started itself. An agent
+    of agy gets no answer by itself, also when it runs, so it is told here"""
     by = {m["id"]: m["author"].get("session") for m in said or []}
     for m in said or []:
         n = kept.get("sessions", {}).get(by.get(m.get("reply_to")))
         if m["author"]["kind"] != "agent" and not m.get("delivery") and n not in (None, "main") and status(kept.get("states", {}).get(n, "")) not in ("done", "dropped"):
             agent = (kept["parts"].get(n, {}).get("agents") or [None])[-1]
-            if does(there.get(agent)) == "stopped" and now - datetime.fromisoformat(m["created_at"].replace("Z", "+00:00")).timestamp() < 86400:
+            recent = now - datetime.fromisoformat(m["created_at"].replace("Z", "+00:00")).timestamp() < 86400
+            told = folder / "agents" / f"{n}.told"
+            if recent and agent and program.program_of(agent) == "antigravity" and does(there.get(agent)) != "gone":
+                if m["id"] not in (told.read_text().split() if told.exists() else []):
+                    program.put(folder, n, f"The person wrote {m['id']} in the main thread, in reply to a message of yours:\n\n{m.get('body') or ''}")
+                    with open(told, "a") as file:
+                        print(m["id"], file=file)
+                    log(f"the person wrote {m['id']} to part {n}, and it is told")
+                else:
+                    continue
+            if does(there.get(agent)) == "stopped" and recent:
                 try:
-                    log(f"the person wrote {m['id']} to part {n}, which had stopped. It is started again: {program.of().wake(agent, 5)}")
+                    log(f"the person wrote {m['id']} to part {n}, which had stopped. It is started again: {program.holder(agent).wake(agent, 5)}")
                 except Stop as e:
                     log(f"part {n} could not be started again: {e}")
 
@@ -2231,6 +2253,8 @@ def astray(folder, main_inbox, kept, there, passed, late, began, log):
         what = f"Plannotator gave it to the agent of part {n}, because it answers a message of that part"
         if not m.get("delivery") and (n := of.get(writer)):
             agent = there.get((kept["parts"].get(n, {}).get("agents") or [None])[-1])
+            if itself(kept) and agent and program.program_of(agent["id"]) == "antigravity" and writer == kept.get("names", {}).get(n, {}).get("session", "").rpartition(":")[2]:
+                continue   # wake_for_answer gives it to that agent
             its = kept.get("names", {}).get(n, {}).get("session", "").rpartition(":")[2] == writer
             if its and does(agent) not in ("idle", "stopped", "gone") or time.time() - late.setdefault(m["id"], time.time()) < QUIET:
                 continue   # it gets the message when it has done what it does now, or is just being started

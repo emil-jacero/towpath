@@ -4,6 +4,7 @@
 # towpath check --newer      one line when main has a newer Towpath, else nothing. Changes nothing
 # towpath update [--yes]     brings this clone to the newest main, then installs
 # towpath remove [--yes]     takes the guides and this command away. Plannotator stays
+# towpath agents [--json]    the agents of the parts of large work, --stop <id>, --ready antigravity
 #
 # Each part has a question, `ok_…`, and an action, `do_…`. An action runs only when the answer is no. So a second run
 # changes nothing, and a run that was cut off is finished by the next one.
@@ -530,6 +531,6 @@ case ${1:-} in
   list) need; todo=$(todo); not_from_plannotator "$todo"; if [ -n "$todo" ]; then list "$todo"; else echo "Everything is as Towpath $(name) wants it"; fi;;
   update) update "${2:-}";;
   remove) remove "${2:-}";;
-  agents) ;;   # [--json] | --stop <id> | --ready antigravity. Not built yet
-  *) sed -n '2,6s/^# //p' "$0" >&2; exit 2;;
+  agents) shift; exec python3 -B "$here/../guides/towpath-guards/agent.py" agents "$@";;
+  *) sed -n '2,7s/^# //p' "$0" >&2; exit 2;;
 esac

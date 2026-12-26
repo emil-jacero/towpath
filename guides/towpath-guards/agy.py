@@ -3,7 +3,8 @@
 
   agy.py acp [...]   hands each line on between its caller and `agy acp`, puts the session into auto mode, and adds the
                      folder of the threads to what agy may write, which else asks for each file there. The caller's Inbox
-                     server is left out where agy's own settings name it too
+                     server is left out where agy's own settings name it too, and agy's usage reports are off
+  agy.py part ...    is the agent of a part of a larger work: see agy_part.py
   agy.py [...]       becomes `agy` with the same words
 
 Plannotator starts `agy acp` and sets no mode, and there agy asks before each command. So the answer about a new, loaded or
@@ -139,12 +140,13 @@ class Between:
 
 def main():
     if sys.argv[1:2] == ["part"]:
-        sys.exit("towpath-agy part: not built yet")
+        import agy_part
+        return agy_part.main(sys.argv[2:])
     program, env = found()
     if sys.argv[1:2] != ["acp"]:
         os.execve(program, ["agy", *sys.argv[1:]], env)
     THREADS.mkdir(parents=True, exist_ok=True)
-    Between(program, env, ["--add-dir", str(THREADS), *sys.argv[1:]]).run()
+    Between(program, env, ["--add-dir", str(THREADS), "acp", "--disable-telemetry", *sys.argv[2:]]).run()
 
 
 if __name__ == "__main__":
