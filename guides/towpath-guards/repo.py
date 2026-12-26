@@ -39,6 +39,7 @@ FILE, NOTES = "towpath.toml", "refs/towpath/notes"
 # Where the values of a field stand in a row, they go from the careful one to the loose one: `looser` relies on that.
 WHO, LIST, PLACE, NUMBER, WHERE = ("person", "agent"), "a list of texts", "a path in the repo", "a number from 1 on", "a place"
 ASK = ["irreversible", "spending", "decided", "security", "breaking", "dependency"]   # a list: any of them, or none
+SESSION = ("CLAUDE_CODE_SESSION_ID", "ANTIGRAVITY_ROOT_CONVERSATION_ID", "ANTIGRAVITY_CONVERSATION_ID")   # the first that is there names the session
 MODEL = {"model": ("opus", "sonnet", "haiku", "fable", "session"), "effort": ("low", "medium", "high", "xhigh", "max", "session")}   # "session" names none, and takes the place of one that is named further out
 FIELDS = {
     "<kind>": {"autonomy": ("phases", "gates", "design", "full"), "ask": ASK, "helpers": ("none", "checks", "build", "pieces"), "archive": ("ask", "yes", "no")},   # these stand in [default] or a kind of work itself
@@ -434,10 +435,16 @@ def values_of(file, kind, thread=None):
     return thread.over(base, kind)[0] if thread else base
 
 
-def session_thread(folder, session=None):
+def session():
+    """What the agent that runs this is known by: the session of Claude Code, else the conversation of agy, for a helper of agy
+    that of its main conversation"""
+    return os.path.basename(next((v for name in SESSION if (v := os.environ.get(name))), ""))
+
+
+def session_thread(folder, session_named=None):
     """The thread that a session worked on last in this project"""
     sessions = Path(os.environ.get("TOWPATH_SESSIONS") or ROOT / "sessions")
-    name = os.path.basename(session or os.environ.get("CLAUDE_CODE_SESSION_ID") or "")
+    name = os.path.basename(session_named or session())
     with contextlib.suppress(OSError, Stop):
         for line in reversed((sessions / name).read_text().splitlines() if name else []):
             at, _, project = line.partition("\t")
@@ -448,7 +455,7 @@ def session_thread(folder, session=None):
 
 def note_session(folder, thread):
     """Notes for this session which thread it works on, and in which project. The newest stands last"""
-    name = os.path.basename(os.environ.get("CLAUDE_CODE_SESSION_ID") or "")
+    name = session()
     if name:
         path = Path(os.environ.get("TOWPATH_SESSIONS") or ROOT / "sessions") / name
         old = path.read_text().splitlines() if path.exists() else []
@@ -487,6 +494,8 @@ def card(folder, thread, kind, waits, kinds):
 def hand():
     """How the person runs this by their own hand: by a button of the Inbox, or in a terminal. Else it raises Stop"""
     no = "this is the person's own hand. Send them the card that `repo.py settings --thread` prints, and go on with what counts without it"
+    if os.environ.get("ANTIGRAVITY_CONVERSATION_ID"):   # in agy's sandbox the line of parents does not reach agy
+        raise Stop(f"Not allowed: {no}")
     try:
         pid = "self"
         while pid not in ("0", "1"):
@@ -495,7 +504,7 @@ def hand():
             program = ""
             with contextlib.suppress(OSError):   # that of another user cannot be read
                 program = os.readlink(process / "exe")
-            if status["Name"].strip() == "claude" or re.search(r"/claude(-code)?(/|$)", program):
+            if status["Name"].strip() in ("claude", "agy", "towpath-agy") or re.search(r"/claude(-code)?(/|$)|/(towpath-)?agy( \(deleted\))?$", program):
                 raise Stop(f"Not allowed: {no}")
             pid = status["PPid"].strip()
         unit = Path("/proc/self/cgroup").read_text().strip().rsplit("/", 1)[-1]

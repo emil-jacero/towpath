@@ -4,6 +4,7 @@
 # towpath check --newer      one line when main has a newer Towpath, else nothing. Changes nothing
 # towpath update [--yes]     brings this clone to the newest main, then installs
 # towpath remove [--yes]     takes the guides and this command away. Plannotator stays
+# towpath agents [--json]    the agents of the parts of large work, --stop <id>, --ready antigravity
 #
 # Each part has a question, `ok_…`, and an action, `do_…`. An action runs only when the answer is no. So a second run
 # changes nothing, and a run that was cut off is finished by the next one.
@@ -17,6 +18,8 @@ own=$HOME/.local/share/towpath
 box=$HOME/.local/share/plannotator-container
 start=$HOME/.local/bin/plannotator
 command=$HOME/.local/bin/towpath
+agy_command=$HOME/.local/bin/towpath-agy
+gemini=$HOME/.gemini/config
 claude=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 data=${PLANNOTATOR_DATA_DIR:-$HOME/.plannotator}
 repo=backnotprop/plannotator
@@ -35,6 +38,11 @@ at_least() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" = "$1" ]; 
 number() { "$1" --version 2> /dev/null | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -n 1; }
 
 # ---- what is there now
+
+# Where agy is by the PATH of a login, which is where Plannotator looks for it too, and empty where it is not installed. Then
+# nothing is done for it.
+agy=$("${SHELL:-/bin/sh}" -lc 'command -v agy' 2> /dev/null | tail -n 1)
+agy_old() { [ -n "$agy" ] && now=$(number "$agy") && ! at_least "$agy_min" "${now:-0}"; }
 
 ours() { grep -qs 'Put in place by Towpath' "$start"; }
 version_now() { if ours; then cat "$box/version" 2> /dev/null; elif [ -x "$start" ]; then number "$start"; fi; }
@@ -306,7 +314,7 @@ do_guides() {
 
 # It may be stopped: the first call that needs it starts it. When it runs, it must be the one in the container.
 ok_inbox() {
-  is_on || return 1
+  is_on && stands_in || return 1
   running=$(inbox_pid) || return 0
   [ "$(setting "$data/inbox/inbox.json" get version)" = "$plannotator" ] && grep -qE 'docker|libpod' "/proc/$running/cgroup"
 }
@@ -318,12 +326,43 @@ say_inbox() {
 }
 do_inbox() {
   step "The Inbox is started"
+  stands_in || "$start" --end-container
   if ! ok_inbox && [ -n "$(inbox_pid)" ]; then (cd "$HOME" && "$start" inbox stop > /dev/null 2>&1); fi
   is_on || (cd "$HOME" && turn_on "$start" "$data")
   (cd "$HOME" && "$start" inbox --background < /dev/null) || fail "The Inbox did not start. See $data/inbox/inbox.log"
 }
 
-parts='plannotator claude plugin gh guides guards inbox'
+agy_launcher() {
+  printf '#!/bin/sh\n# Put in place by Towpath.\nexec python3 "%s" "$@"\n' "$claude/skills/towpath-guards/agy.py"
+}
+ok_agy() {
+  [ -n "$agy" ] || return 0
+  [ "$(agy_launcher)" = "$(cat "$agy_command" 2> /dev/null)" ] && [ -x "$agy_command" ] && "$here/guides" --agy --check "$gemini/skills" &&
+    setting "$gemini/hooks.json" agy has "$claude/skills/towpath-guards" 2> /dev/null && setting "$gemini/mcp_config.json" inbox has 2> /dev/null
+}
+say_agy() {
+  echo "  agy           the guides and their helper to $gemini, Towpath's hook before its commands,"
+  echo "                its way to the Inbox, and the command towpath-agy"
+  echo "                Switch agy's usage reports off yourself, once, in its settings: no program can."
+  echo "                Only agy that the Inbox or Towpath starts runs without them"
+}
+do_agy() {
+  step "agy gets the guides and its guards"
+  "$here/guides" --agy "$gemini/skills" || exit 1
+  mkdir -p "$(dirname "$agy_command")" "$own"
+  agy_launcher > "$agy_command.new" && chmod 755 "$agy_command.new" && mv "$agy_command.new" "$agy_command" || fail "$agy_command could not be written"
+  setting "$gemini/hooks.json" agy put "$claude/skills/towpath-guards" || fail "$gemini/hooks.json could not be changed"
+  setting "$gemini/mcp_config.json" inbox put "$box/plannotator" "$own/agy-inbox" || fail "$gemini/mcp_config.json could not be changed"
+}
+# Plannotator's container learns which programs there are when it starts. One that runs without agy has to start again.
+stands_in() {
+  [ -n "$agy" ] || return 0
+  running_in=plannotator-$(printf %s "$(realpath "$box" 2> /dev/null)" | cksum | cut -d' ' -f1)
+  [ "$(docker inspect -f '{{.State.Running}}' "$running_in" 2> /dev/null)" = true ] || return 0
+  docker exec "$running_in" test -L /opt/outside/bin/agy 2> /dev/null
+}
+
+parts='plannotator claude plugin gh guides guards agy inbox'
 
 # ---- the commands
 
@@ -348,8 +387,9 @@ need() {
     case :$PATH: in *":$HOME/.local/bin:"*) ;; *) echo "$HOME/.local/bin is not in your PATH.";; esac
     other=$(command -v plannotator); case $other in ''|"$start") ;; *) echo "Another Plannotator comes first in your PATH: $other";; esac
     if [ -e "$command" ] && ! grep -qs 'Put in place by Towpath' "$command"; then echo "$command is there already, and is not Towpath's."; fi
+    if [ -n "$agy" ] && [ -e "$agy_command" ] && ! grep -qs 'Put in place by Towpath' "$agy_command"; then echo "$agy_command is there already, and is not Towpath's."; fi
     if command -v python3 > /dev/null; then
-      for f in "$claude/settings.json" "$data/config.json"; do setting "$f" get x > /dev/null 2>&1 || echo "$f cannot be read as settings."; done
+      for f in "$claude/settings.json" "$data/config.json" ${agy:+"$gemini/hooks.json" "$gemini/mcp_config.json"}; do setting "$f" get x > /dev/null 2>&1 || echo "$f cannot be read as settings."; done
     fi
   )
   [ -z "$bad" ] || { echo "$bad" >&2; echo "Nothing was changed." >&2; exit 2; }
@@ -399,6 +439,10 @@ check() {
   row ok_gh gh 'reports off' "$(if ok_gh; then echo off; else echo on; fi)"
   row ok_guides Guides "$(name)" "$(if ok_guides; then name; else cat "$own/installed" 2> /dev/null; fi)"
   row ok_guards Guards 'on in its sessions' "$(if ok_guards; then echo 'they are'; else echo 'they are not'; fi)"
+  if [ -n "$agy" ]; then
+    good_agy() { ok_agy && ! agy_old; }
+    row good_agy agy "$agy_min or newer, guarded" "$(number "$agy"), $(if ok_agy; then echo guarded; else echo 'not as Towpath puts it'; fi)"
+  fi
   git_knows || { echo "git is $(number git). Before $git_asks it cannot ask Towpath, and a session of Towpath cannot push."; bad=1; }
   row ok_inbox Inbox "$plannotator, or stopped" "$(if inbox_pid > /dev/null; then setting "$data/inbox/inbox.json" get version; else echo stopped; fi)"
   old=$(too_old)
@@ -420,6 +464,8 @@ moved() {
   ok_claude || echo "Some reports of Claude Code or Plannotator are on"
   ok_gh || echo "The reports of gh are on"
   ok_guards || echo "The guards of Towpath are not switched on"
+  ok_agy || echo "What Towpath puts there for agy is missing or changed"
+  ! agy_old || echo "agy is $(number "$agy"), Towpath was tried with $agy_min"
 }
 check_short() {
   said=$(moved & too_old | sed 's/^/old: /' & wait)
@@ -462,13 +508,25 @@ remove() {
   echo "Towpath $(name) goes from this computer: its guides in $claude/skills, their helper in $claude/agents, the command towpath, and $own."
   echo "Plannotator, its container, your messages, your threads and this clone stay."
   confirm "${1:-}"
-  # First the settings: they name a program that goes away with the guides.
+  # agy asks its hook at each tool from the file as it is then, so what runs there goes on with no guard once the entry is gone.
+  local had_agy= unit
+  if grep -qs '"towpath"' "$gemini/hooks.json"; then had_agy=yes; fi
+  for unit in "$HOME"/.towpath/agents/towpath-part-*.json; do
+    [ ! -e "$unit" ] || "$here/../guides/towpath-guards/agent.py" agents --stop "$(basename "$unit" .json)" || fail "the agent $(basename "$unit" .json) could not be stopped"
+  done
+  # Then the settings: they name a program that goes away with the guides.
   guards drop || fail "$claude/settings.json could not be changed"
+  # Also when agy is gone by now.
+  [ ! -e "$gemini/hooks.json" ] || setting "$gemini/hooks.json" agy drop || fail "$gemini/hooks.json could not be changed"
+  [ ! -e "$gemini/mcp_config.json" ] || setting "$gemini/mcp_config.json" inbox drop "$own/agy-inbox" || fail "$gemini/mcp_config.json could not be changed"
+  "$here/guides" --agy --remove "$gemini/skills" || exit 1
+  if grep -qs 'Put in place by Towpath' "$agy_command"; then rm "${agy_command:?}"; fi
   "$here/guides" --remove || exit 1
   if grep -qs 'Put in place by Towpath' "$command"; then rm "${command:?}"; fi
   rm -f "${own:?}/clone" "${own:?}/installed"
   rmdir "$own" 2> /dev/null
   echo "Sessions of Towpath that are still open stop at every command now. Restart them."
+  if [ -n "$had_agy" ]; then echo "Those of agy do not: they go on with no guard. Close them, also the ones that the Inbox runs."; fi
   echo "Towpath is gone. Plannotator stays. To remove it as well, with the copies of your messages and what was here before:"
   sed -n '/^\*\*To remove Plannotator/,/^```$/p' "$top/docs/installer.md" | sed '1,/^```sh/d; /^```/d; s/^/  /'
   echo "The reports stay off. To switch them on again:"
@@ -482,5 +540,6 @@ case ${1:-} in
   list) need; todo=$(todo); not_from_plannotator "$todo"; if [ -n "$todo" ]; then list "$todo"; else echo "Everything is as Towpath $(name) wants it"; fi;;
   update) update "${2:-}";;
   remove) remove "${2:-}";;
-  *) sed -n '2,6s/^# //p' "$0" >&2; exit 2;;
+  agents) shift; exec python3 -B "$here/../guides/towpath-guards/agent.py" agents "$@";;
+  *) sed -n '2,7s/^# //p' "$0" >&2; exit 2;;
 esac

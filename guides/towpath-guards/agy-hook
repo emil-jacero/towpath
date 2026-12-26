@@ -1,0 +1,25 @@
+#!/bin/sh
+# Stands between agy and Towpath's guards: agy asks this before each tool (PreToolUse in ~/.gemini/config/hooks.json).
+# agy runs the tool when a hook fails, is slow or prints nonsense. So here each of these is a no, in a session of Towpath.
+#
+# Whether a session is one is decided by this shell alone, so that a broken Python or guard holds no other session.
+input=$(cat)
+sessions=${TOWPATH_SESSIONS:-$HOME/.towpath/sessions}
+here=$(dirname "$(realpath "$0")")
+
+noted() {
+  # A quote inside of a text stands there as \", so a command cannot name a session here.
+  for id in "${ANTIGRAVITY_ROOT_CONVERSATION_ID:-}" "${ANTIGRAVITY_CONVERSATION_ID:-}" \
+    $(printf %s "$input" | grep -oE '"(rootConversationId|conversationId)" *: *"[A-Za-z0-9_-]+"' | sed 's/.*: *"//; s/"$//'); do
+    [ -z "$id" ] || [ ! -e "$sessions/$id" ] || return 0
+  done
+  return 1
+}
+
+# Words that could make the session one of Towpath name it
+if ! noted && ! printf %s "$input" | grep -q towpath; then printf '{"decision":"allow"}'; exit 0; fi
+
+answer=$(printf %s "$input" | timeout -k 2 15 python3 "$here/agy_hook.py") &&
+  printf %s "$answer" | jq -es 'length == 1 and (.[0] | type == "object" and (.decision | IN("allow", "deny", "ask", "force_ask")))' > /dev/null 2>&1 &&
+  { printf %s "$answer"; exit 0; }
+printf '{"decision":"deny","reason":"Towpath: its check of this failed, so it did not run. Tell the person: `towpath check` shows what is wrong."}'

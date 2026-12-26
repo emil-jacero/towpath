@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""What `agy-hook` asks about one tool of agy. Reads agy's input, and prints agy's answer.
+
+The rules are those of leave-to-person.py and keep-work.sh, which get what Claude Code would hand them. Only here stands
+what agy's input looks like. A session is its root conversation, so a helper is held as its main conversation is. A command
+is judged by `toolCall.args.CommandLine` alone, because `lastUserInput` holds the words of the person, which only serve to
+note the session.
+
+A fault in here ends the program, and agy-hook answers "deny" then.
+"""
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+GUARDS = Path(__file__).resolve().parent
+PROGRAMS = ("repo.py", "parts.py", "archive.py")
+CHANGES = ("push_files", "create_or_update_file", "delete_file", "create_release")   # tools of a server of GitHub
+
+
+def runs_towpath(command):
+    """Whether the command runs a program of towpath-guards. Reading one is no such thing"""
+    for segment in re.split(r"[\n;&|()]", command):
+        words = [w.strip("'\"") for w in segment.split()]
+        while words and (re.match(r"\w+=", words[0]) or os.path.basename(words[0]) in ("env", "exec", "timeout", "nice", "nohup") or words[0].isdigit()):
+            del words[0]
+        if words and re.fullmatch(r"python[\d.]*", os.path.basename(words[0])):
+            words = [w for w in words[1:] if not w.startswith("-")]
+        if words and os.path.basename(words[0]) in PROGRAMS and os.path.basename(os.path.dirname(words[0])) == "towpath-guards":
+            return True
+    return False
+
+
+def git_variables():
+    """Those that make git ask pre-push.py, added after the ones that are there, so that ours are the last and win"""
+    at = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+    ours = [("hook.towpath.event", "pre-push"), ("hook.towpath.command", f"exec {shlex.quote(str(GUARDS / 'pre-push.py'))}"), ("hook.towpath.enabled", "true")]
+    out = {"GIT_CONFIG_COUNT": str(at + len(ours))}
+    for i, (key, value) in enumerate(ours, at):
+        out[f"GIT_CONFIG_KEY_{i}"], out[f"GIT_CONFIG_VALUE_{i}"] = key, value
+    return out
+
+
+def sessions_folder():
+    return Path(os.environ.get("TOWPATH_SESSIONS") or Path.home() / ".towpath/sessions")
+
+
+def variables_file():
+    """Where the variables stand as a file. agy drops the person's own deny and ask rules for a command whose text sets a GIT_CONFIG
+    variable (seen with agy 1.6.4), and keeps them for one that only reads a file first"""
+    at = sessions_folder()
+    return at.with_name(f"{at.name}-git-env-{int(os.environ.get('GIT_CONFIG_COUNT') or 0)}.sh")
+
+
+def prefix():
+    return f". {shlex.quote(str(variables_file()))}; "
+
+
+def unhooked(command):
+    """The command without what this hook puts before it for git, and only exactly that"""
+    return command.removeprefix(prefix())
+
+
+def put_variables(variables):
+    """Written again before each command, so that it holds what it has to, also when something changed it"""
+    text = "".join(f"export {name}={shlex.quote(value)}\n" for name, value in variables.items())
+    file = variables_file()
+    if not file.exists() or file.read_text() != text:
+        new = file.with_name(f"{file.name}.{os.getpid()}")
+        new.write_text(text)
+        new.replace(file)
+
+
+def guard(name, event, env):
+    return subprocess.run([str(GUARDS / name)], input=json.dumps(event), capture_output=True, text=True, timeout=10, env=env, check=True).stdout.strip()
+
+
+def deny(reason):
+    return {"decision": "deny", "reason": reason}
+
+
+def judge(data):
+    tool, args = data["toolCall"]["name"], data["toolCall"].get("args", {})
+    if not isinstance(args, dict):
+        raise ValueError("the arguments of the tool are not as expected")
+    session = os.path.basename(str(data.get("rootConversationId") or data["conversationId"]))
+    typed = tool == "manage_task" and args.get("Action") == "send_input"   # words typed into a running shell are a command too
+    command = str(args.get("CommandLine") or "") if tool == "run_command" else str(args.get("Input") or "") if typed else ""
+    sessions = sessions_folder()
+    if not (sessions / session).exists():
+        if not (re.search(r"^\s*/towpath-", str(data.get("lastUserInput") or ""), re.M) or runs_towpath(command)):
+            return {"decision": "allow"}
+        sessions.mkdir(parents=True, exist_ok=True)
+    (sessions / session).touch()
+    helper = os.path.basename(str(data["conversationId"]))
+    if helper != session:   # archive.py copies what was said in it too
+        helpers = sessions.with_name(sessions.name + "-helpers")
+        helpers.mkdir(exist_ok=True)
+        if helper not in (known := (helpers / session).read_text().split() if (helpers / session).exists() else []):
+            (helpers / session).write_text("\n".join([*known, helper]) + "\n")
+    if tool == "call_mcp_tool":
+        server, name = str(args.get("ServerName") or ""), str(args.get("ToolName") or "")
+        if "merge" in name or (name in CHANGES and "github" in server.lower()):
+            return deny("Towpath stopped this: a merge, a release and a change to the main branch are the person's own act. Give them the act on a button.")
+        return {"decision": "allow"}
+    cwd = str(args.get("Cwd") or data.get("cwd") or (data.get("workspacePaths") or ["/"])[0])
+    if tool == "invoke_subagent":
+        guard("keep-work.sh", {"tool_name": "Agent", "tool_input": {}, "cwd": cwd}, os.environ.copy())
+    if tool != "run_command" and not typed:
+        return {"decision": "allow"}
+    variables = git_variables()
+    env = os.environ | variables
+    event = {"session_id": session, "tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd,
+             "agy_sandbox": str(args.get("BypassSandbox")).lower() != "true"}
+    guard("keep-work.sh", event, env)
+    if said := guard("leave-to-person.py", event, env):
+        return deny(json.loads(said)["hookSpecificOutput"]["permissionDecisionReason"])
+    if typed:
+        return {"decision": "allow"}
+    put_variables(variables)
+    return {"decision": "allow", "overwrite": {"CommandLine": prefix() + command}}
+
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+    print(json.dumps(judge(json.load(sys.stdin))))

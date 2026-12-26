@@ -11,11 +11,14 @@ esac; fi
 # An agent leaves a helper running on purpose, a window stays open, and a clipboard program holds what was copied.
 # Everything else ends with its call, and all that it started.
 read -r unit stays < /opt/outside/bin/.ready  # not from the environment: Plannotator hands on only a part of it
-case " $stays claude codex wl-copy xclip xsel xdg-open " in
+case " $stays agy claude codex wl-copy xclip xsel xdg-open " in
   *" $name "*) unit=$unit-stays keep=--property=KillMode=process;;
   *) unit=$unit-ends keep=--property=KillMode=control-group;;
 esac
-set -- /usr/bin/env "$name" "$@"
+run=$name
+# Plannotator starts `agy acp` and sets no mode. Towpath's program in the middle does, where the installer put it.
+[ "$name" != agy ] || [ ! -x "$HOME/.local/bin/towpath-agy" ] || run=$HOME/.local/bin/towpath-agy
+set -- /usr/bin/env "$run" "$@"
 for v in $(env -0 | tr '\n' ' ' | tr '\0' '\n' | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do
   case $v in PWD|OLDPWD|SHLVL|_|HOSTNAME|PATH|OUTSIDE|OUTSIDE_*|PLANNOTATOR) ;; *) set -- "--setenv=$v" "$@";; esac
 done

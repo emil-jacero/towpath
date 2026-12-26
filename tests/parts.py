@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Tries the list of the parts, as the agent of a main thread uses it.   python3 tests/parts.py [name of a job ...]
 
+The jobs `agy_...` try the parts that agy does, with stand-ins for agy and for systemd.
+
 Every call runs in a throwaway home folder, with a stand-in for Plannotator. It keeps the checklist that it is given, and
 its agents do nothing. What it answers was copied from Plannotator 0.29.51 on 2026-12-23. After each call the checklist is
 held against the list. A stand-in for Claude Code 2.1.358 keeps the sessions that Towpath starts itself.
@@ -10,6 +12,7 @@ Most jobs go the way of the works that began before that, because the Inbox star
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -27,7 +30,7 @@ sys.path.insert(0, str(PROGRAM.parent))
 import parts as program  # noqa: E402
 
 STAND_IN = r"""#!/usr/bin/env python3
-import fcntl, json, os, sys
+import fcntl, json, os, re, sys
 from datetime import datetime, timezone
 from pathlib import Path
 home, a = Path(os.environ["HOME"]), sys.argv[2:]
@@ -35,7 +38,7 @@ if (home / "down").exists():
     sys.exit("no_inbox: Plannotator is not running")
 lock = open(home / "inbox.lock", "w")
 fcntl.flock(lock, fcntl.LOCK_EX)
-file, me = home / "inbox.json", os.environ.get("PLANNOTATOR_SESSION_TAG", "").rpartition(":")[2]
+file, me = home / "inbox.json", os.environ.get("PLANNOTATOR_SESSION_TAG", "").rpartition(":")[2] or os.environ.get("ANTIGRAVITY_CONVERSATION_ID", "")
 now = {"agents": {}, "said": [], "members": {}, "swarm": False, "open": {}} | (json.loads(file.read_text()) if file.exists() else {})
 option = lambda name: a[a.index(name) + 1] if name in a else None
 stop = sys.exit
@@ -69,12 +72,27 @@ elif a[:2] == ["threads", "archive"]:
 elif a[:2] == ["files", "list"]:
     answer({"files": []})
 elif a[:2] == ["call", "read_thread"]:
-    answer({"thread": {"messages": [{"id": "msg_plan", "author": {"kind": "agent"}, "body": "The plan of the whole, for your yes"}, {"id": "msg_yes", "author": {"kind": "person"}, "body": "Approved.", "reply_to": "msg_plan", "created_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}, {"id": "msg_early", "author": {"kind": "person"}, "body": "Approved.", "reply_to": "msg_plan", "created_at": "2026-01-01T10:00:00.000Z"}, *(json.loads((home / "more").read_text()) if (home / "more").exists() else [])]}})
+    answer({"thread": {"messages": [{"id": "msg_plan", "author": {"kind": "agent"}, "body": "The plan of the whole, for your yes"}, {"id": "msg_yes", "author": {"kind": "person"}, "body": "Approved.", "reply_to": "msg_plan", "created_at": "2026-06-01T10:00:00.000Z" if now.get("cards") else datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}, {"id": "msg_early", "author": {"kind": "person"}, "body": "Approved.", "reply_to": "msg_plan", "created_at": "2026-01-01T10:00:00.000Z"}, *(json.loads((home / "more").read_text()) if (home / "more").exists() else []), *now.get("cards", [])]}})
 elif a[:2] == ["call", "send_message"]:
     if (home / "mute").exists():
         sys.exit("internal: not now")
-    now["said"].append({"by": me, "how": "person", **json.loads(a[2])})
-    answer({"ok": True})
+    given = json.loads(a[2])
+    now["said"].append({"by": me, "how": "person", **given})
+    block = re.fullmatch(r":::question\n(.+?)\n\n(.+)\n\n(- \[ \] .+)\n:::", given.get("body", ""), re.S)
+    if given.get("supersedes"):
+        for m in now.get("cards", []):
+            if m["id"] in given["supersedes"]:
+                m["questions"][0]["state"] = "superseded"
+        answer({"ok": True})
+    elif block and block[1].startswith("May part "):   # a card of permission.py, which the job answers as the person
+        q = {"prompt": block[1], "context": block[2], "choices": [{"label": l[6:].partition(" \u2014 ")[0]} for l in block[3].split("\n")],
+             "recommendation": None, "state": "open", "answer": None, "picked_by": None, "sent_reply_id": None}
+        card = {"id": f"msg_card{len(now.get('cards', [])) + 1}", "author": {"kind": "agent", "session": None}, "body": given["body"], "questions": [q], "attachments": [],
+                "created_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"), "reply_to": given["reply_to"]}
+        now.setdefault("cards", []).append(card)
+        answer({"message_id": card["id"]})
+    else:
+        answer({"ok": True})
 elif a[:2] == ["call", "resolve_message"]:
     now["open"].pop(json.loads(a[2])["message_id"])
     answer({"ok": True})
@@ -2043,12 +2061,663 @@ def watcher():
     t.until("it ends with the work", lambda: not program.watched(t))
 
 
+# ---- the parts that agy does. Its agent is `towpath-agy part` in a unit of systemd. Here systemd and agy are stand-ins: no unit
+# of the person's is touched, because these come first in PATH and nothing hands on the address of the real one.
+
+# `systemd-run --user`: starts the command in a process group of its own, with the little that a unit gets and what --setenv names.
+SYSTEMD_RUN = r"""#!/usr/bin/env python3
+import json, os, shutil, subprocess, sys
+from pathlib import Path
+home, a = Path(os.environ["HOME"]), sys.argv[1:]
+valued = {"-u": "--unit", "-p": "--property", "-E": "--setenv", "--unit": None, "--property": None, "--setenv": None, "--working-directory": None, "--slice": None, "--description": None, "--service-type": None}
+options, i = [], 0
+while i < len(a) and a[i].startswith("-") and a[i] != "--":
+    name, eq, value = a[i].partition("=")
+    if a[i] in valued:
+        options.append((valued[a[i]] or a[i], a[i + 1]))
+        i += 1
+    else:
+        options.append((name, value))
+    i += 1
+command = a[i + (a[i:i + 1] == ["--"]):]
+get = lambda name: [v for k, v in options if k == name]
+assert any(k == "--user" for k, _ in options), f"a unit of the system, not of the person: {a}"
+units = home / "units"
+units.mkdir(exist_ok=True)
+unit = (get("--unit") or [f"run-{len(list(units.iterdir())) + 1}"])[-1].removesuffix(".service")
+env = {"HOME": "/nonexistent", "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}   # a real unit has the home of the person, not the caller's
+for said in get("--setenv") + [p.removeprefix("Environment=") for p in get("--property") if p.startswith("Environment=")]:
+    key, eq, value = said.strip('"').partition("=")
+    if eq or key in os.environ:
+        env[key] = value if eq else os.environ[key]
+file = units / f"{unit}.json"
+def lives(pid):
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
+if file.exists() and lives(json.loads(file.read_text())["pid"]):
+    sys.exit(f"Failed to start transient service unit: Unit {unit}.service was already loaded")
+folder = (get("--working-directory") or [os.getcwd() if get("--same-dir") or get("-d") else str(home)])[-1]
+with open(home / "units.log", "a") as log:
+    child = subprocess.Popen([shutil.which(command[0]) or command[0], *command[1:]], env=env, cwd=folder, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+file.write_text(json.dumps({"pid": child.pid, "argv": command}))
+print(f"Running as unit: {unit}.service", file=sys.stderr if get("--quiet") else sys.stdout)
+"""
+SYSTEMCTL = r"""#!/usr/bin/env python3
+import fnmatch, json, os, signal, sys, time
+from pathlib import Path
+home, a = Path(os.environ["HOME"]), sys.argv[1:]
+with open(home / "systemctl.log", "a") as log:
+    print(json.dumps(a), file=log)
+prop, words, i = [], [], 0
+while i < len(a):
+    if a[i] in ("-p", "--property"):
+        prop += a[i + 1].split(",")
+        i += 1
+    elif a[i].startswith("--property="):
+        prop += a[i].partition("=")[2].split(",")
+    elif not a[i].startswith("-"):
+        words.append(a[i])
+    i += 1
+verb, names = words[0], [w.removesuffix(".service") for w in words[1:]]
+def pid(unit):
+    file = home / "units" / f"{unit}.json"
+    if not file.exists():
+        return None
+    n = json.loads(file.read_text())["pid"]
+    try:
+        return n if Path(f"/proc/{n}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z" else None
+    except OSError:
+        return None
+known = [f.stem for f in sorted((home / "units").glob("*.json"))]
+if verb in ("stop", "kill"):
+    for unit in names:
+        if n := pid(unit):
+            os.killpg(n, signal.SIGTERM)
+            for _ in range(50):
+                if not pid(unit):
+                    break
+                time.sleep(0.1)
+            else:
+                os.killpg(n, signal.SIGKILL)
+        elif unit not in known:
+            sys.exit(5)
+elif verb == "is-active":
+    print("\n".join("active" if pid(u) else "inactive" for u in names))
+    sys.exit(0 if any(pid(u) for u in names) else 3)
+elif verb == "show":
+    for u in names:
+        said = {"Id": f"{u}.service", "LoadState": "loaded" if pid(u) else "not-found", "ActiveState": "active" if pid(u) else "inactive", "SubState": "running" if pid(u) else "dead", "MainPID": str(pid(u) or 0)}
+        for key in prop or said:
+            print(said.get(key, "") if "--value" in a else f"{key}={said.get(key, '')}")
+elif verb == "list-units":
+    found = [u for u in known if pid(u) and (not names or any(fnmatch.fnmatch(u, p) for p in names))]
+    if "--output=json" in a or "json" in a:
+        print(json.dumps([{"unit": f"{u}.service", "load": "loaded", "active": "active", "sub": "running", "description": u} for u in found]))
+    else:
+        print("\n".join(f"{u}.service loaded active running {u}" for u in found))
+elif verb != "reset-failed":
+    sys.exit(f"unknown: {a}")
+"""
+# agy 1.6.4: its version, whether somebody is signed in, and `acp`. A turn goes on as long as the file `hold` is there. With a file
+# `ask` it asks for a permission in the turn, in the form of a real agy (evidence of 2026-12-26). `die` ends it in the turn.
+AGY = r"""#!/usr/bin/env python3
+import fcntl, json, os, queue, sys, threading, time
+from pathlib import Path
+home, a = Path(os.environ["HOME"]), sys.argv[1:]
+if a == ["--version"]:
+    print((home / "agy-version").read_text() if (home / "agy-version").exists() else "1.6.4")
+    sys.exit()
+if a[:2] == ["login", "--status"]:
+    out = (home / "agy-signed-out").exists()
+    print("not signed in" if out else "signed in")
+    sys.exit(int(out))
+if "acp" not in a:
+    sys.exit(f"unknown: {a}")
+def note(name, what):
+    with open(home / name, "a") as f:
+        print(json.dumps(what), file=f, flush=True)
+lines = queue.Queue()
+def read():
+    for line in sys.stdin:
+        m = json.loads(line)
+        note("agy-heard", m | {"agy": os.getpid()})
+        lines.put(m)
+    lines.put(None)
+threading.Thread(target=read, daemon=True).start()
+say = lambda m: print(json.dumps({"jsonrpc": "2.0"} | m), flush=True)
+while m := lines.get():
+    method, id, params = m.get("method"), m.get("id"), m.get("params") or {}
+    if method == "initialize":
+        say({"id": id, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True, "sessionCapabilities": {"resume": {}}}}})
+    elif method == "session/new":
+        with open(home / "agy-count", "a+") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            f.seek(0)
+            n = len(f.readlines()) + 1
+            print(n, file=f)
+        say({"id": id, "result": {"sessionId": f"0000000{n}-aaaa-4bbb-8ccc-dddddddddddd"}})
+    elif method in ("session/load", "session/resume") and (home / "no-load").exists():
+        say({"id": id, "error": {"code": -32000, "message": "no such conversation"}})
+    elif method in ("session/load", "session/resume", "session/set_mode"):
+        say({"id": id, "result": {}})
+    elif method == "session/prompt":
+        session = params["sessionId"]
+        note("agy-prompts", {"session": session, "text": "".join(b.get("text", "") for b in params["prompt"]), "agy": os.getpid(), "cwd": os.getcwd(),
+                             "noted": (home / ".towpath/sessions" / session).exists(), "env": dict(os.environ)})
+        if (home / "refuse").exists():
+            (home / "refuse").unlink()
+            say({"id": id, "error": {"code": -32000, "message": "quota exhausted"}})
+            continue
+        if (home / "die").exists():
+            (home / "die").unlink()
+            os._exit(3)
+        if (home / "ask").exists():
+            tool = json.loads((home / "ask").read_text())
+            (home / "ask").unlink()
+            say({"id": "perm-1", "method": "session/request_permission", "params": {"sessionId": session, "toolCall": tool, "options": [
+                {"optionId": "o-always", "name": "Always", "kind": "allow_always"}, {"optionId": "o-yes", "name": "Allow", "kind": "allow_once"}, {"optionId": "o-no", "name": "Deny", "kind": "reject_once"}]}})
+            while (got := lines.get()) and got.get("id") != "perm-1":
+                pass
+            note("agy-outcomes", (got or {}).get("result", {}).get("outcome"))
+        while (home / "hold").exists():
+            time.sleep(0.05)
+        say({"id": id, "result": {"stopReason": "end_turn"}})
+    elif id is not None:
+        say({"id": id, "error": {"code": -32601, "message": "no"}})
+"""
+
+
+class Gone(AssertionError):
+    pass
+
+
+def need(name, true, seconds=20):
+    """What has to happen before the job can go on"""
+    end = time.time() + seconds
+    while time.time() < end:
+        if found := true():
+            return found
+        time.sleep(0.05)
+    raise Gone(f"{name}: it did not happen in {seconds} s")
+
+
+def must(name, true, shown=""):
+    global count
+    count += 1
+    if not true:
+        wrong.append(f"{name}: {str(shown)[-700:]}")
+
+
+def with_agy():
+    """A new work of Towpath, where agy is installed and signed in, and the main thread is a swarm"""
+    t = Try(own=True)
+    for name, text in (("agy", AGY), ("systemd-run", SYSTEMD_RUN), ("systemctl", SYSTEMCTL),
+                       ("towpath-agy", f'#!/bin/sh\nexec python3 "{PROGRAM.parent}/agy.py" "$@"\n')):
+        (t.home / "bin" / name).write_text(text)
+        (t.home / "bin" / name).chmod(0o755)
+    for at in (".local/bin", ".claude/skills"):
+        (t.home / at).mkdir(parents=True)
+    (t.home / ".local/bin/towpath-agy").symlink_to(t.home / "bin/towpath-agy")
+    (t.home / ".claude/skills/towpath-guards").symlink_to(PROGRAM.parent)
+    t.repos("greeter", "page", "bot")
+    t.more = {"TOWPATH_ASKS": "0.1", "PLANNOTATOR_LAUNCH_KEY": "k", "PLANNOTATOR_LAUNCH": "lch_x"}
+    t.inbox(swarm=True)
+    t.ok("make", "make", str(t.home / "text.md"), "approved=msg_yes")
+    return t
+
+
+def noted(t, name):
+    file = t.home / name
+    return [json.loads(line) for line in file.read_text().split("\n")[:-1]] if file.exists() else []
+
+
+def prompts(t, session=None):
+    return [p for p in noted(t, "agy-prompts") if session in (None, p["session"])]
+
+
+def units(t):
+    return {f.stem: json.loads(f.read_text()) for f in (t.home / "units").glob("*.json")}
+
+
+def running(pid):
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
+
+
+def towpath(t, *words, path=None):
+    env = {"PATH": path or f"{t.home / 'bin'}:{os.environ['PATH']}", "HOME": str(t.home), "SHELL": "/bin/false", "GIT_CONFIG_GLOBAL": str(t.home / "gitconfig")}
+    return subprocess.run([REPO / "installer/towpath", "agents", *words], cwd=t.home, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+
+
+def listed(t):
+    done = towpath(t, "--json")
+    try:
+        return {(a["thread"] and Path(a["thread"]).name): a for a in json.loads(done.stdout)}
+    except (ValueError, TypeError, KeyError) as e:
+        raise Gone(f"towpath agents --json gave {done.returncode}: {done.stdout[-300:]!r} {done.stderr[-300:]}") from e
+
+
+def state_of(t, n, name="greetings"):
+    return listed(t).get(f"{name}-{n}", {}).get("state")
+
+
+def first_prompt(t, n, *how):
+    """Starts part n with agy, and gives what agy got first"""
+    before = len(prompts(t))
+    done = t.call("start", str(n), "agent=antigravity", *how)
+    if done.returncode or done.stderr:
+        raise Gone(f"start {n} with agy gave {done.returncode}: {done.stdout[-300:]}{done.stderr[-900:]}")
+    log = t.home / "units.log"
+    try:
+        first = need(f"agy gets the first words of part {n}", lambda: prompts(t)[before:])[0]
+    except Gone as e:
+        raise Gone(f"{e}. start said: {done.stdout[-300:]} The unit said: {log.read_text()[-600:] if log.exists() else 'no unit ran'}") from e
+    first["said"] = done.stdout
+    return first
+
+
+def as_part(t, first, *words):
+    """parts.py as the agy agent of a part calls it: with what agy has, and the conversation that agy gives each command"""
+    env = first["env"] | {"ANTIGRAVITY_CONVERSATION_ID": first["session"], "ANTIGRAVITY_ROOT_CONVERSATION_ID": first["session"], "PATH": f"{t.home / 'bin'}:{os.environ['PATH']}",
+                          "GIT_CONFIG_GLOBAL": str(t.home / "gitconfig"), "TOWPATH_WATCH": "0.1 0.5 2"}
+    return subprocess.run([PROGRAM, "--thread", str(t.folder), *words], cwd=t.home, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+
+
+def answer(t, choice, words=None):
+    """The person answers the newest card"""
+    with open(t.home / "inbox.lock", "w") as lock:
+        program.fcntl.flock(lock, program.fcntl.LOCK_EX)
+        now = json.loads((t.home / "inbox.json").read_text())
+        card = now["cards"][-1]
+        q, at = card["questions"][0], program.datetime.now().astimezone().isoformat()
+        reply = f"msg_pick{len(now['cards'])}"
+        q |= {"state": "sent", "picked_by": {"id": "person"}, "sent_reply_id": reply, "answer": {"selected": [choice]} | ({"other": words} if words else {})}
+        now["cards"].append({"id": reply, "author": {"kind": "person"}, "created_at": at, "reply_to": card["id"], "questions": [],
+                             "body": f"Answered 1 question.\n\n## Answers to your questions\n\n1 of 1 question answered.\n\n### Q1. {q['prompt']} (line 1)\nAnswer: {choice}" + (f"\n- Other: {words}" if words else "")})
+        (t.home / "inbox.json").write_text(json.dumps(now))
+
+
+def cards(t):
+    return [c for c in t.inbox().get("cards", []) if c["author"]["kind"] == "agent"]
+
+
+def command(tree, line):
+    args = {"CommandLine": line, "Cwd": str(tree), "toolSummary": "x"}
+    return {"toolCallId": "call_1", "name": "run_command", "args": args, "status": "pending", "kind": "execute", "title": line, "rawInput": args}
+
+
+def agy_start():
+    """A part that agy does is started in a unit, in auto mode, noted for the guards, with no row for the person, and it is who it is"""
+    t = with_agy()
+    folder, tree = t.home / ".towpath/threads/greeter/greetings-1", t.space / ".towpath/greetings/1/greeter"
+    (t.home / "hold").touch()
+    first = first_prompt(t, 1, "model=flash", "effort=high")
+    must("agy: what start says", "The agent of part 1 is started" in first["said"] and "no thread of its own" in first["said"], first["said"])
+    must("agy: its first words", all(w in first["text"] for w in (str(folder), str(tree), "join", "only through the main agent")), first["text"])
+    heard = [m.get("method") for m in noted(t, "agy-heard")]
+    must("agy: auto mode before the first words", "session/set_mode" in heard and heard.index("session/set_mode") < heard.index("session/prompt")
+         and [m["params"] for m in noted(t, "agy-heard") if m.get("method") == "session/set_mode"] == [{"sessionId": first["session"], "modeId": "auto"}], heard)
+    must("agy: the guards know the conversation before it does anything", first["noted"], first["session"])
+    env = first["env"]
+    box = env.get("PLANNOTATOR_ANTIGRAVITY_SESSION", "")
+    kept = json.loads((t.folder / "parts.json").read_text())["sessions"]
+    must("agy: the Inbox would not know what the part wrote as its own", box and box != first["session"] and kept.get(box) == "1", (box, kept))
+    must("agy: it would write as the main agent, or not find its sign-in", env.get("AGY_CLI_FORCE_FILE_TOKEN_STORAGE") == "1"
+         and not {"CLAUDE_CODE_SESSION_ID", "PLANNOTATOR_SESSION_TAG", "PLANNOTATOR_LAUNCH", "PLANNOTATOR_LAUNCH_KEY"} & set(env), sorted(env))
+    must("agy: the person sees something of the part", not t.inbox()["agents"] and not t.inbox().get("open") and not t.inbox()["said"], t.inbox())
+    ran = units(t)
+    must("agy: one unit that holds `towpath-agy part`", len(ran) == 1, ran)
+    for unit, one in ran.items():
+        line = one["argv"]
+        at = line.index("part") if "part" in line else 0
+        must("agy: how the unit was called", line[at + 1:at + 4] == [str(t.folder), "1", unit] or line[at + 1:at + 4] == [str(t.folder), "1", unit + ".service"], line)
+        must("agy: the model and the effort", " ".join(line).find("--model flash") >= 0 and " ".join(line).find("--effort high") >= 0, line)
+    journal = (folder / "journal.md").read_text()
+    must("agy: its journal names the main thread for messages", "in the main thread, msg_1, which is not yours: never archive it" in journal, journal)
+    t.no("agy: a second agent", "start", "1", says="part 1 has an agent: it is working")
+    must("agy: look at one that works", "agent: working" in t.ok("agy: look", "look"), t.call("look").stdout)
+    done = as_part(t, first, "join")
+    must("agy: its first call", "You are Part 1 in the swarm" in done.stdout, done.stdout + done.stderr)
+    done = as_part(t, first, "set", "1", "state=ready")
+    must("agy: a part writes the list", done.returncode and "you are the agent of part 1" in done.stderr, done.stdout + done.stderr)
+    note = t.home / ".towpath/sessions" / first["session"]
+    must("agy: which thread its conversation works on", note.exists() and "greetings-1\t" in note.read_text(), note)
+    done = as_part(t, first, "tell", "main", "my plan stands")
+    must("agy: to the main agent", done.returncode == 0 and [(x["how"], x["to"], x["text"]) for x in t.inbox()["said"]] == [("ghost", "Main", "Part 1: my plan stands")], (done.stderr, t.inbox()["said"]))
+    (t.home / "hold").unlink()
+    need("agy: it rests after its turn", lambda: "agent: idle" in t.call("look").stdout)
+    must("agy: nothing was said to it twice", len(prompts(t)) == 1, prompts(t))
+
+
+def agy_words():
+    """What is said to an agy part waits until its turn has ended, and arrives once, in the order in which it was said"""
+    t = with_agy()
+    (t.home / "hold").touch()
+    first = first_prompt(t, 1)
+    t.ok("agy: tell one that works", "tell", "1", "first word about the greeting")
+    t.ok("agy: and more, with words that look like a setting", "tell", "1", 'state=x\n"second" word')
+    time.sleep(0.8)
+    must("agy: words in the middle of a turn", len([m for m in noted(t, "agy-heard") if m.get("method") == "session/prompt"]) == 1, noted(t, "agy-heard"))
+    (t.home / "hold").unlink()
+    both = lambda: "".join(p["text"] for p in prompts(t)[1:])
+    need("agy: the words arrive after the turn", lambda: 'state=x\n"second" word' in both())
+    must("agy: in order, and once", both().count("first word about") == 1 and both().count('"second" word') == 1 and both().index("first word") < both().index('"second"'), both())
+    must("agy: in the same conversation and agent", {(p["session"], p["agy"]) for p in prompts(t)} == {(first["session"], first["agy"])}, prompts(t))
+    need("agy: it rests", lambda: "agent: idle" in t.call("look").stdout)
+    before = len(prompts(t))
+    t.ok("agy: tell one that rests", "tell", "1", "third word")
+    need("agy: it gets that", lambda: [p for p in prompts(t)[before:] if "third word" in p["text"]])
+    time.sleep(0.8)
+    must("agy: once", len(prompts(t)) == before + 1 and "first word" not in prompts(t)[-1]["text"], prompts(t)[before:])
+    must("agy: the words to it do not go through the swarm or a thread", not [x for x in t.inbox()["said"] if x.get("to") != "Main"], t.inbox()["said"])
+
+
+def agy_permission():
+    """A command that agy asks about goes to the person as a card in the main thread, and runs only after Allow once"""
+    t = with_agy()
+    tree = t.space / ".towpath/greetings/1/greeter"
+    (t.home / "ask").write_text(json.dumps(command(tree, "rm -r build")))
+    (t.home / "hold").touch()
+    first_prompt(t, 1)
+    card = need("agy: the card", lambda: cards(t))[0]
+    must("agy: the card is in the main thread, with the command and the folder", card["reply_to"] == "msg_1" and "```\nrm -r build" in card["body"] and str(tree) in card["body"]
+         and card["questions"][0]["prompt"].startswith("May part 1 run this command?"), card["body"])
+    time.sleep(0.6)
+    must("agy: answered before the person did", not noted(t, "agy-outcomes"), noted(t, "agy-outcomes"))
+    must("agy: it waits", state_of(t, 1) == "waiting", listed(t))
+    must("agy: look at one that waits", "asked for a permission in the main thread" in t.call("look").stdout, t.call("look").stdout)
+    answer(t, "Allow once")
+    got = need("agy: the answer to agy", lambda: noted(t, "agy-outcomes"))
+    must("agy: Allow once allows this once", got == [{"outcome": "selected", "optionId": "o-yes"}], got)
+    (t.home / "hold").unlink()
+    need("agy: rests", lambda: state_of(t, 1) == "idle")
+    # no, with words
+    before = len(prompts(t))
+    (t.home / "ask").write_text(json.dumps(command(tree, "git clean -fdx")))
+    t.ok("agy: the next turn", "tell", "1", "go on")
+    need("agy: a second card", lambda: len(cards(t)) == 2)
+    answer(t, "Deny", "only delete build/tmp")
+    got = need("agy: the no", lambda: noted(t, "agy-outcomes")[1:])
+    must("agy: Deny denies", got == [{"outcome": "selected", "optionId": "o-no"}], got)
+    need("agy: the words beside the no reach it", lambda: [p for p in prompts(t)[before:] if "only delete build/tmp" in p["text"]])
+    # another tool than a command is not allowed without the person either
+    need("agy: rests", lambda: state_of(t, 1) == "idle")
+    args = {"ServerName": "github", "ToolName": "create_issue", "Arguments": {"title": "x"}}
+    (t.home / "ask").write_text(json.dumps({"toolCallId": "call_2", "name": "call_mcp_tool", "args": args, "kind": "execute", "title": "MCP Tool create_issue", "rawInput": args}))
+    t.ok("agy: a turn with a tool of a server", "tell", "1", "and the issue")
+    need("agy: a card or a no", lambda: len(cards(t)) == 3 or len(noted(t, "agy-outcomes")) == 3)
+    time.sleep(0.6)
+    got = noted(t, "agy-outcomes")[2:]
+    must("agy: a tool of a server is allowed without the person", got in ([], [{"outcome": "selected", "optionId": "o-no"}]), got)
+    if not got:
+        answer(t, "Deny")
+        need("agy: its no", lambda: len(noted(t, "agy-outcomes")) == 3)
+    # stopped while a card is open
+    need("agy: rests", lambda: state_of(t, 1) == "idle")
+    (t.home / "ask").write_text(json.dumps(command(tree, "rm -r dist")))
+    have, outcomes = len(cards(t)), len(noted(t, "agy-outcomes"))
+    t.ok("agy: a last turn", "tell", "1", "clean")
+    need("agy: its card", lambda: len(cards(t)) > have)
+    done = towpath(t, "--stop", listed(t)["greetings-1"]["id"])
+    must("agy: stop with an open card", done.returncode == 0, done.stdout + done.stderr)
+    need("agy: the card is closed", lambda: cards(t)[-1]["questions"][0]["state"] == "superseded")
+    must("agy: nothing was allowed by the stop", "o-yes" not in json.dumps(noted(t, "agy-outcomes")[outcomes:]), noted(t, "agy-outcomes"))
+
+
+def agy_stop_wake():
+    """A stopped agy part, or one whose agy died, goes on in the same conversation and auto mode when something is said to it"""
+    t = with_agy()
+    first = first_prompt(t, 1)
+    one = need("agy: rests", lambda: listed(t).get("greetings-1", {}).get("state") == "idle" and listed(t)["greetings-1"])
+    done = towpath(t, "--stop", one["id"])
+    must("agy: stop", done.returncode == 0, done.stdout + done.stderr)
+    must("agy: stopped means that nothing of it runs", not running(first["agy"]) and not any(running(u["pid"]) for u in units(t).values()), units(t))
+    must("agy: it is listed as stopped, with its conversation", (state_of(t, 1), listed(t)["greetings-1"]["session"]) == ("stopped", first["session"]), listed(t))
+    must("agy: look", "agent: stopped" in t.call("look").stdout, t.call("look").stdout)
+    done = towpath(t, "--stop", one["id"])
+    must("agy: stop one that is stopped", done.returncode == 0, done.stdout + done.stderr)
+
+    def woken(word, before):
+        heard = len(noted(t, "agy-heard"))
+        t.ok(f"agy: {word}", "tell", "1", word, says=["It had stopped, and now it is"])
+        new = need(f"agy: {word} reaches it", lambda: [p for p in prompts(t)[before:] if word in p["text"]])[0]
+        must(f"agy: {word}, in the same conversation", new["session"] == first["session"] and new["agy"] != first["agy"], new)
+        calls = noted(t, "agy-heard")[heard:]
+        methods = [m.get("method") for m in calls]
+        must(f"agy: {word}, gone on and not begun anew, in auto mode", "session/new" not in methods and {"session/load", "session/resume"} & set(methods)
+             and methods.index("session/set_mode") < methods.index("session/prompt") and [m["params"]["modeId"] for m in calls if m.get("method") == "session/set_mode"] == ["auto"], methods)
+        must(f"agy: {word}, noted", new["noted"], new)
+        must(f"agy: {word}, the first words again", not any("You do part 1" in p["text"] for p in prompts(t)[before:]), prompts(t)[before:])
+
+    woken("wake up after the stop", len(prompts(t)))
+    need("agy: rests again", lambda: state_of(t, 1) == "idle")
+    (t.home / "die").touch()
+    t.ok("agy: a turn in which agy dies", "tell", "1", "this kills it")
+    need("agy: one whose agy died counts as stopped", lambda: state_of(t, 1) == "stopped")
+    woken("wake up after the crash", len(prompts(t)))
+    # a new agent for the part
+    need("agy: rests", lambda: state_of(t, 1) == "idle")
+    towpath(t, "--stop", listed(t)["greetings-1"]["id"])
+    need("agy: stopped", lambda: state_of(t, 1) == "stopped")
+    again = first_prompt(t, 1)
+    must("agy: a new agent is a new conversation", again["session"] != first["session"] and "Another agent worked on it" in again["text"], again["text"])
+    must("agy: one agent for the part", len([u for u in units(t).values() if running(u["pid"])]) == 1, units(t))
+    for n in "1234":
+        t.ok("agy: out", "set", n, "state=out")
+    t.close()
+    t.ok("agy: end", "end")
+    must("agy: nothing of it runs after the end", not any(running(u["pid"]) for u in units(t).values()), units(t))
+
+
+def agy_watcher():
+    """The person's answer to an agy part reaches it once, also when it had stopped, and the watcher sees one that stands still"""
+    t = with_agy()
+    first = first_prompt(t, 1)
+    need("agy: rests", lambda: state_of(t, 1) == "idle")
+    as_part(t, first, "join")
+    said = lambda *words: [x for x in t.inbox()["said"] if x["by"] == "towpath-watcher-msg_1" and all(w in json.dumps(x) for w in words)]
+    box = first["env"]["PLANNOTATOR_ANTIGRAVITY_SESSION"]
+    ask = lambda id: {"id": id, "author": {"kind": "agent", "session": box}, "body": "**Part 1:** which?", "created_at": "2099-01-01T00:00:00Z"}
+    reply = lambda id, to, words: {"id": id, "author": {"kind": "person"}, "body": words, "reply_to": to, "created_at": program.datetime.now().astimezone().isoformat()}
+    got = lambda word: [p for p in prompts(t, first["session"]) if word in p["text"]]
+    more = [ask("msg_q1"), reply("msg_a1", "msg_q1", "Swedish, please")]
+    (t.home / "more").write_text(json.dumps(more))
+    t.call("look")   # any call starts the watcher when none runs
+    need("agy: the answer reaches a part that rests", lambda: got("msg_a1") or got("Swedish, please"))
+    time.sleep(1.5)
+    must("agy: the answer reaches it once", len(got("msg_a1") or got("Swedish, please")) == 1, prompts(t))
+    need("agy: rests", lambda: state_of(t, 1) == "idle")
+    towpath(t, "--stop", listed(t)["greetings-1"]["id"])
+    need("agy: the main agent hears of one that stands still", lambda: said("part 1 is designing", "it is stopped"))
+    (t.home / "more").write_text(json.dumps([*more, ask("msg_q2"), reply("msg_a2", "msg_q2", "Danish, after all")]))
+    need("agy: a stopped part is woken for the answer", lambda: got("msg_a2") or got("Danish, after all"))
+    time.sleep(1.5)
+    must("agy: once", len(got("msg_a2") or got("Danish, after all")) == 1, prompts(t))
+    must("agy: the main agent was told of an answer that the part got", not said("msg_a1") and not said("msg_a2"), said())
+
+
+def second_work(t):
+    """Another large work beside `greetings`, whose part Claude Code does"""
+    folder = t.home / ".towpath/threads/house/farewells"
+    folder.mkdir(parents=True)
+    (folder / "journal.md").write_text(f"# Farewells\n\n**Project:** {t.space} · **Messages:** Plannotator Inbox, msg_1\n\n## Idea\n")
+    env = {"PATH": f"{t.home / 'bin'}:{os.environ['PATH']}", "HOME": str(t.home), "GIT_CONFIG_GLOBAL": str(t.home / "gitconfig"), "TOWPATH_WATCH": "0.1 0.5 2",
+           "CLAUDE_CODE_SESSION_ID": "s-other", "PLANNOTATOR_SESSION_TAG": "claude-code:s-other", "PLANNOTATOR_SESSION_PROJECT": "x"}
+    for words in (["make", str(t.home / "text.md"), "approved=msg_yes"], ["start", "1"]):
+        done = subprocess.run([PROGRAM, "--thread", "farewells", *words], cwd=t.home, env=env, capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0, (words, done.stderr)
+
+
+def agy_listed():
+    """`towpath agents` lists the parts of every work for both programs, stops only an agy part, and says whether agy can be used"""
+    t = with_agy()
+    done = towpath(t, "--json")
+    must("agents: nothing there", done.returncode == 0 and done.stdout.strip() == "[]", (done.returncode, done.stdout, done.stderr))
+    done = towpath(t, "--ready", "antigravity")
+    must("agents: agy is ready", done.returncode == 0, done.stdout + done.stderr)
+    (t.home / "hold").touch()
+    first = first_prompt(t, 1)
+    t.ok("agents: a part of Claude Code beside it", "start", "3")
+    second_work(t)
+    claude = t.claude()
+    all = listed(t)
+    threads = t.home / ".towpath/threads"
+    must("agents: the parts of every work", set(all) == {"greetings-1", "greetings-3", "farewells-1"} and len(json.loads(towpath(t, "--json").stdout)) == 3, all)
+    for name, program_, n, state in (("greetings-1", "antigravity", 1, "working"), ("greetings-3", "claude-code", 3, "working"), ("farewells-1", "claude-code", 1, "working")):
+        a = all.get(name, {})
+        tree = t.space / ".towpath" / name.rpartition("-")[0] / str(n) / {1: "greeter", 3: "bot"}[n]
+        must(f"agents: the form of {name}", set(a) == {"id", "program", "session", "folder", "thread", "part", "state"} and (a["program"], a["part"], a["state"]) == (program_, n, state)
+             and a["thread"] == str(threads / ("greeter" if n == 1 else "bot") / name) and a["folder"] in (str(tree), str(t.space.resolve())), a)
+    agy, other = all.get("greetings-1", {}), all.get("greetings-3", {})
+    must("agents: the id and conversation of the agy part", agy.get("session") == first["session"] and str(agy.get("id", "")).removesuffix(".service") in units(t), (agy, units(t)))
+    must("agents: the id and session of the Claude Code part", other.get("id") in claude and other.get("session") == claude.get(other.get("id"), {}).get("sessionId"), (other, claude))
+    plain = towpath(t)
+    must("agents: without --json", plain.returncode == 0 and all and {a["id"] for a in all.values()} <= set(re.findall(r"[\w.@-]+", plain.stdout)), plain.stdout + plain.stderr)
+    # --stop takes only an agy part of Towpath
+    stops = lambda: [a for a in noted(t, "systemctl.log") if {"stop", "kill"} & set(a)]
+    before = len(stops())
+    for name, id in (("an id that nobody has", "nothing-like-this"), ("a part of Claude Code", other.get("id", "c1")), ("a unit that is not Towpath's", "plannotator-1-ends-2.service")):
+        done = towpath(t, "--stop", id)
+        must(f"agents: stop {name}", done.returncode == 1 and len((done.stdout + done.stderr).strip().splitlines()) == 1, (done.returncode, done.stdout, done.stderr))
+    must("agents: something else was stopped", len(stops()) == before and t.claude()[other.get("id", "c1")]["status"] == "busy" and running(first["agy"]), stops()[before:])
+    done = towpath(t, "--stop", agy.get("id", ""))
+    must("agents: stop the agy part", done.returncode == 0 and not running(first["agy"]) and state_of(t, 1) == "stopped", (done.stderr, listed(t)))
+    must("agents: and no other", state_of(t, 3) == "working", listed(t))
+
+
+def agy_fails():
+    """A turn that agy does not do loses nothing, and the main agent hears why. A part that cannot be woken is not said to work"""
+    t = with_agy()
+    (t.home / "refuse").touch()
+    first = first_prompt(t, 1)
+    heard = lambda word: word in json.dumps(t.inbox()["said"])
+    need("agy: the main agent hears why the turn was not done", lambda: heard("quota exhausted"))
+    need("agy: it stops", lambda: state_of(t, 1) == "stopped")
+    before = len(prompts(t))
+    t.ok("agy: tell after the failed turn", "tell", "1", "go on", says=["It had stopped, and now it is"])
+    again = need("agy: it is told again", lambda: prompts(t)[before:])[0]["text"]
+    must("agy: what it was told before is lost", "You do part 1" in again and "go on" in again, again[:300])
+    need("agy: rests", lambda: state_of(t, 1) == "idle")
+    towpath(t, "--stop", listed(t)["greetings-1"]["id"])
+    need("agy: stopped", lambda: state_of(t, 1) == "stopped")
+    (t.home / "no-load").touch()
+    done = t.call("tell", "1", "once more")
+    must("agy: a part that does not start again is said to work", "does not start again" in (done.stdout + done.stderr).lower(), done.stdout + done.stderr)
+
+
+def agy_change():
+    """A part that goes to the other program has its agy agent stopped first, so that two never write in one place"""
+    t = with_agy()
+    first = first_prompt(t, 1)
+    need("agy: rests, and never made its first call", lambda: state_of(t, 1) == "idle")
+    t.ok("agy: the part to Claude Code", "start", "1", "agent=claude-code")
+    must("agy: the agy agent of the part still runs beside the new one", not running(first["agy"]) and not any(running(u["pid"]) for u in units(t).values()), units(t))
+
+
+def agy_missing():
+    """Where agy is signed out, too old or not there, `towpath agents --ready` says it in one line, and no part is started with it"""
+    t = with_agy()
+
+    def not_ready(name, path=None):
+        done = towpath(t, "--ready", "antigravity", path=path)
+        line = (done.stdout + done.stderr).strip()
+        must(f"agents: ready, {name}", done.returncode == 1 and len(line.splitlines()) == 1, (done.returncode, line))
+        return line
+
+    (t.home / "agy-signed-out").touch()
+    line = not_ready("signed out")
+    must("agents: signed out is named", "sign" in line.lower() or "login" in line.lower(), line)
+    before = t.state()
+    done = t.call("start", "1", "agent=antigravity")
+    must("agents: start when signed out", done.returncode and line and line in done.stderr and "Traceback" not in done.stderr, (done.stdout, done.stderr))
+    must("agents: and nothing began", not units(t) and not (t.space / ".towpath").exists() and t.state() == before, units(t))
+    (t.home / "agy-signed-out").unlink()
+    (t.home / "agy-version").write_text("1.5.9")
+    oldest = re.search(r"^agy_min=(.+)$", (REPO / "installer/versions").read_text(), re.M)[1]
+    must("agents: too old is named, as installer/versions says it", oldest in not_ready("too old"), oldest)
+    (t.home / "agy-version").write_text("1.10.0")
+    done = towpath(t, "--ready", "antigravity")
+    must("agents: a newer agy is ready", done.returncode == 0, done.stdout + done.stderr)
+    (t.home / "bin/agy").unlink()
+    path = ":".join([str(t.home / "bin"), *(d for d in os.environ["PATH"].split(":") if d and not Path(d, "agy").exists())])
+    not_ready("not installed", path)
+    done = towpath(t, "--json", path=path)
+    must("agents: without agy the list is there all the same", done.returncode == 0 and done.stdout.strip() == "[]", done.stdout + done.stderr)
+
+
+def agy_leads():
+    """A main agent that is agy leads parts of both programs. Neither part gets what says who the lead is"""
+    t = with_agy()
+    lead = "99999999-aaaa-4bbb-8ccc-dddddddddddd"
+    t.session, t.unset = None, set()
+    t.more = t.more | {"ANTIGRAVITY_CONVERSATION_ID": lead, "ANTIGRAVITY_ROOT_CONVERSATION_ID": lead, "PLANNOTATOR_ANTIGRAVITY_SESSION": "the-leads-name"}
+    t.ok("lead: a part of Claude Code", "start", "3")
+    env = t.claude()["c1"]["env"]
+    must("lead: the part of Claude Code would be taken for the lead", not {"ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_ROOT_CONVERSATION_ID", "PLANNOTATOR_ANTIGRAVITY_SESSION"} & set(env), env)
+    t.session = "own-1"
+    t.more = {k: v for k, v in t.more.items() if not k.startswith("ANTIGRAVITY")}
+    t.ok("lead: it joins", "join", says=["You are Part 3 in the swarm"])
+    t.ok("lead: it writes to the lead", "tell", "main", "my plan stands", says=["behind the ghost"])
+    must("lead: to the lead", (t.inbox()["said"][-1]["to"], t.inbox()["said"][-1]["text"]) == ("Main", "Part 3: my plan stands"), t.inbox()["said"])
+    t.session = None
+    t.more = t.more | {"ANTIGRAVITY_CONVERSATION_ID": lead, "ANTIGRAVITY_ROOT_CONVERSATION_ID": lead}
+    t.ok("lead: it writes the list", "set", "3", "state=can start")
+    t.ok("lead: to a part", "tell", "3", "go on", says=["behind the ghost"])
+    first = first_prompt(t, 1)
+    must("lead: the agy part would be taken for the lead", lead not in [first["env"].get("ANTIGRAVITY_CONVERSATION_ID"), first["env"].get("ANTIGRAVITY_ROOT_CONVERSATION_ID"), first["session"]], sorted(first["env"]))
+
+
+def agy_reports():
+    """An agy part joins and reports to the main agent with no card. All else about that command asks the person"""
+    t = with_agy()
+    tree = t.space / ".towpath/greetings/1/greeter"
+    env = first_prompt(t, 1)["env"]
+    need("agy: rests", lambda: state_of(t, 1) == "idle")
+    call = f"{PROGRAM} --thread {t.folder}"
+
+    def turn(line):
+        have, before = len(noted(t, "agy-outcomes")), len(cards(t))
+        (t.home / "ask").write_text(json.dumps(command(tree, line)))
+        t.ok("agy: a turn", "tell", "1", "go on")
+        need(f"agy: an answer or a card for {line}", lambda: len(noted(t, "agy-outcomes")) > have or len(cards(t)) > before)
+        time.sleep(0.4)
+        card = len(cards(t)) > before
+        if card:
+            answer(t, "Deny")
+            need("agy: the no", lambda: len(noted(t, "agy-outcomes")) > have)
+        got = noted(t, "agy-outcomes")[have]["optionId"]
+        need("agy: rests", lambda: state_of(t, 1) == "idle")
+        return card, got
+
+    ours = f"import json, sys; sys.dont_write_bytecode = True; sys.path.insert(0, {str(PROGRAM.parent)!r}); import agy_hook; print(json.dumps(agy_hook.prefix()))"
+    ours = json.loads(subprocess.run([sys.executable, "-c", ours], env=env, capture_output=True, text=True, check=True, timeout=30).stdout)   # as the part's agy gives it to its hook
+    hooked = ours   # as agy shows a command that the hook changed
+    must("agy: no card for a report that the hook changed", turn(f"{hooked}{call} join") == (False, "o-yes"))
+    turn(f"{hooked}rm -r build")
+    must("agy: the card shows what the hook put before the command", "rm -r build" in cards(t)[-1]["body"] and "git-env" not in cards(t)[-1]["body"], cards(t)[-1]["body"])
+    for line in (f"{call} join", f"python3 {call} tell main 'ASK: which; one | (of two) > $(these) `here`?'", f'{call} tell main "my plan stands"'):
+        must(f"agy: no card for {line}", turn(line) == (False, "o-yes"), line)
+    for line in (f"{call} tell main x; rm -r build", f'{call} tell main "$(cat /etc/passwd)"', f"{call} tell main x > {t.home}/f", f"{call} tell main x\nrm -r build",
+                 f"{call} tell 3 x", f"{call} end", f"{PROGRAM} --thread other tell main x", f"/tmp/towpath-guards/parts.py --thread {t.folder} join",
+                 f"export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=x; {call} join"):
+        must(f"agy: a card for {line}", turn(line) == (True, "o-no"), line)
+
+
+AGY_JOBS = (agy_reports, agy_start, agy_words, agy_permission, agy_stop_wake, agy_watcher, agy_fails, agy_change, agy_listed, agy_missing, agy_leads)
+
+
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPoolExecutor(8) as pool:
-    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (changes_of_specs,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (who_waits,), (rows_leave,))
+    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (changes_of_specs,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (who_waits,), (rows_leave,), *((job,) for job in AGY_JOBS))
             if not sys.argv[1:] or job.__name__ in sys.argv[1:]]
     try:
         for job in jobs:
-            if e := job.exception():
+            if isinstance(e := job.exception(), Gone):
+                wrong.append(str(e))
+            elif e:
                 wrong.append("".join(traceback.format_exception(e))[-1500:])
     finally:   # a work that was not ended keeps its watcher, and that would write into the folder while it goes
         for lock in Path(TEMP).glob("*/.towpath/threads/*/*/watch.lock"):
@@ -2057,5 +2726,10 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPool
                     break
                 os.kill(int(lock.read_text().split()[0]), signal.SIGTERM)
                 time.sleep(0.1)
+        for unit in Path(TEMP).glob("*/units/*.json"):   # the stand-ins for units, when a job broke off
+            try:
+                os.killpg(json.loads(unit.read_text())["pid"], signal.SIGKILL)
+            except (OSError, ValueError):
+                pass
 print("\n".join(wrong) or f"All right: {count} calls did what they should, the overview said the same as the list after each one, and each agent that stood still was noticed")
 sys.exit(bool(wrong))

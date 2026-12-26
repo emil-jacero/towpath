@@ -18,7 +18,7 @@ The order matters, because each stop has a price. A guard that reads the text of
 | Pushing to the main branch, or pushing a tag | 2 and 3 | The last act of Ship is [a button that the person presses](../guides/towpath-forms/message.md#the-two-gates). Git asks `pre-push.py` before each push, and it stops the agent's own try |
 | A push that replaces work on the server | 3 | The same program stops it when this computer has never seen that work. Replacing the agent's own commits on its own branch goes through |
 | Merging a pull request, making a release, changing a branch over GitHub's interface | 2 and 3 | The same button. The guard `leave-to-person.py` stops the agent's own try |
-| Letting a thread go further than its repo says | 2 and 3 | A button of its own, whatever the person said in words. `repo.py allow`, and `parts.py allow` for several parts, refuse when a session of Claude Code stands above them, and `leave-to-person.py` stops the agent's own try |
+| Letting a thread go further than its repo says | 2 and 3 | A button of its own, whatever the person said in words. `repo.py allow`, and `parts.py allow` for several parts, refuse when a session of Claude Code or agy stands above them, and `leave-to-person.py` stops the agent's own try |
 | Anything on a real system that cannot be undone, such as deleting data | 2 | The same button. No program checks it |
 | Losing what was said and done in a thread, because Claude Code deletes old sessions | 1 | The keeper `archive.py` copies the sessions and the messages into the thread folder when the thread ends |
 | A command of a part that needs a permission, in [large work](large-work.md) | 3 | `permission.py` puts it before the person as a card in the main thread. It runs only after "Allow once" on that card |
@@ -38,9 +38,9 @@ They stand in [`guides/towpath-guards/`](../guides/towpath-guards/) and are inst
 
 **`repo.py`** reads `towpath.toml`, for the guides and for `pre-push.py`, so that the two cannot understand the file differently. It lays over it what a thread wants to be different, and keeps what the person pressed for. It also brings finished work out, as the next part says.
 
-**`archive.py`** is run by Ship at the end of a thread, and by the guides when a new one starts. It copies the sessions of the thread and its conversation into `saved/`, compares each copy with its original, and archives the conversation when that is wanted. What the person wrote and no agent has answered it shows to the agent, and never weighs it itself. A copy is never replaced by one that lacks something, and nothing is deleted. The sessions are those that `repo.py settings --thread` noted, and those that wrote in the conversation. [What it does with each value](configuration.md#the-end-of-a-thread-kind) stands in the reference.
+**`archive.py`** is run by Ship at the end of a thread, and by the guides when a new one starts. It copies the sessions of the thread and its conversation into `saved/`, compares each copy with its original, and archives the conversation when that is wanted. What the person wrote and no agent has answered it shows to the agent, and never weighs it itself. A copy is never replaced by one that lacks something, and nothing is deleted. The sessions, of Claude Code and of agy, are those that `repo.py settings --thread` noted, and those that wrote in the conversation. [What it does with each value](configuration.md#the-end-of-a-thread-kind) stands in the reference.
 
-**`permission.py`** is a hook of the agents that do the parts of a large work, and of no other session. Claude Code calls it when a command needs a permission. It sends a card into the main thread, reads it back, and takes it back when it does not show exactly this command with the two choices. Then it waits for the person's pick. An answer of another agent, a closed card, or a fault of its own: the command does not run. [What the person sees](large-work.md#how-it-goes) stands with the large work. [`tests/permission.py`](../tests/permission.py) tries each way in which it must not allow.
+**`permission.py`** is a hook of the agents that do the parts of a large work, and of no other session. Claude Code calls it when a command needs a permission, and for a part that agy does, `agy_part.py` calls it. It sends a card into the main thread, reads it back, and takes it back when it does not show exactly this command with the two choices. Then it waits for the person's pick. An answer of another agent, a closed card, or a fault of its own: the command does not run. [What the person sees](large-work.md#how-it-goes) stands with the large work. [`tests/permission.py`](../tests/permission.py) tries each way in which it must not allow.
 
 ### What the agent may bring out
 
@@ -103,6 +103,10 @@ It needs git 2.54. Where git does not ask, `leave-to-person.py` stops every push
 | A real session with a guide opened, its helper, and the same session closed and resumed | Every push to main and every merge was stopped, the push of the work branch arrived |
 | The same without a guide | Everything went through |
 
+## In agy
+
+agy has one hook before a tool, in `~/.gemini/config/hooks.json`. [`agy-hook`](../guides/towpath-guards/agy-hook) stands there. It hands what agy says to the programs above, and puts git's hook into the command, because agy has no settings for variables: the variables go into a file, `~/.towpath/sessions-git-env-<n>.sh`, and the command begins with `. <that file>;`. agy drops your own deny and ask rules for a command whose text sets one of git's variables, and keeps them this way. A command that your rules allow is asked about once more in agy's default mode, because it now reads a file first. Words that agy types into a running shell are judged as a command is. A session is noted by the first words `/towpath-…`, or by its first call of a program of Towpath, and a helper is held as its main conversation is. **When the check itself fails, the command does not run:** agy would run it, so `agy-hook` says no. A push from inside agy's sandbox is refused with the words to run it outside, because the sandbox has a git that does not ask. [`tests/guards.py`](../tests/guards.py) tries the hook.
+
 ## What they do not reach
 
 - **A session that was forked,** by `--fork-session`, `/fork` or `/branch`. It has the whole conversation and a new name, and nothing tells Towpath where it came from. No guard runs there until a guide is opened.
@@ -133,7 +137,7 @@ Settings of git that somebody hands to Claude Code in the variables `GIT_CONFIG_
 | The settings are those on the server's main branch at that moment | A thread could loosen its own rules on its branch, and a clone can be out of date |
 | A mistake under `ship` makes the person review and ship that kind of work | A wrong letter must not open a door |
 | What a thread may do beyond its repo is pressed, never read out of words | In trials the agent took words for a yes also where the guide told it to ask first. A program cannot tell what a sentence allows, and it can tell who pressed |
-| A press is known by where the program runs: under a button of the Inbox, or in a terminal without Claude Code above it | Nothing secret has to be kept, and the agent cannot run it by mistake |
+| A press is known by where the program runs: under a button of the Inbox, or in a terminal without an agent above it | Nothing secret has to be kept, and the agent cannot run it by mistake |
 | Any check that failed, was cancelled or still runs stops a merge, not only the required ones | Most repos name no required ones, and a red check would then stop nothing. A cancelled one passes when the same check passed in another run, because a newer run often cancels the older one |
 | Only a new tag, and only on work of the main branch | Moving a tag changes what others already have. A tag on unmerged work would publish what nobody approved |
 | What the person types with `!` in a session of Towpath is stopped like a push of the agent | Git cannot tell the two apart, and their own terminal is always free |

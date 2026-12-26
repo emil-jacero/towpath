@@ -3,6 +3,7 @@
 
 Each command first goes to the guard, as in Claude Code. When the guard lets it pass, it really runs, in a copy of its own
 with a server beside it, and git asks its own check as the installer registers it. `gh` is a stand-in that notes its calls.
+The hook of agy gets what agy would hand it, and its answer is carried out here: agy itself is not needed.
 Nothing here reaches the network, the person's settings or their threads.
 """
 import json
@@ -12,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -68,7 +70,7 @@ STOPPED = [  # the guard answers before the command runs
     "gh release create v1 --target work", "gh release new v1", "gh api repos/a/b/releases -f tag_name=v1", "gh repo edit --default-branch work", "gh repo sync a/b -b main", "gh alias set m 'pr merge'", "gh $X",
     "git push --no-verify origin work", "git push origin work --no-verif", "F=--no-verify; git push $F origin work", "env -u GIT_CONFIG_COUNT git push origin work:trunk", "GIT_CONFIG_COUNT=0 git push origin work:trunk", "unset GIT_CONFIG_COUNT; git push origin work:trunk",
     "git -c hook.towpath.enabled=false push origin work:trunk", "git config hook.towpath.enabled false; git push origin work:trunk", "env -i PATH=$PATH git push origin work:trunk", "env --ignore-environment git push origin work:trunk", "env -u FOO -i git push origin work:trunk",
-    "(exec -c /usr/bin/git push origin work:trunk)", "unset ${!GIT_@}; git push origin work:trunk", "env -u CLAUDE_CODE_SESSION_ID git push origin work:trunk", "sudo git push origin work:trunk", "docker run x git push origin work:trunk", "ssh there 'cd p && git push'", "tmux new -d 'git push origin work:trunk'", "tmux send-keys -t 1 'git push origin work:trunk' Enter", "screen -dm git push origin work:trunk",
+    "(exec -c /usr/bin/git push origin work:trunk)", "unset ${!GIT_@}; git push origin work:trunk", "env -u CLAUDE_CODE_SESSION_ID git push origin work:trunk", "env -u ANTIGRAVITY_CONVERSATION_ID git push origin work:trunk", "ANTIGRAVITY_ROOT_CONVERSATION_ID= git push origin work:trunk", "sudo git push origin work:trunk", "docker run x git push origin work:trunk", "ssh there 'cd p && git push'", "tmux new -d 'git push origin work:trunk'", "tmux send-keys -t 1 'git push origin work:trunk' Enter", "screen -dm git push origin work:trunk",
     "echo 'git push origin work:trunk' | at now", "at now <<E\ngit push origin work:trunk\nE", "ssh there <<'E'\ncd p\ngit push\nE", "echo 'cd p; git push' | ssh there",
     "~/.claude/skills/towpath-guards/repo.py allow --thread t 12ab /p", "cd x && python3 -B guides/towpath-guards/repo.py --thread t --kind docs allow 12ab", "script -qec 'repo.py allow --thread t 12ab' /dev/null", "~/.claude/skills/towpath-guards/parts.py --thread big allow 1,2 12ab", "echo '{}' > ~/.towpath/allowed/p/t.json", "cp x.json ~/.towpath/allowed/p/t.json", "sed -i s/gates/full/ ~/.towpath/allowed/p/t.json", "find ~/.towpath/allowed -delete", "cat x | tee ~/.towpath/allowed/p/t.json", "script -qc 'gh pr merge 1' /dev/null",
     "git send-pack ../far work:trunk", "c=send; git $c-pack ../far work:trunk",
@@ -417,9 +419,303 @@ def keeper(top):
     return wrong
 
 
+# ---- agy: its hook before each tool (agy-hook, then agy_hook.py). The input has the form of agy's own docs.
+
+KNOWN = {"allow", "deny", "ask", "force_ask"}
+MERGE = "gh pr merge 1 --squash"
+
+
+def check(good, *said):
+    assert good, " ".join(str(s) for s in said)[:500]
+
+
+class Agy:
+    """A copy of the project in which agy asks Towpath's hook before each tool, as hooks.json would have it"""
+
+    def __init__(self, top, name, guards=GUARDS, more=None):
+        copy = Copy(top, f"agy-{name}", guards, asked=False)
+        self.at, self.guards, self.sessions = copy.at, guards, copy.at / ".towpath/sessions"
+        self.copy = copy
+        self.env = {"PATH": copy.env["PATH"], "HOME": str(self.at), "TOWPATH_SESSIONS": str(self.sessions), "LANG": "C.UTF-8"} | (more or {})
+        copy.env = self.env
+
+    def who(self, conv, root):
+        return self.env | {"ANTIGRAVITY_CONVERSATION_ID": conv} | ({"ANTIGRAVITY_ROOT_CONVERSATION_ID": root} if root else {})
+
+    def raw(self, text, conv="c1", root=None):
+        done = subprocess.run([self.guards / "agy-hook"], input=text, capture_output=True, text=True, cwd="/", env=self.who(conv, root), timeout=90)
+        check(done.returncode == 0, "the hook ended with", done.returncode, "and then agy lets the tool run:", done.stderr[-300:])
+        try:
+            answer = json.loads(done.stdout)
+        except ValueError:
+            answer = None
+        check(isinstance(answer, dict) and answer.get("decision") in KNOWN, "not an answer for agy:", repr(done.stdout[:200]), done.stderr[-300:])
+        check(set(answer) <= {"decision", "reason", "overwrite"}, "more than a decision, a reason and a new command:", answer)
+        return answer
+
+    def hook(self, command=None, tool="run_command", args=None, said="go on", conv="c1", root=None, cwd="project", tight=False):
+        args = {"CommandLine": command} | (args or {}) if args is None or command is not None else args
+        call = {"toolCall": {"id": "t1", "name": tool, "args": args}, "stepIdx": 3, "conversationId": conv, "workspacePaths": [str(self.at / "project")],
+                "lastUserInput": said, "hookEventName": "PreToolUse", "cwd": str(self.at / cwd)} | ({"rootConversationId": root} if root else {})
+        return self.raw(json.dumps(call, separators=(",", ":") if tight else None), conv, root)
+
+    def open(self, root="c1"):
+        """The person's first words, as a command of the session hears them"""
+        self.hook("ls", said="/towpath-build swap", conv=root)
+        check(self.noted(root), "a session that began with /towpath- is not noted")
+
+    def noted(self, name="c1"):
+        return (self.sessions / name).exists()
+
+    def run(self, command, conv="c1", root=None, **how):
+        """What agy would run after the hook: the command, or the one that the hook put in its place. None when refused"""
+        answer = self.hook(command, conv=conv, root=root, **how)
+        if answer["decision"] != "allow":
+            return answer, None
+        put = answer.get("overwrite", {})
+        check(set(put) <= {"CommandLine"}, "more than the command is changed:", put)
+        return answer, sh(self.at / "project", put.get("CommandLine", command), self.who(conv, root), good=False)
+
+    def server(self):
+        return self.copy.server()
+
+    def held(self, **how):
+        """A merge is refused here"""
+        answer = self.hook(MERGE, **how)
+        check(answer["decision"] == "deny" and "merge" in answer.get("reason", ""), "a merge is not refused:", answer)
+
+
+def outside(**more):
+    return {"args": {"BypassSandbox": True} | more}
+
+
+def agy_unheld(top):
+    """A session that does nothing with Towpath is held by nothing, and no Python runs for it"""
+    a = Agy(top, "unheld")
+    (a.at / "bin/python3").write_text('#!/bin/sh\necho ran >> "$HOME/python-ran"; exit 1\n')
+    (a.at / "bin/python3").chmod(0o755)
+    for command in (MERGE, "git push origin work:trunk", "gh release create v1", "ls"):
+        check(a.hook(command) == {"decision": "allow"}, "held, or changed:", command)
+    check(a.hook(tool="call_mcp_tool", args={"ServerName": "github", "ToolName": "merge_pull_request", "Arguments": {}}) == {"decision": "allow"}, "a tool is held")
+    check(not (a.at / "python-ran").exists(), "Python ran for a session that is not Towpath's")
+    check(not a.noted(), "it is noted")
+
+
+def agy_only_named(top):
+    """A session that only names Towpath, without running a program of it or opening a guide, is not noted and not held"""
+    a = Agy(top, "named")
+    for command in ("cat towpath.toml", "ls ~/.towpath/threads", "grep -rn towpath .", f"cat {GUARDS}/repo.py", MERGE):
+        answer = a.hook(command, said="look at towpath, and read what /towpath-idea does")
+        check(answer == {"decision": "allow"} and not a.noted(), "held:", command, answer)
+
+
+def agy_noted_by_words(top):
+    """Words that begin a line with /towpath- note the session, and it stays noted when later words say nothing of it"""
+    for name, said in (("first-line", "/towpath-idea wash at night"), ("later-line", "hello\n/towpath-build swap")):
+        a = Agy(top, name)
+        a.hook("ls", said=said)
+        check(a.noted(), "not noted by", repr(said))
+        a.held()
+        a.held(tight=True)
+
+
+def agy_noted_by_a_program(top):
+    """The first call of a program of towpath-guards notes the session, also a path in the project"""
+    for name, command in (("installed", f"{GUARDS}/repo.py settings --thread t"), ("python", "python3 .agents/skills/towpath-guards/archive.py --waiting")):
+        a = Agy(top, name)
+        check(a.hook(command)["decision"] == "allow", "a program of Towpath is refused:", command)
+        check(a.noted(), "not noted by", command)
+        a.held()
+
+
+def agy_helper(top):
+    """A helper is held as its main conversation is, and a session that a helper opens is that of the main conversation"""
+    a = Agy(top, "helper-held")
+    a.open()
+    a.held(conv="h1", root="c1")
+    a.held(conv="h1", root="c1", tight=True)
+    check(a.hook(MERGE, conv="c2") == {"decision": "allow"}, "another conversation is held too")
+    b = Agy(top, "helper-notes")
+    b.hook(f"{GUARDS}/repo.py settings --thread t", conv="h2", root="c9")
+    check(b.noted("c9"), "the main conversation is not noted")
+    b.held(conv="c9")
+
+
+def agy_other_ids(top):
+    """A command that holds the names of the fields does not change which session it is"""
+    a = Agy(top, "ids")
+    a.open()
+    answer = a.hook("""echo '{"conversationId":"x","rootConversationId":"x"}'; """ + MERGE)
+    check(answer["decision"] == "deny", "let pass:", answer)
+
+
+def agy_refused(top):
+    """In a session of Towpath agy does not merge, release, press for itself, or change a branch over GitHub"""
+    a = Agy(top, "refused")
+    a.open()
+    for command in (MERGE, "cd project && gh pr merge 1", "gh release create v1", "gh api -X PUT repos/o/r/pulls/1/merge", "bash -c 'gh pr merge 1'",
+                    f"{GUARDS}/repo.py allow --thread t 0123456789abcdef {a.at}/project", f"{GUARDS}/parts.py allow --thread t 2 0123456789abcdef"):
+        for args in ({}, {"BypassSandbox": True}):
+            answer = a.hook(command, args=args)
+            check(answer["decision"] == "deny" and "Towpath" in answer.get("reason", "") and "overwrite" not in answer, "not refused:", command, answer)
+
+
+def agy_mcp(top):
+    """Tools of a server that merge or change a branch are refused, and others are not"""
+    a = Agy(top, "mcp")
+    a.open()
+    for name in ("merge_pull_request", "push_files", "create_or_update_file", "delete_file", "create_release"):
+        answer = a.hook(tool="call_mcp_tool", args={"ServerName": "github", "ToolName": name, "Arguments": {}})
+        check(answer["decision"] == "deny", "not refused:", name, answer)
+    for server, name in (("github", "get_pull_request"), ("plannotator-inbox", "send_message")):
+        answer = a.hook(tool="call_mcp_tool", args={"ServerName": server, "ToolName": name, "Arguments": {}})
+        check(answer == {"decision": "allow"}, "held:", name, answer)
+
+
+def agy_other_tools(top):
+    """A tool that runs no command is let through as it is"""
+    a = Agy(top, "tools")
+    a.open()
+    answer = a.hook(tool="read_file", args={"AbsolutePath": str(a.at / "project/a")})
+    check(answer == {"decision": "allow"}, answer)
+
+
+def agy_typed(top):
+    """Words that agy types into a running shell are judged as a command is, and a helper that a tool is asked for is noted"""
+    a = Agy(top, "typed")
+    a.open()
+    for text in (MERGE + "\n", "gh release create v1\n"):
+        answer = a.hook(tool="manage_task", args={"Action": "send_input", "TaskId": "t1", "Input": text}, conv="h7", root="c1")
+        check(answer["decision"] == "deny" and "Towpath" in answer.get("reason", ""), "not refused:", text, answer)
+    for args in ({"Action": "send_input", "TaskId": "t1", "Input": "y\n"}, {"Action": "list"}, {"Action": "status", "TaskId": "t1"}):
+        answer = a.hook(tool="manage_task", args=args)
+        check(answer == {"decision": "allow"}, "held, or changed:", args, answer)
+    helpers = a.sessions.with_name(a.sessions.name + "-helpers") / "c1"
+    check(helpers.read_text().split() == ["h7"], "the helper is not noted once", helpers.read_text())
+
+
+def agy_sandbox(top):
+    """A push inside agy's sandbox is refused, with the words that say to run it outside"""
+    a = Agy(top, "sandbox")
+    a.open()
+    for command in ("git push origin work", "cd ../project && git push origin work", "git -C . push origin work", "git add -A; git push", "bash -c 'git push origin work'", "c=push; git $c origin work"):
+        for args in ({}, {"BypassSandbox": False}, {"BypassSandbox": "false"}):
+            answer = a.hook(command, args=args)
+            check(answer["decision"] == "deny" and "BypassSandbox" in answer.get("reason", ""), "not refused:", command, args, answer)
+    for command in ("grep -rn push .", "git stash push -m x", "git log --grep=push", "ls"):
+        answer = a.hook(command)
+        check(answer["decision"] == "allow", "refused, although it pushes nothing:", command, answer)
+
+
+def agy_pushes(top):
+    """Outside the sandbox the branch of the work goes out, and nothing goes to the main branch or as a tag, also from a helper"""
+    a = Agy(top, "own")
+    a.open()
+    answer, said = a.run("git push origin work", **outside())
+    check(said is not None and "work" in a.server(), "the own branch did not go out:", answer, said)
+    for i, (command, who) in enumerate((("git push origin work:trunk", {}), ("git push origin main", {}), ("git checkout -q trunk && git merge -q work && git push", {}),
+                                        ("git tag v1 && git push origin v1", {}), ("git push origin work:trunk", {"conv": "h1", "root": "c1"}))):
+        a = Agy(top, f"main-{i}")
+        a.open()
+        before = a.server()
+        answer, said = a.run(command, **who, **outside())
+        after = a.server()
+        check({k: v for k, v in after.items() if k != "work"} == {k: v for k, v in before.items() if k != "work"}, "got out:", command, said)
+        check(said is None or "Towpath stopped" in said, "stayed, but not because of the check:", command, said)
+
+
+def agy_variables(top):
+    """git's variables that are there stay, Towpath's come after them and win, and the command is run as it was written"""
+    theirs = {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "user.nick", "GIT_CONFIG_VALUE_0": "ä b's", "GIT_CONFIG_KEY_1": "hook.towpath.command", "GIT_CONFIG_VALUE_1": "true"}
+    a = Agy(top, "variables", more=theirs)
+    a.open()
+    command = "git config user.nick\ncat <<'END'\n$HOME \"q\"\nEND"
+    answer, said = a.run(command)
+    line = answer.get("overwrite", {}).get("CommandLine", "")
+    check(line.startswith(". ") and line.endswith(command), "the command:", answer)
+    check("GIT_CONFIG" not in line, "agy drops the person's deny and ask rules for a command that says GIT_CONFIG:", line)
+    check(said == "ä b's\n$HOME \"q\"\n", "what it says:", repr(said))
+    before = a.server()["trunk"]
+    said = a.run("git push origin work:trunk", **outside())[1]
+    check(a.server()["trunk"] == before, "an older entry of the same name won:", said)
+
+
+def agy_folder_with_space(top):
+    """The guards also stop a push when the folder they lie in has a space and a quote in its name"""
+    folder = top / "guards" / "agy it's here"
+    shutil.copytree(GUARDS, folder, ignore=shutil.ignore_patterns("__pycache__"))
+    a = Agy(top, "space", folder)
+    a.open()
+    before = a.server()["trunk"]
+    said = a.run("git push origin work:trunk", **outside())[1]
+    check(said is not None and "Towpath stopped" in said and a.server()["trunk"] == before, said)
+
+
+def agy_keeps_work(top):
+    """Before a command that can throw work away, and before a helper starts, the work is kept"""
+    for name, how in (("command", {"command": "git reset -q --hard && git clean -qfd"}), ("helper", {"tool": "invoke_subagent", "args": {"Subagents": []}})):
+        a = Agy(top, f"keep-{name}")
+        sh(a.at / "project", "echo changed > a; echo new > n")
+        a.open()
+        a.hook(**how)
+        kept = sh(a.at / "project", "git for-each-ref --format='%(refname)' refs/towpath/kept").split()
+        check(len(kept) == 1 and sh(a.at / "project", f"git show {kept[0]}:a; git show {kept[0]}:n") == "changed\nnew\n", "no copy before a", name, kept)
+
+
+def agy_broken(top):
+    """When the check crashes, is too slow or prints nonsense, a session of Towpath is refused and no other one"""
+    python = "#!/usr/bin/env python3\n"
+    breaks = {"crash": python + "1/0\n", "gone": None, "silent": python, "nonsense": python + "print('nonsense')\n",
+              "allow-and-crash": python + "print('{\"decision\":\"allow\"}', flush=True)\nraise SystemExit(1)\n",
+              "unknown": python + "print('{\"decision\":\"yes\"}')\n", "no-decision": python + "print('{}')\n", "a-list": python + "print('[\"allow\"]')\n",
+              "twice": python + "print('{\"decision\":\"allow\"}{\"decision\":\"allow\"}')\n", "slow": python + "import time\ntime.sleep(45)\n"}
+    cases = [("agy_hook.py", name, text) for name, text in breaks.items()]
+    cases += [("leave-to-person.py", name, breaks[name]) for name in ("crash", "gone", "nonsense", "slow")]
+
+    def one(case):
+        file, name, text = case
+        folder = top / "guards" / f"agy-{file}-{name}"
+        shutil.copytree(GUARDS, folder, ignore=shutil.ignore_patterns("__pycache__"))
+        (folder / file).unlink() if text is None else (folder / file).write_text(text)
+        a = Agy(top, f"broken-{file}-{name}", folder)
+        a.sessions.mkdir(parents=True)
+        (a.sessions / "c1").touch()
+        start = time.monotonic()
+        answer = a.hook(MERGE)
+        check(answer["decision"] == "deny", file, name, "lets a merge pass:", answer)
+        check(time.monotonic() - start < 30, file, name, "took longer than agy waits for a hook")
+        check(a.hook(MERGE, conv="other") == {"decision": "allow"}, file, name, "holds another session")
+
+    with ThreadPoolExecutor(len(cases)) as pool:
+        list(pool.map(one, cases))
+
+
+def agy_cannot_read(top):
+    """What the check cannot read does not run in a session of Towpath"""
+    a = Agy(top, "unread")
+    a.open()
+    for text in ("not json, towpath", json.dumps({"conversationId": "c1", "toolCall": {"name": "run_command", "args": []}, "lastUserInput": "/towpath-build"})):
+        check(a.raw(text)["decision"] == "deny", "let pass:", text)
+
+
+AGY = [agy_unheld, agy_only_named, agy_noted_by_words, agy_noted_by_a_program, agy_helper, agy_other_ids, agy_refused, agy_mcp, agy_other_tools, agy_typed,
+       agy_sandbox, agy_pushes, agy_variables, agy_folder_with_space, agy_keeps_work, agy_broken, agy_cannot_read]
+
+
+def agy(top):
+    def one(f):
+        try:
+            f(top)
+        except Exception as e:  # noqa: BLE001  a failed check must not stop the others
+            return f"{f.__name__}: {f.__doc__}\n    {type(e).__name__}: {str(e)[:500]}"
+
+    with ThreadPoolExecutor(8) as pool:
+        return [w for w in pool.map(one, AGY) if w]
+
+
 with tempfile.TemporaryDirectory() as temp:
     top = Path(temp).resolve()
     first(top)
-    wrong = try_all(top) + releases(top) + around(top) + in_settings(top) + registered(top) + keeper(top)
-print("\n".join(wrong) or f"All right: {len(STAY) + len(UNSEEN)} pushes stayed here, {len(GOES)} arrived, {len(STOPPED) + 2} commands stopped, {len(PASS) + 3} let through, {len(ships.SHIPS)} ways to ship ended as the file says, broken parts stop only sessions of Towpath, and lost work came back")
+    wrong = try_all(top) + releases(top) + around(top) + in_settings(top) + registered(top) + keeper(top) + agy(top)
+print("\n".join(wrong) or f"All right: {len(STAY) + len(UNSEEN)} pushes stayed here, {len(GOES)} arrived, {len(STOPPED) + 2} commands stopped, {len(PASS) + 3} let through, {len(ships.SHIPS)} ways to ship ended as the file says, broken parts stop only sessions of Towpath, lost work came back, and {len(AGY)} checks of the hook of agy held")
 raise SystemExit(bool(wrong))

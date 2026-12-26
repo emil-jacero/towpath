@@ -61,7 +61,7 @@ The phases hold for other work too. What changes is what Idea asks, and what cou
 
 ## What it does not do
 
-- **It is no agent of its own.** Claude Code does the work. Tools like it are better at most things than what one person can build now.
+- **It is no agent of its own.** Claude Code does the work, or [Antigravity](agy.md). Tools like it are better at most things than what one person can build now.
 - **It has no window of its own.** Questions, reviews and messages go through [Plannotator](https://github.com/backnotprop/plannotator).
 - **It serves one person.** Several people in one project come later.
 - **It is no plugin.** It has its own installer, so that it decides which version of each tool it runs with.
@@ -79,11 +79,11 @@ Towpath takes the place of the Software Factory in the [design of Loom](https://
 | Improvement inside a thread and between threads | Kept. The recordings are the first part of it |
 | The harness writes the messages from short calls of the model | Changed. The agent writes them itself, with a short pattern for each |
 | The harness keeps the model on the path | Changed. Four short guides say where to go. Programs only stop what cannot be undone and save what must not be lost |
-| It is built on the Loom engine | Changed. It is built around Claude Code |
+| It is built on the Loom engine | Changed. It is built around Claude Code, and runs in Antigravity too |
 | Several people, each with their own view of a review | Later |
 | One thread that follows several changes in several repos | Wanted. The folder of a thread leaves room for it from the start |
 
 ## Open points
 
 - **How far the four phases stretch.** The table above is a thought. It has been tried on software only.
-- **Other agents than Claude Code.** The files of a thread are plain text, so another agent could read them. The hooks and the commands are made for Claude Code. A second agent waits until the first works.
+- **Other agents than Claude Code and [Antigravity](agy.md).** The files of a thread are plain text, so another agent could read them. The hooks and the commands are made for these two.
