@@ -285,8 +285,45 @@ def who(top):
     return [] if code and "the person's own hand" in out else [f"a test could press: {out}"]
 
 
+def agy_sessions(top):
+    """A session of agy is known by its conversation, a helper by that of its main conversation, and Claude Code comes first"""
+    house, wrong = House(top / "agy", None), []
+
+    def noted():
+        return sorted(p.name for p in (house.at / ".towpath/sessions").glob("*"))
+
+    def expect(name, good, fine):
+        if not fine:
+            wrong.append(f"agy, {name}: {good}")
+
+    def found(**who):
+        """The thread that the programs of Towpath take for that of this session"""
+        env = {"PATH": os.environ["PATH"], "HOME": str(house.at), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": str(PROGRAM.parent)} | who
+        done = subprocess.run([sys.executable, "-c", "import repo; t = repo.session_thread('.'); print(t.at if t else '')"], cwd=house.at / "laundry", env=env, capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0, done.stderr
+        return done.stdout.strip()
+
+    for f in (house.at / ".towpath/sessions").glob("*"):
+        f.unlink()
+    house.settings(session="")
+    expect("a call by nobody is not noted", noted(), noted() == [])
+    house.settings(session="", ANTIGRAVITY_CONVERSATION_ID="main-1")
+    expect("the conversation is noted", noted(), noted() == ["main-1"])
+    mine = found(ANTIGRAVITY_CONVERSATION_ID="main-1")
+    expect("its own thread is found again", mine, mine == str(house.thread))
+    helper = found(ANTIGRAVITY_CONVERSATION_ID="helper-1", ANTIGRAVITY_ROOT_CONVERSATION_ID="main-1")
+    expect("a helper has the thread of its main conversation", helper, helper == str(house.thread))
+    other = found(ANTIGRAVITY_CONVERSATION_ID="other-1")
+    expect("another conversation has no thread", other, other == "")
+    house.settings(session="", ANTIGRAVITY_CONVERSATION_ID="helper-2", ANTIGRAVITY_ROOT_CONVERSATION_ID="main-2")
+    expect("a helper notes its main conversation", noted(), noted() == ["main-1", "main-2"])
+    house.settings(session="claude-1", ANTIGRAVITY_CONVERSATION_ID="inherited", ANTIGRAVITY_ROOT_CONVERSATION_ID="inherited-root")
+    expect("Claude Code comes first", noted(), noted() == ["claude-1", "main-1", "main-2"])
+    return wrong
+
+
 with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor(8) as pool:
     top = Path(temp).resolve()
-    wrong = [w for job in [pool.submit(one, top, i, case) for i, case in enumerate(CASES)] + [pool.submit(f, top) for f in (refused, presses, who)] for w in job.result()]
+    wrong = [w for job in [pool.submit(one, top, i, case) for i, case in enumerate(CASES)] + [pool.submit(f, top) for f in (refused, presses, who, agy_sessions)] for w in job.result()]
 print("\n".join(wrong) or f"All right: {len(CASES)} threads got what counts for them, looser values waited for the press, {len(REFUSED)} wrong ones were refused, and nobody but the person can press")
 sys.exit(bool(wrong))
