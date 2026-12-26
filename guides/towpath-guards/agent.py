@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""The agents of the parts: how one is started, woken and stopped, and what it does now. `parts.py` uses it, nobody calls it.
+"""The agents: how one is started, woken, stopped and taken off the list, and what it does now. `parts.py` and `archive.py`
+use it, nobody calls it.
 
-This is the only place that knows the program behind an agent. Another program gets a class of its own with the same four
+This is the only place that knows the program behind an agent. Another program gets a class of its own with the same
 calls, and its name in KINDS. Today there is Claude Code, and nothing else was tried.
 
 An agent gets the rights that the person's own rules give, in auto mode. It never gets the mode that skips permissions. What
@@ -85,7 +86,12 @@ class ClaudeCode:
         return now
 
     def remove(self, id):
-        """Takes a session off the list. Gives back why it was refused. Not built yet"""
+        """Takes a session off the list, with its own worktree when nothing in that is unsaved. Gives back why it was refused.
+        No flag that discards work is ever given"""
+        try:
+            self.call("rm", id)
+        except Stop as e:
+            return str(e)
         return None
 
     def stop(self, id):

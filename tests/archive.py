@@ -989,7 +989,31 @@ def removes(h):
     assert h.removals() == [["rm", "11111111"], ["rm", "22222222"]], h.removals()
 
 
-CHECKS = [card_pressed, press_nobody_got, card_keep, card_open, newest_card, not_the_card, pressed_and_written, pressed_and_held, pressed_and_pinned, pressed_not_copied, yes_removes, yes_in_an_answer, removes_nothing, whose_agent, terminal_window, two_threads, two_threads_after_clear, other_without_conversation, running_last, removal_refused, removes, in_the_main_thread, of_an_agent, yes_in_words, still_waits, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
+def typed_with_the_press(h):
+    """Words that the person typed along with the press are words of theirs: when no agent got them, they are shown, and the thread stays"""
+    h.runs(MINE)
+    h.runs(OTHER)
+    press(h, card(h), new={})
+    messages = h.messages()
+    messages[-1]["body"] = messages[-1]["body"].replace("question.\n\n", "question.\n\nBut check the phone first\n\n")
+    h.inbox(messages=messages)
+    live(h)
+    code, out = close(h)
+    assert "| But check the phone first" in out, out
+    stays(h, out, "typed")
+
+
+def press_as_a_row(h):
+    """The row of a part stays while it is unread, and no agent is removed for it"""
+    approved(h)
+    code, out = close(h, "yes", "--row")
+    stays(h, out, "unread row")
+    h.inbox(unread=False)
+    out = h.later()
+    assert h.state() == "archived" and h.listed() == ["11111111", "22222222"] and not h.removals(), (h.state(), h.listed(), out)
+
+
+CHECKS = [typed_with_the_press, press_as_a_row, card_pressed, press_nobody_got, card_keep, card_open, newest_card, not_the_card, pressed_and_written, pressed_and_held, pressed_and_pinned, pressed_not_copied, yes_removes, yes_in_an_answer, removes_nothing, whose_agent, terminal_window, two_threads, two_threads_after_clear, other_without_conversation, running_last, removal_refused, removes, in_the_main_thread, of_an_agent, yes_in_words, still_waits, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders]
 
 
 def judge(check, top):

@@ -2031,7 +2031,7 @@ def put_away(folder, kept, there, tried, log):
             if does(agent) in ("working", "starting", "waiting", "asks in its own window") or helped(id) or not_closed(Path(mine["folder"])) or counts_for(mine)[0]["archive"] == "no":
                 continue
             tried[n] = time.time()
-            said = repo.run([Path(__file__).resolve().parent / "archive.py", "--thread", mine["folder"], "--messages", id, "--archive", "yes"], mine["repo"], timeout=300)[1]
+            said = repo.run([Path(__file__).resolve().parent / "archive.py", "--thread", mine["folder"], "--messages", id, "--archive", "yes", "--row"], mine["repo"], timeout=300)[1]
             if not re.search(r"^The conversation is archived", said, re.M):
                 log(f"the conversation of part {n} stays for now: {said[-300:]}")
                 continue
