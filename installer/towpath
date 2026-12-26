@@ -343,7 +343,8 @@ ok_agy() {
 say_agy() {
   echo "  agy           the guides and their helper to $gemini, Towpath's hook before its commands,"
   echo "                its way to the Inbox, and the command towpath-agy"
-  echo "                Switch agy's usage reports off yourself, once, in its settings: no program can"
+  echo "                Switch agy's usage reports off yourself, once, in its settings: no program can."
+  echo "                Only agy that the Inbox or Towpath starts runs without them"
 }
 do_agy() {
   step "agy gets the guides and its guards"

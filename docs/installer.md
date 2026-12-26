@@ -51,7 +51,7 @@ Your messages stay in `~/.plannotator`. Before Plannotator changes its version t
 | Where | What |
 | --- | --- |
 | `~/.gemini/config/skills` and `~/.gemini/config/agents` | The guides and the helper type |
-| `~/.gemini/config/hooks.json` | An entry `towpath`: its guards are asked before a command, a tool of a server and a helper. Your other hooks stay |
+| `~/.gemini/config/hooks.json` | An entry `towpath`: its guards are asked before a command, words typed into a running one, a tool of a server and a helper. Your other hooks stay |
 | `~/.gemini/config/mcp_config.json` | An entry `plannotator-inbox`, when you have none. It is how `agy` in a terminal reaches the Inbox |
 | `~/.local/bin/towpath-agy` | The program that Plannotator runs in place of `agy` |
 
@@ -76,7 +76,7 @@ flowchart LR
 
 | Part | File | What it knows |
 | --- | --- | --- |
-| **File of versions** | `installer/versions` | The versions and checksums. No other file names one |
+| **File of versions** | `installer/versions` | The versions and checksums. Only `agent.py` names one of them again, the oldest agy that can do a part, and a test holds the two together |
 | **The command** | `installer/towpath` | Where each thing lies. Each part has a question, "is it as wanted?", and an action that runs only when the answer is no |
 | **Image** | `installer/image/Dockerfile` | Nothing of Towpath, and not the version: that is handed in |
 | **Way out** | `installer/image/outside` | It stands in for `bash`, `claude`, `gh`, `xdg-open` and others, and runs them on the computer |

@@ -293,7 +293,7 @@ The agent does it with these commands, in the project:
 | --- | --- |
 | `repo.py settings --thread <name>` | Prints what counts in this thread, what waits for a press, and the text of the button |
 | `repo.py override --thread <name> autonomy=design ask=spending,security` | Writes down what the thread wants. A list has commas, and `ask=none` is the empty one. `--drop <field>` goes back to the file |
-| `repo.py allow --thread <name> <fingerprint>` | Your press. It refuses when a session of Claude Code runs it |
+| `repo.py allow --thread <name> <fingerprint>` | Your press. It refuses when a session of Claude Code or agy runs it |
 | `repo.py close --thread <name>` | Ends what the thread wants and what you allowed, at the end of the thread |
 
 What the thread wants stands in `thread.toml` in its folder. What you allowed stands outside of it, in `~/.towpath/allowed/<project>/<thread>.json`, and both move into its folder `saved/` when the thread ends. `<name>` can also be the path of the thread folder. This protects against mistakes and habits, not against intent, [as the guards do](guards.md): a program with your rights can write that file.

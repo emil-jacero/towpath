@@ -2611,7 +2611,8 @@ def agy_missing():
     must("agents: and nothing began", not units(t) and not (t.space / ".towpath").exists() and t.state() == before, units(t))
     (t.home / "agy-signed-out").unlink()
     (t.home / "agy-version").write_text("1.5.9")
-    must("agents: too old is named", "1.6.4" in not_ready("too old"), "")
+    oldest = re.search(r"^agy_min=(.+)$", (REPO / "installer/versions").read_text(), re.M)[1]
+    must("agents: too old is named, as installer/versions says it", oldest in not_ready("too old"), oldest)
     (t.home / "agy-version").write_text("1.10.0")
     done = towpath(t, "--ready", "antigravity")
     must("agents: a newer agy is ready", done.returncode == 0, done.stdout + done.stderr)

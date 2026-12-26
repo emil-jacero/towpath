@@ -72,7 +72,7 @@ These limits keep a change in one place from spreading. The first one answers th
 - **Who writes the tests has not seen the code, because it is not there yet.** The helper gets the thread folder with the plan, the project with the change, and the name of its piece. It hears nothing of how the builder wants to go about it. What the change says about the design it can read.
 - **One program reads the settings,** `repo.py`, for the guides and for the guards. So the two cannot understand the file differently.
 - **Only `parts.py` knows how the agents of [large work](large-work.md) are reached,** where their list is kept and how the overview is set. A guide says "tell part 3", and never how.
-- **Only `agent.py` knows which program an agent is,** and how it is started, woken and stopped. `parts.py` asks it, and sees a number and a state.
+- **`agent.py` knows how the agent of each program is started, woken and stopped.** `parts.py` asks it, and sees a number and a state. It knows of Antigravity only where Antigravity behaves differently, and the guards and the parts of Antigravity stand in `agy*.py`.
 - **`permission.py` knows the main thread and the number of its part,** and nothing of the list. It is the one other program that writes a question the way Plannotator reads it, because no agent may come between the command and the person.
 - **Only `repo.py` brings work out for the agent.** A guide never writes a push to the main branch or a merge itself.
 - **The settings of a repo know nothing of a thread.** Which kind of work a thread is stands in its plan. That a version was approved stands in a note in git.

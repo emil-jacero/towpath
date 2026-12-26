@@ -17,7 +17,7 @@ A thread stands in files, so either program can go on with it. Type the command 
 | The words of the guides | They are written for Claude Code. [`forms/agy.md`](../guides/towpath-forms/agy.md) says what each is called in agy |
 | The mode | `agy` as Plannotator starts it asks before each command. `towpath-agy`, a small program in the middle, puts the session into auto mode |
 | The sandbox | A command in it has no net and no login, and cannot write outside the project. The guides run what needs more outside of it |
-| The guards | One hook of agy before each command, tool of a server and helper, in place of the hooks of Claude Code. It runs the same programs. See [the guards](guards.md#in-agy) |
+| The guards | One hook of agy before each command, words typed into a running one, tool of a server and helper, in place of the hooks of Claude Code. It runs the same programs. See [the guards](guards.md#in-agy) |
 | Helpers | The type `towpath-worker`, as in Claude Code. Its guards come from the hook |
 | Usage reports | Off in the agents that the Inbox or Towpath starts. For `agy` that you start yourself, no program can switch them off: do it once, in its settings |
 

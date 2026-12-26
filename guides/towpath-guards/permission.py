@@ -3,7 +3,7 @@
 
   permission.py <folder of the main thread> <number of the part>
 
-Claude Code calls it as a hook when a command of that part needs a permission. Nobody calls it by hand. A command runs only
+Claude Code calls it as a hook when a command of that part needs a permission, and agy_part.py for a part that agy does. Nobody calls it by hand. A command runs only
 after the person picked "Allow once" for exactly this command. Whatever else happens, this program never allows:
 
 - An answer of another agent, a question that was closed, or words beside a pick, also beside "Allow once": denied, and the part hears why.

@@ -63,7 +63,7 @@ A small program, the watcher, compares the list with what the agents do. When an
 ## What it needs
 
 - The Inbox of Plannotator must run, with swarms switched on under Settings, Capabilities. The agents are reached through it, so the parts do not work without it.
-- The agents are Claude Code or [Antigravity](agy.md#large-work), because Towpath starts them itself. What is special to each stands in one file, `agent.py`, so that another one can be added. Codex 0.179 was tried on 2026-12-23 while Plannotator still started the agents: it read the guides, but it could not do a part.
+- The agents are Claude Code or [Antigravity](agy.md#large-work), because Towpath starts them itself. How each is started, woken and stopped stands in `agent.py`, so that another one can be added. Antigravity has files of its own beside it for its guards and its parts. Codex 0.179 was tried on 2026-12-23 while Plannotator still started the agents: it read the guides, but it could not do a part.
 - The parts run in the auto mode of their program, with your own rules and Towpath's guards. They never get the mode that skips permissions, also when Plannotator is set to give that to its agents.
 - Your approval counts for a version. The rules of each repo about review and shipping hold for its parts too, and no setting of the workspace loosens them.
 
@@ -82,7 +82,7 @@ After the end the agents, the watcher and the worktrees are gone. The branches a
 
 `guides/towpath-guards/parts.py` does all of this for the agents. Called with nothing, it prints what it can do. To see how a work stands in a terminal: `parts.py --thread <main thread> look`.
 
-[`tests/parts.py`](../tests/parts.py) tries it with stand-ins for Plannotator, GitHub and a store, in less than a minute. [The experiment](../research/experiments/ways-to-work/README.md) shows the four ways to hold parts together that were compared with real agents.
+[`tests/parts.py`](../tests/parts.py) tries it with stand-ins for Plannotator, GitHub, a store and agy, in a few minutes. [The experiment](../research/experiments/ways-to-work/README.md) shows the four ways to hold parts together that were compared with real agents.
 
 ## Works that began before
 

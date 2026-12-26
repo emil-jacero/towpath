@@ -518,8 +518,8 @@ class Thread:
             self.kept["leader"] = tag   # the Inbox takes a checklist only under the name of a session, and the watcher has none
 
     def who(self):
-        """The number of the part whose agent calls, or "main". The session tells it, so that no agent has to say it. Agents other
-        than Claude Code hand on no session, so there it is the place that they call from: the worktree or the folder of a part"""
+        """The number of the part whose agent calls, or "main". The session tells it, so that no agent has to say it. Where an
+        agent hands on no session, it is the place that they call from: the worktree or the folder of a part"""
         session = (own_tag() or "").rpartition(":")[2]
         here = Path.cwd().resolve()
         by_place = next((n for n, p in self.kept["parts"].items() if any(p.get(k) and here.is_relative_to(Path(p[k]).resolve()) for k in ("tree", "folder"))), "main")
