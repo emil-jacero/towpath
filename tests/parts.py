@@ -2084,7 +2084,7 @@ assert any(k == "--user" for k, _ in options), f"a unit of the system, not of th
 units = home / "units"
 units.mkdir(exist_ok=True)
 unit = (get("--unit") or [f"run-{len(list(units.iterdir())) + 1}"])[-1].removesuffix(".service")
-env = {"HOME": str(home), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
+env = {"HOME": "/nonexistent", "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}   # a real unit has the home of the person, not the caller's
 for said in get("--setenv") + [p.removeprefix("Environment=") for p in get("--property") if p.startswith("Environment=")]:
     key, eq, value = said.strip('"').partition("=")
     if eq or key in os.environ:

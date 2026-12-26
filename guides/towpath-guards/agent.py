@@ -193,7 +193,7 @@ class Antigravity:
     def run(self, unit):
         """Starts the unit that holds the agent, or starts it again"""
         now = state_of(unit)
-        env = {k: v for k, v in os.environ.items() if (k in ("PATH", "LANG") or k.startswith(("PLANNOTATOR_", "TOWPATH_"))) and not OF_THE_CALLER.fullmatch(k) and not SECRET.search(k)}
+        env = {k: v for k, v in os.environ.items() if (k in ("HOME", "PATH", "LANG") or k.startswith(("PLANNOTATOR_", "TOWPATH_"))) and not OF_THE_CALLER.fullmatch(k) and not SECRET.search(k)}
         words = [sys.executable, Path(__file__).resolve().parent / "agy.py", "part", now["main"], now["part"], unit]
         words += [w for option, value in (("--resume", now.get("session")), ("--model", now.get("model")), ("--effort", now.get("effort"))) if value for w in (option, value)]
         keep(unit, state="working")
