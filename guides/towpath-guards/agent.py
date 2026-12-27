@@ -7,6 +7,7 @@ in KINDS: Claude Code, and Antigravity (agy).
 
   agent.py agents [--json]            the agents of the parts of every large work
   agent.py agents --stop <id>         stops the agent of a part that agy does
+  agent.py agents --wake <id> -       says the words on its input to the agent of a part that agy does, and starts it again when it had stopped
   agent.py agents --ready antigravity whether a part can be done by agy, else why not in one line
   agent.py agents --settings antigravity
                                       agy's settings for one session of Towpath in a terminal: what it need not ask about
@@ -207,6 +208,14 @@ def put(main, n, words):
     with open(file, "a") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         f.write(json.dumps(words) + "\n")
+
+
+def waiting(main, n):
+    """What waits for the agent of a part, and stays there"""
+    try:
+        return [json.loads(line) for line in queue_of(main, n).read_text().splitlines()]
+    except FileNotFoundError:
+        return []
 
 
 def take(main, n):
@@ -528,13 +537,26 @@ def main(words):
         if not (words[1].startswith(UNIT) and words[1] == os.path.basename(words[1]) and state_of(words[1])):
             raise Stop(f"{words[1]!r} is no agent of agy that Towpath started for a part, so nothing was stopped")
         KINDS["antigravity"].stop(words[1])
+    elif words[:1] == ["--wake"] and words[2:] == ["-"]:
+        id = words[1]
+        if not id.startswith(UNIT) or id not in {newest for _, _, newest in parts()} or id not in KINDS["antigravity"].all():
+            raise Stop(f"{id!r} is not the agent of a part that agy does, so nothing was said to it")
+        if not (said := sys.stdin.read().strip()):
+            raise Stop("there are no words for it on the input, so nothing was done")
+        KINDS["antigravity"].ready()
+        now = state_of(id)
+        if said not in waiting(now["main"], now["part"]):   # they wait there when it did not start the last time
+            put(now["main"], now["part"], said)
+        if (does := KINDS["antigravity"].wake(id)) not in ("working", "waiting", "idle"):
+            raise Stop(f"it does not start again, it is {does}. What was said waits for it. What it said: journalctl --user -u {id}")
+        print(f"It is {does}")
     elif words == ["--json"]:
         print(json.dumps(listed(), indent=1))
     elif not words:
         for a in listed():
             print(f"{a['id']}  {a['program']}  part {a['part']}  {a['state']}  {a['thread']}")
     else:
-        raise Stop("towpath agents [--json | --stop <id> | --ready antigravity | --settings antigravity]")
+        raise Stop("towpath agents [--json | --stop <id> | --wake <id> - | --ready antigravity | --settings antigravity]")
 
 
 if __name__ == "__main__":

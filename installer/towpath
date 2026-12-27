@@ -4,8 +4,8 @@
 # towpath check --newer      one line when main has a newer Towpath, else nothing. Changes nothing
 # towpath update [--yes]     brings this clone to the newest main, then installs
 # towpath remove [--yes]     takes the guides and this command away. Plannotator stays
-# towpath agents [--json]    the agents of the parts of large work, --stop <id>, --ready antigravity,
-#                            --settings antigravity
+# towpath agents [--json]    the agents of the parts of large work, --stop <id>, --wake <id> -,
+#                            --ready antigravity, --settings antigravity
 #
 # Each part has a question, `ok_…`, and an action, `do_…`. An action runs only when the answer is no. So a second run
 # changes nothing, and a run that was cut off is finished by the next one.
