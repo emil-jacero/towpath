@@ -20,6 +20,7 @@ A thread stands in files, so either program can go on with it. Type the command 
 | The guards | One hook of agy before each command, words typed into a running one, tool of a server and helper, in place of the hooks of Claude Code. It runs the same programs. See [the guards](guards.md#in-agy). When that hook is gone or changed, or does not hold when it is asked (it has to deny a merge and allow a harmless command), agy is not started: the Inbox says why, no part is started, a part that rests gets no words, which wait while its lead hears why, and `towpath agents --ready antigravity` and `towpath check` say it. An `agy` that you start yourself in a terminal then runs with no guard |
 | Helpers | The type `towpath-worker`, as in Claude Code. Its guards come from the hook |
 | Your replies in the Inbox | They start a turn in an `agy` in a terminal too, once its conversation is handed to the Inbox, after each start of `agy`. `repo.py settings --thread`, which each guide runs when it opens a thread, does that. When it cannot, it says so |
+| A message to you by a pipe | agy asks you about each command of a line by itself, so also about what stands before `\| plannotator inbox call`. The hook stops such a line and names the ways that need no question: the tool of the Inbox, or a file |
 | Usage reports | Off in the agents that the Inbox or Towpath starts. For `agy` that you start yourself, no program can switch them off: do it once, in its settings |
 
 ## Large work
@@ -32,6 +33,8 @@ A part, or the lead of a [large work](large-work.md), can be `agy`. Say it in yo
 | Words to it | They wait in a file of the main thread until its turn has ended, because nothing else wakes it |
 | Your permission | The same card as for a part of Claude Code. Its two calls to the lead, `join` and `tell main`, need none |
 | A model and an effort | `opus` and `sonnet` are taken over where agy offers them, `max` as `xhigh`. Else agy keeps its own |
+
+**A lead that is agy in a terminal of the overview,** and has stopped, such as after a long rest, is started again when a part or the watcher says something to it. Only the overview can do that, so Towpath leaves one line in the main thread, where you see it too. The Inbox then gives the lead all that was said to it.
 
 `towpath agents` lists the agents of the parts of both programs, with `--json` for a program. `towpath agents --stop <id>` stops one of agy, and a word to the part starts it again.
 
@@ -54,10 +57,9 @@ The conversation of agy itself always stays: agy has no way to delete one. It op
 - **An agent that the Inbox started keeps running when its conversation is archived.** To reach it, the program takes the conversation out of the archive for a moment, stops the agent and puts it back. When the stop fails, the conversation says so.
 - **Who stops itself** does that from a unit of its own, because a stop by the Inbox ends everything that the agent started.
 - **With both programs on one thread,** the sessions of both are copied, and the agents of each go in their own way.
-- **A merged thread that was left alone** is finished by its agy agent when the Inbox started that one. For one in a terminal, you are told to write `/towpath-ship <name>` there.
+- **A merged thread that was left alone** is finished by its agy agent, whether the Inbox started that one or it runs in a terminal of the overview. The Inbox hands it the words of `archive.py`, and keeps them while it is stopped: then the Inbox, or the overview, starts it again for them.
 
 ## Open points
 
 - **An agy of the Inbox or of a part that rests with a timer or a command of its own** counts as at rest. For a terminal of the overview, a command that runs on, or a helper at work, shows on its screen, and such a terminal stays when another agent ends the thread. One that ends its own thread, the usual case in Ship, is closed with what it still runs, as for Claude Code. For an agent of the Inbox or of a part, Towpath looks at nothing that would show it, and whether agy tells it there was not tried. Of a terminal, one such command was seen, with agy 1.6.4; several and ended ones go by its release notes.
-- **A stopped main agent of agy** is not started again when a part says something to the lead. That is done for Claude Code only, and was not tried with agy.
 - **A model for each helper,** as `towpath.toml` names them for Claude Code. agy knows `inherit`, `flash` and `pro`.

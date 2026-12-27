@@ -21,6 +21,12 @@ A command in agy's sandbox has no net and no login, cannot write outside the pro
 - what writes into a thread folder under `~/.towpath/threads/`
 - what writes into `.git`, such as `git add`, `git commit` and `git checkout`
 
+## Messages to the person
+
+Send them with the tool of the server `plannotator-inbox`, such as `send_message`. Where you need the command, write the fields
+as JSON into a file, and run `plannotator inbox call send_message --file <that file>` alone on its line. With a pipe before it, agy
+asks the person about the line before they have your message, so Towpath's hook stops it.
+
 ## The guards
 
 No head of a guide brings its guards in. Towpath's hooks stand in `~/.gemini/config/hooks.json`, and a session is noted by

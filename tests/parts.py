@@ -107,6 +107,10 @@ elif a[:2] == ["agents", "show"]:
 elif a[:2] == ["agents", "stop"]:
     now["agents"][a[2]] |= {"state": "idle", "run": "stopped"}
     answer({"ok": True})
+elif a[:2] == ["agents", "message"]:   # one of agy that has stopped gets it only when something starts it
+    now.setdefault("cards", []).append({"id": f"msg_word{len(now.get('cards', []))}", "author": {"kind": "agent", "name": "An agent"}, "to": {"host": "antigravity", "session": a[2]},
+                                        "coordinator_note": {"kind": "tell"}, "delivery": None, "body": a[3], "created_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")})
+    answer({"ok": True, "delivery": {"state": "waiting", "at": None}})
 elif a[:2] == ["agents", "start"] and option("--thread"):
     if (home / "refuses").exists():
         stop("unknown_session: This Inbox has never seen session x: nothing was sent")
@@ -1729,8 +1733,14 @@ def own_watcher():
     more()
     # a part that is dropped while its question is open: it waits for that and hears nothing else
     t.ok("dropped", "set", "4", "state=dropped: nobody wants it")
-    more(card | {"id": "msg_dropped", "questions": [{"prompt": "May part 4 run this command? (question 10)", "state": "open"}]})
+    question = {"questions": [{"prompt": "May part 4 run this command? (question 10)", "state": "open"}]}
+    t.claude(c4={"status": "waiting"})
+    more(card | question | {"id": "msg_dropped", "created_at": "2026-01-01T00:00:00Z"}, card | question | {"id": "msg_closes"})   # the second one it asks to close its thread
     t.until("the card of a dropped part goes", lambda: [x for x in t.inbox()["said"] if "msg_dropped" in json.dumps(x)])
+    time.sleep(1)
+    if any("msg_closes" in json.dumps(x) for x in t.inbox()["said"]):
+        wrong.append("a part that is dropped cannot close its thread: what it asks for that is taken back")
+    t.claude(c4={"status": "idle"})
     more()
     # a watcher from before an update makes way
     lock = t.folder / "watch.lock"
@@ -3092,6 +3102,38 @@ def agy_leads_from_a_terminal():
     must("terminal: through the swarm, and not the person", heard[0]["how"] == "ghost" and heard[0]["to"] == "Main", heard)
 
 
+def agy_lead_is_woken():
+    """A main agent that is agy in a terminal and has stopped, as after a long rest: only the overview can start it, and it does so for a
+    word that waits in the main thread. So one such word is left when a part writes, and not one for each. None when it runs, and none
+    for the terminal of another conversation"""
+    t = with_agy()
+    lead = "99999999-aaaa-4bbb-8ccc-dddddddddddd"
+    t.session, t.more = None, {k: v for k, v in t.more.items() if not k.startswith("PLANNOTATOR_LAUNCH")} | {"ANTIGRAVITY_CONVERSATION_ID": lead, "ANTIGRAVITY_ROOT_CONVERSATION_ID": lead}
+    tmux = t.home / "bin/tmux"   # the real one is never asked
+    runs = lambda *names: (tmux.write_text("#!/bin/sh\ncase \"$*\" in *list-panes*) " + ("; ".join(f"echo {name} 1 0 0" for name in names) or "true") + ";; *) echo '? for shortcuts';; esac\n"), tmux.chmod(0o755))
+    notes = t.home / ".local/share/towpath-overview/agy"
+    notes.mkdir(parents=True)
+    for name, conversation in (("agy-0000aaaa", lead), ("agy-0000bbbb", "another")):
+        (notes / f"{name}.json").write_text(json.dumps({"name": "x", "conversation": conversation}))
+    runs("agy-0000aaaa")
+    first = first_prompt(t, 1)
+    words = lambda: [m["to"]["session"] for m in t.inbox().get("cards", []) if m.get("to")]
+    says = lambda text: must(f"woken: {text}", (done := as_part(t, first, "tell", "main", text)).returncode == 0 and "could not" not in done.stdout, done.stdout + done.stderr)
+    says("while it runs")
+    must("woken: a word is left for a lead that runs", words() == [], words())
+    runs("agy-0000bbbb")
+    says("while it is stopped")
+    must("woken: no word waits for the lead that has stopped, or for another", words() == [lead], words())
+    says("and once more")
+    must("woken: one word is enough", words() == [lead], words())
+    now = t.inbox()
+    now["cards"][-1]["delivery"] = {"state": "delivered"}
+    (t.home / "inbox.json").write_text(json.dumps(now))
+    says("after it was stopped again")
+    must("woken: it is not woken a second time", words() == [lead, lead], words())
+    must("woken: what the part said is in the swarm", [x["text"] for x in t.inbox()["said"]][-1] == "Part 1: after it was stopped again", t.inbox()["said"][-3:])
+
+
 def agy_reports():
     """An agy part joins and reports to the main agent with no card. All else about that command asks the person"""
     t = with_agy()
@@ -3168,7 +3210,7 @@ def agy_rules():
     must("rules: of another program", done.returncode == 1 and not done.stdout and len(done.stderr.splitlines()) == 1, (done.returncode, done.stdout, done.stderr))
 
 
-AGY_JOBS = (agy_rules, agy_reports, agy_start, agy_words, agy_permission, agy_stop_wake, agy_watcher, agy_fails, agy_guard_goes, agy_change, agy_listed, agy_missing, agy_leads, agy_leads_from_a_terminal)
+AGY_JOBS = (agy_rules, agy_reports, agy_start, agy_words, agy_permission, agy_stop_wake, agy_watcher, agy_fails, agy_guard_goes, agy_change, agy_listed, agy_missing, agy_leads, agy_leads_from_a_terminal, agy_lead_is_woken)
 
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPoolExecutor(8) as pool:

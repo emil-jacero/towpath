@@ -340,12 +340,13 @@ def the_inbox(c):
     """To write to the person and to read there needs no question either, by the tool or by the command, and nothing else comes with it"""
     c.ask(1, "session/new", cwd=str(c.at))
     hook = f". {c.at}/.towpath/sessions-git-env-0.sh; "
-    lines = ["plannotator inbox status", hook + "plannotator inbox antigravity", f"plannotator inbox call send_message - < {c.at}/a.json", "plannotator inbox call read_thread '{\"thread_id\": \"msg_1; rm x\"}'"]
+    lines = ["plannotator inbox status", hook + "plannotator inbox antigravity", f"plannotator inbox call send_message - < {c.at}/a.json", "plannotator inbox call read_thread '{\"thread_id\": \"msg_1; rm x\"}'",
+             f"plannotator inbox call send_message --file {c.at}/a.json"]
     tool = {"ServerName": "plannotator-inbox", "ToolName": "send_message", "Arguments": {}}
     got = c.questions(2, *map(about, lines), about("Send", name="call_mcp_tool", args=tool, rawInput=tool))
-    assert got == [BY_ITSELF] * 5, got
+    assert got == [BY_ITSELF] * 6, got
     others = ["plannotator inbox", "plannotator inbox agents stop x", "plannotator inbox status; rm x", "plannotator inbox call send_message - < a.json; rm x", "plannotator inbox call send_message - < $(rm x)",
-              "plannotator inbox call x '{}' '$(rm x)'", "plannotator inbox call x \"$(rm x)\"", "plannotator inbox call x '{}'\"$(rm x)\"", "plannotator inbox call x '{}'\nrm x", "./plannotator inbox status", "plannotator --end-container"]
+              "plannotator inbox call x '{}' '$(rm x)'", "plannotator inbox call x --file a.json; rm x", "plannotator inbox call x --file $(rm x)", "plannotator inbox call x --file a.json b", "plannotator inbox call x \"$(rm x)\"", "plannotator inbox call x '{}'\"$(rm x)\"", "plannotator inbox call x '{}'\nrm x", "./plannotator inbox status", "plannotator --end-container"]
     got = dict(zip(others, c.questions(3, *map(about, others))))
     assert not (wrong := [line for line, is_ in got.items() if is_ != BY_CALLER]), wrong
 

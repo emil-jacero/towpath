@@ -560,6 +560,20 @@ def agy_refused(top):
             check(answer["decision"] == "deny" and "Towpath" in answer.get("reason", "") and "overwrite" not in answer, "not refused:", command, answer)
 
 
+def agy_piped(top):
+    """agy asks the person about what stands before a pipe to the Inbox, so the line is stopped with a way that needs no question. Every
+    other way to call the Inbox is let through, and so is the same line in a session that is not Towpath's"""
+    a = Agy(top, "piped")
+    line = "jq -Rs '{body: .}' words.md | plannotator inbox call send_message -"
+    check(a.hook(line) == {"decision": "allow"}, "held outside Towpath")
+    a.open()
+    for command in (line, "cat a.json |plannotator  inbox call send_message -", "cd project && cat a.json \\\n | plannotator inbox call send_message -"):
+        answer = a.hook(command)
+        check(answer["decision"] == "deny" and "send_message" in answer["reason"] and "--file" in answer["reason"], "not stopped:", command, answer)
+    for command in ("plannotator inbox call send_message --file a.json", "plannotator inbox call send_message - < a.json", "plannotator inbox call read_thread '{}' | jq .thread", "plannotator inbox status | cat"):
+        check(a.hook(command)["decision"] == "allow", "stopped:", command)
+
+
 def agy_mcp(top):
     """Tools of a server that merge or change a branch are refused, and others are not"""
     a = Agy(top, "mcp")
@@ -698,7 +712,7 @@ def agy_cannot_read(top):
         check(a.raw(text)["decision"] == "deny", "let pass:", text)
 
 
-AGY = [agy_unheld, agy_only_named, agy_noted_by_words, agy_noted_by_a_program, agy_helper, agy_other_ids, agy_refused, agy_mcp, agy_other_tools, agy_typed,
+AGY = [agy_unheld, agy_only_named, agy_noted_by_words, agy_noted_by_a_program, agy_helper, agy_other_ids, agy_refused, agy_piped, agy_mcp, agy_other_tools, agy_typed,
        agy_sandbox, agy_pushes, agy_variables, agy_folder_with_space, agy_keeps_work, agy_broken, agy_cannot_read]
 
 

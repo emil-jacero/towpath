@@ -19,6 +19,10 @@ from pathlib import Path
 
 GUARDS = Path(__file__).resolve().parent
 PROGRAMS = ("repo.py", "parts.py", "archive.py")
+# agy judges each command of a line by itself, so it would ask the person about the one that stands before the pipe
+PIPED = re.compile(r"\|\s*plannotator\s+inbox\s+call\b")
+BY_TOOL = ("Towpath stopped this: agy would ask the person about this line before your message reaches them. Use the tool of the server plannotator-inbox, such as "
+           "send_message. Or write its fields as JSON into a file, and run `plannotator inbox call <action> --file <that file>` as a command of its own.")
 CHANGES = ("push_files", "create_or_update_file", "delete_file", "create_release")   # tools of a server of GitHub
 
 
@@ -153,6 +157,8 @@ def judge(data):
         guard("keep-work.sh", {"tool_name": "Agent", "tool_input": {}, "cwd": cwd}, os.environ.copy())
     if tool != "run_command" and not typed:
         return {"decision": "allow"}
+    if PIPED.search(command) and not typed:
+        return deny(BY_TOOL)
     variables = git_variables()
     env = os.environ | variables
     event = {"session_id": session, "tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd,

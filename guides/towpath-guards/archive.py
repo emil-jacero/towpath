@@ -875,15 +875,16 @@ def archive_setting(thread, head):
 
 
 def last_writer(there, agents):
-    """The one of these agents that wrote in a conversation last"""
+    """The one of these agents that wrote in a conversation last, and the session it wrote as"""
     for m in reversed(there.whole["thread"]["messages"]):
         session = m["author"].get("session")
         for one in agents if m["author"]["kind"] == "agent" and session else []:
             if session == one.get("writer") or is_its(one, session):
-                return one
+                return one, session
+    return None, None
 
 
-def tell_to_finish(one, thread, id, setting):
+def tell_to_finish(one, session, thread, id, setting):
     """Writes into the conversation of a thread that its agent is to finish it, and starts that agent when it is stopped. The
     Inbox gets the words to it then, as words of an agent. Sent again, it is the same message"""
     command = shlex.join([str(Path(__file__).resolve()), "--thread", str(thread.at), "--messages", id, "--archive", setting])
@@ -894,8 +895,10 @@ def tell_to_finish(one, thread, id, setting):
             'the real place, and close the thread, as that guide says from "Bring it out" on. There the merge is the person\'s yes, to '
             "archiving too: ask for no review, send no card of the end, take back a question of yours that the merge has settled, and "
             f"end with `{command}`. Ask them only for what you cannot do without them.")
-    inbox("agents", "message", one.get("sessionId") or one["id"], said, "--key", f"merged-{id}", "--json")
-    if "sessions" not in one and one.get("status") is None:   # one of agy that the Inbox started goes on with the message
+    # The Inbox knows one of agy in a terminal only by its conversation, and one that it started by the id of that start
+    to = session if one.get("where") == "terminal" else one.get("sessionId") or one["id"]
+    inbox("agents", "message", to, said, "--key", f"merged-{id}", "--json")
+    if "sessions" not in one and one.get("status") is None:   # one of agy goes on with the message: the Inbox starts its own, and the overview those in terminals
         agent.of().wake(one["id"], 5)
 
 
@@ -924,8 +927,8 @@ def merged_by_hand(rows, but):
         if there.fault:
             continue
         name = thread.at.name
-        reached = [a for a in theirs if a.get("kind") == "background" and a.get("where") in (None, "inbox")]
-        if not (one := last_writer(there, reached)) and any("sessions" in a for a in theirs):
+        one, session = last_writer(there, [a for a in theirs if a.get("kind") == "background" and a.get("where") != "part"])
+        if not one and any("sessions" in a for a in theirs):
             note(MERGED, id, {"gone": True})
             print(f"The thread {name} is merged and not closed, and its agent of agy is one that no program can write to here. Tell "
                   f"them, with that name: `/towpath-ship {name}` in that agent, or in a new session, finishes it")
@@ -942,7 +945,7 @@ def merged_by_hand(rows, but):
             continue
         note(MERGED, id, {"woken": one["id"], "after": there.ids[-1]})   # before the words: the woken agent can be at the close at once
         try:
-            tell_to_finish(one, thread, id, setting)
+            tell_to_finish(one, session, thread, id, setting)
         except Stop as e:
             (MERGED / f"{id}.json").unlink(missing_ok=True)
             print(f"The thread {name} is merged and not closed, and its agent could not be told to finish it: {e}")

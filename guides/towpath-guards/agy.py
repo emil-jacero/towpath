@@ -40,7 +40,7 @@ INBOX = "plannotator-inbox"
 # The look for finished threads, of this installation alone, by the two places from which agy can have it
 LOOKS = {f"{first}{shlex.quote(str(folder / 'archive.py'))} --waiting" for folder in (Path.home() / ".gemini/config/skills/towpath-guards", Path(__file__).resolve().parent) for first in ("", "python3 ")}
 # A call of the Inbox and nothing else: its words come in one pair of quotes, or from a file with a plain name
-TO_INBOX = re.compile(r"plannotator inbox (status|antigravity|call [a-z_]+( - < [\w./-]+| '[^']*')?)", re.ASCII)
+TO_INBOX = re.compile(r"plannotator inbox (status|antigravity|call [a-z_]+( - < [\w./-]+| --file [\w./-]+| '[^']*')?)", re.ASCII)
 
 
 def found():
