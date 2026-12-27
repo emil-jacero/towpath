@@ -62,6 +62,12 @@ while m := heard():
         time.sleep(0.7)
         (at / "mode-answered").touch()
         say({"id": id, "error": {"code": -32602, "message": "unknown mode"}} if "refuses" in how else {"id": id, "result": {}}, caller=False)
+    elif method == "session/prompt" and "asks" in params:   # each of these questions in turn, and what came back for it
+        for n, asked in enumerate(params["asks"], 100):
+            say({"id": n, "method": "session/request_permission", "params": asked})
+            with open(at / "answers", "a") as f:
+                f.write(json.dumps(heard()) + "\n")
+        say({"id": id, "result": {"stopReason": "end_turn"}})
     elif method == "session/prompt":
         say({"method": "session/update", "params": {"update": {"text": "héllo  ⟨x⟩"}}})
         call = {"title": "rm x"}
@@ -110,6 +116,7 @@ class Caller:
         repo = PROGRAM.parent.parent.parent
         subprocess.run([repo / "installer/guides", self.at / "claude/skills"], env=env, check=True, capture_output=True)
         subprocess.run([repo / "installer/settings", self.at / ".gemini/config/hooks.json", "agy", "put", self.at / "claude/skills/towpath-guards"], env=env, check=True)
+        subprocess.run([repo / "installer/guides", "--agy", self.at / ".gemini/config/skills"], env=env, check=True, capture_output=True)   # where agy reads them
         self.process = subprocess.Popen([str(PROGRAM), *(words or ["acp"])], cwd=self.at, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.sent, self.got, self.lines = [], [], queue.Queue()
         threading.Thread(target=lambda: [self.lines.put(l.decode()) for l in self.process.stdout], daemon=True).start()
@@ -165,6 +172,21 @@ class Caller:
             pass
         self.send({"id": m["id"], "result": {"outcome": {"outcome": "selected", "optionId": "no"}}})
         assert self.answer(id)["result"] == {"stopReason": "end_turn"}
+
+    def questions(self, id, *asks):
+        """A prompt in which agy asks these. For each: whether the caller heard of it, and what agy got as answer. The caller says no"""
+        before, seen = len(self.answers()), []
+        self.send({"id": id, "method": "session/prompt", "params": {"sessionId": "made-by-agy", "asks": asks}})
+        while (m := self.read()).get("id") != id or "method" in m:
+            if m.get("method") == "session/request_permission":
+                seen.append(m["id"])
+                self.send({"id": m["id"], "result": {"outcome": {"outcome": "selected", "optionId": "o-no"}}})
+        got = self.answers()[before:]
+        assert [a.get("id") for a in got] == [*range(100, 100 + len(asks))] and all(a.get("jsonrpc") == "2.0" for a in got), f"agy did not get one answer for each question: {got}"
+        return [(n in seen, a.get("result", {}).get("outcome")) for n, a in enumerate(got, 100)]
+
+    def answers(self):
+        return [json.loads(l) for l in (self.at / "answers").read_text().splitlines()] if (self.at / "answers").exists() else []
 
     def end(self):
         if self.process.poll() is None:
@@ -285,6 +307,59 @@ def card_shows_the_command(c):
     c.answer(2)
 
 
+OPTIONS = [{"optionId": "o-always", "name": "Always", "kind": "allow_always"}, {"optionId": "o-yes", "name": "Allow", "kind": "allow_once"}, {"optionId": "o-no", "name": "Deny", "kind": "reject_once"}]
+BY_ITSELF, BY_CALLER = (False, {"outcome": "selected", "optionId": "o-yes"}), (True, {"outcome": "selected", "optionId": "o-no"})
+
+
+def about(line, options=OPTIONS, **call):
+    """The question about a command, as agy 1.6.4 puts it"""
+    args = {"CommandLine": line, "WaitMsBeforeAsync": 5000, "toolSummary": "Look which finished threads wait"}
+    return {"sessionId": "made-by-agy", "options": options, "toolCall": {"toolCallId": "call_1", "name": "run_command", "args": args, "status": "pending", "kind": "execute", "title": line, "rawInput": args} | call}
+
+
+def look_for_finished(c):
+    """The two ways to call `archive.py --waiting` of this installation: where agy has the guides, and beside this program"""
+    return [f"{first}{folder}/towpath-guards/archive.py --waiting" for folder in (c.at / ".gemini/config/skills", PROGRAM.parent.parent) for first in ("", "python3 ")]
+
+
+def finished_threads(c):
+    """The look for finished threads, with which each thread begins, runs without a question to the person: this once each time, also with
+    what Towpath's hook puts in front and outside the sandbox. The question after it reaches the caller"""
+    c.ask(1, "session/new", cwd=str(c.at))
+    hook = f". {c.at}/.towpath/sessions-git-env-0.sh; "
+    lines = [before + line for line in look_for_finished(c) for before in ("", hook)]
+    got = dict(zip(lines, c.questions(2, *map(about, lines))))
+    assert not (asked := [line for line, is_ in got.items() if is_ != BY_ITSELF]), f"the person is asked, or agy may not run it, {len(asked)} of {len(got)}: {asked}"
+    ours = about(lines[1])
+    outside = {"CommandLine": lines[1], "BypassSandbox": True, "Cwd": str(c.at)}
+    got = c.questions(3, ours, about("git push origin HEAD:main"), about(lines[1], args=outside, rawInput=outside), about(lines[1], options=OPTIONS[::-1]))
+    assert got == [BY_ITSELF, BY_CALLER, BY_ITSELF, BY_ITSELF], got
+
+
+def other_questions(c):
+    """Every other question reaches the caller, and agy gets the caller's answer: more in the same line, other words for archive.py, another
+    archive.py, another tool, a question in a shape that is not known, and one with no way to allow it once"""
+    c.ask(1, "session/new", cwd=str(c.at))
+    ours, python, *_ = look_for_finished(c)
+    at, hook = ours.removesuffix(" --waiting"), f". {c.at}/.towpath/sessions-git-env-0.sh; "
+    lines = [f"{ours}; rm x", f"{ours} && rm x", f"rm x; {ours}", f"{ours} | sh", f"{ours} > {c.at}/x", f"{ours} &", f"{ours}\nrm x", f"{ours} $(rm x)", f"{ours} `rm x`",
+             at, f"{ours} --row", f"{ours} --thread other --archive yes", f"{at} --thread other --messages msg_1 --archive yes", f"{at} --waiting-", f"{at} --stop-own-agent a b c d",
+             f"{c.at}/towpath-guards/archive.py --waiting", f"{c.at}/.gemini/config/skills/../../../towpath-guards/archive.py --waiting", "archive.py --waiting", "./towpath-guards/archive.py --waiting",
+             f"PYTHONPATH={c.at} {ours}", f"{c.at}/python3 {ours}", f"python3 -i {ours}", f"python3 -c {ours}", f"sh {ours}", f"echo {ours}",
+             f". {c.at}/other.sh; {ours}", f"{hook}{hook}rm x; {ours}", f"{hook}rm x", python.replace("archive.py", "parts.py"), ours.replace("archive.py", "repo.py"), ""]
+    got = dict(zip(lines, c.questions(2, *map(about, lines))))
+    assert not (wrong := {line: is_ for line, is_ in got.items() if is_ != BY_CALLER}), "not left to the caller: " + json.dumps(wrong, indent=1)
+    args, rm = {"CommandLine": ours}, {"CommandLine": "rm x"}
+    strange = {"typed into a running shell": about(ours, name="manage_task", args={"Action": "send_input", "Input": ours}, rawInput={"Action": "send_input", "Input": ours}),
+               "a tool of a server": about(ours, name="call_mcp_tool", args={"ServerName": "x", "ToolName": "y"} | args), "a file of that name": about(ours, name="write_file", args={"TargetFile": at}, rawInput={"TargetFile": at}),
+               "only the title says it": about(ours, args=rm, rawInput=rm), "two commands": about(ours, rawInput=rm), "the other way round": about(ours, args=rm), "no arguments": about(ours, args=None, rawInput=None),
+               "arguments as a list": about(ours, args=[ours], rawInput=[ours]), "a command as a list": about(ours, args={"CommandLine": [ours]}, rawInput={"CommandLine": [ours]}),
+               "no tool": {"options": OPTIONS}, "a tool as text": {"toolCall": ours, "options": OPTIONS},
+               "no Allow once": about(ours, options=[OPTIONS[0], OPTIONS[2]]), "nothing to choose": about(ours, options=[]), "no options": about(ours, options=None), "options as text": about(ours, options="allow_once")}
+    got = dict(zip(strange, c.questions(3, *strange.values())))
+    assert not (wrong := {what: is_ for what, is_ in got.items() if is_ != BY_CALLER}), "not left to the caller: " + json.dumps(wrong, indent=1)
+
+
 def no_guards(c):
     """With Towpath's guards for agy not there, no session is opened and agy gets no words, and the caller hears why"""
     c.ask(0, "initialize", protocolVersion=1)
@@ -337,7 +412,7 @@ def one_inbox_server(c):
             assert [s["name"] for s in got["mcpServers"]] == left and got["cwd"] == str(c.at), (entry, value, got)
 
 
-CHECKS = [(no_guards, {}), (one_inbox_server, {}), (card_shows_the_command, {}), (a_new_session, {}), (a_loaded_session, {}), (a_resumed_session, {}), (mode_refused, {"how": "refuses"}), (no_session, {"how": "no-session"}),
+CHECKS = [(no_guards, {}), (one_inbox_server, {}), (card_shows_the_command, {}), (finished_threads, {}), (other_questions, {}), (a_new_session, {}), (a_loaded_session, {}), (a_resumed_session, {}), (mode_refused, {"how": "refuses"}), (no_session, {"how": "no-session"}),
           (a_long_line, {}), (agy_ends, {}), (caller_leaves, {}), (stopped, {"how": "stays"}), (other_words, {})]
 
 
