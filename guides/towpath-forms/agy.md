@@ -21,6 +21,8 @@ A command in agy's sandbox has no net and no login, cannot write outside the pro
 - what writes into a thread folder under `~/.towpath/threads/`
 - what writes into `.git`, such as `git add`, `git commit` and `git checkout`
 
+Where your `run_command` has no `BypassSandbox`, there is no sandbox. Run them as they are.
+
 ## Messages to the person
 
 Send them with the tool of the server `plannotator-inbox`, such as `send_message`. Where you need the command, write the fields

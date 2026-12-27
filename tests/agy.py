@@ -366,7 +366,7 @@ def other_questions(c):
     assert not (wrong := {line: is_ for line, is_ in got.items() if is_ != BY_CALLER}), "not left to the caller: " + json.dumps(wrong, indent=1)
     args, rm = {"CommandLine": ours}, {"CommandLine": "rm x"}
     strange = {"typed into a running shell": about(ours, name="manage_task", args={"Action": "send_input", "Input": ours}, rawInput={"Action": "send_input", "Input": ours}),
-               "a tool of a server": about(ours, name="call_mcp_tool", args={"ServerName": "x", "ToolName": "y"} | args), "a file of that name": about(ours, name="write_file", args={"TargetFile": at}, rawInput={"TargetFile": at}),
+               "a tool of a server": about(ours, name="call_mcp_tool", args={"ServerName": "x", "ToolName": "y"}, rawInput={"ServerName": "x", "ToolName": "y"}), "a file of that name": about(ours, name="write_file", args={"TargetFile": at}, rawInput={"TargetFile": at}),
                "only the title says it": about(ours, args=rm, rawInput=rm), "two commands": about(ours, rawInput=rm), "the other way round": about(ours, args=rm), "no arguments": about(ours, args=None, rawInput=None),
                "arguments as a list": about(ours, args=[ours], rawInput=[ours]), "a command as a list": about(ours, args={"CommandLine": [ours]}, rawInput={"CommandLine": [ours]}),
                "no tool": {"options": OPTIONS}, "a tool as text": {"toolCall": ours, "options": OPTIONS},

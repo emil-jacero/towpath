@@ -3131,7 +3131,14 @@ def agy_lead_is_woken():
     (t.home / "inbox.json").write_text(json.dumps(now))
     says("after it was stopped again")
     must("woken: it is not woken a second time", words() == [lead, lead], words())
-    must("woken: what the part said is in the swarm", [x["text"] for x in t.inbox()["said"]][-1] == "Part 1: after it was stopped again", t.inbox()["said"][-3:])
+    now = t.inbox()
+    now["cards"][-1]["delivery"] = {"state": "delivered"}
+    (t.home / "inbox.json").write_text(json.dumps(now))
+    watcher_says = f"import json, sys; sys.dont_write_bytecode = True; sys.path.insert(0, {str(PROGRAM.parent)!r}); import parts; from pathlib import Path; parts.to_main(Path({str(t.folder)!r}), 'msg_main', 'a branch has moved', print)"
+    env = first["env"] | {"PATH": f"{t.home / 'bin'}:{os.environ['PATH']}"}
+    done = subprocess.run([sys.executable, "-c", watcher_says], cwd=t.home, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    must("woken: not for what the watcher says", words() == [lead] * 3 and "said in the swarm" in done.stdout, (words(), done.stdout, done.stderr))
+    must("woken: what the part said is in the swarm", [x["text"] for x in t.inbox()["said"]][-2] == "Part 1: after it was stopped again", t.inbox()["said"][-3:])
 
 
 def agy_reports():
@@ -3195,15 +3202,15 @@ def agy_rules():
         must(f"rules, {name}: a call to the Inbox", [c for c in free if c.startswith("plannotator inbox call")], rules)
         # agy judges each command of a line by itself, and gets the line as the hook changed it. So the hook is asked for real.
         env = {"PATH": os.environ["PATH"], "HOME": str(t.home), "TOWPATH_SESSIONS": str(t.home / "asked/sessions")}   # its own notes, beside those of the home
-        for line in wanted:
-            must(f"rules, {name}: {line} asks", line in free, rules)
+        for line in (*wanted, "git push origin work"):   # agy asks about the last one, but not about what the hook puts before it
+            must(f"rules, {name}: {line} asks, or does not", (line in free) == (line in wanted), rules)
             event = {"conversationId": "c1", "lastUserInput": "/towpath-idea x", "toolCall": {"name": "run_command", "args": {"CommandLine": line, "Cwd": str(t.home)}}}
             said = subprocess.run([PROGRAM.parent / "agy-hook"], input=json.dumps(event), env=env | more, capture_output=True, text=True, timeout=60)
             put = json.loads(said.stdout)["overwrite"]["CommandLine"].removesuffix(line).rstrip("; ")
             must(f"rules, {name}: the hook puts nothing in front", put.startswith(". "), said.stdout)
             put = put.replace(str(t.home / "asked/sessions"), str(t.home / ".towpath/sessions"))
             must(f"rules, {name}: what the hook puts before {line} asks", put in free, (put, rules))
-        known = [*map(re.escape, wanted), r"plannotator inbox call\b[^;&|]*", r"\. " + re.escape(str(t.home / ".towpath/sessions-git-env-")) + r"\d+\.sh"]
+        known = [*map(re.escape, wanted), r"plannotator inbox call\b[^;&|]*", r"\. " + re.escape(str(t.home / ".towpath/sessions-git-env-")) + r"(push-)?\d+\.sh"]
         must(f"rules, {name}: something else asks no more", not [r for r in rules if r != "mcp(plannotator-inbox/*)" and not any(re.fullmatch(rf"command\({k}\)", r) for k in known)], rules)
     must("rules: they were written somewhere", files() == before, set(files()) ^ set(before))
     done = towpath(t, "--settings", "claude-code")
