@@ -58,4 +58,3 @@ The conversation of agy itself always stays: agy has no way to delete one. It op
 - **An agy that rests with a timer or a command of its own** counts as at rest: agy says nothing about that, where Claude Code does.
 - **A stopped main agent of agy** is not started again when a part says something to the lead. That is done for Claude Code only, and was not tried with agy.
 - **A model for each helper,** as `towpath.toml` names them for Claude Code. agy knows `inherit`, `flash` and `pro`.
-- **A large work with a part of each program,** run with real agents. Stand-ins try it, and the trial of 2026-12-26 had an agy lead and one agy part.

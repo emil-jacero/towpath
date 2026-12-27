@@ -122,7 +122,7 @@ The row of a part leaves the list when three things are true: the part is out or
 
 - **What the main thread names as the yes to the whole is not read.** `parts.py out approved=<id>` also takes a request for changes, or a verdict while other reviews are open. Only the guide says otherwise.
 - **A part that decides by itself can note its version as `approved` by mistake.** Then `parts.py check` no longer names it as unseen, and it can go out without the yes to the whole.
-- **Parts of hours or days** were never tried. Every trial had four parts of a few minutes.
+- **Parts of hours or days** were never tried. Every trial had a few parts, each of a few minutes.
 - **That a part waits for its turn, and that nobody saves a rule that approves,** is only said in the guides. No program checks it.
 - **A change by hand in an issue** can be lost when it falls into the same second as a write of the main agent. The history of the issue keeps it.
 - **An agent of a part has the rights that your own rules give,** in auto mode. Towpath does not narrow them for one part.
