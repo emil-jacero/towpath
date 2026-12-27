@@ -155,6 +155,8 @@ fcntl.flock(lock, fcntl.LOCK_EX)
 file = home / "claude.json"
 now = json.loads(file.read_text()) if file.exists() else {}
 option = lambda name: a[a.index(name) + 1] if name in a else None
+if a[0] == "--bg" and (home / "claude-no-bg").exists():
+    sys.exit("no session in the background now")
 if a[0] == "--bg":
     id = f"c{len(now) + 1}"
     now[id] = {"id": id, "kind": "background", "sessionId": f"own-{len(now) + 1}", "name": option("--name"), "status": "busy", "state": "working", "cwd": os.getcwd(), "words": a[-1], "mode": option("--permission-mode"),
@@ -2483,6 +2485,8 @@ while m := lines.get():
     method, id, params = m.get("method"), m.get("id"), m.get("params") or {}
     if method == "initialize":
         say({"id": id, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True, "sessionCapabilities": {"resume": {}}}}})
+    elif method == "session/new" and (home / "no-new").exists():
+        say({"id": id, "error": {"code": -32000, "message": "no new conversation"}})
     elif method == "session/new":
         with open(home / "agy-count", "a+") as f:
             fcntl.flock(f, fcntl.LOCK_EX)
@@ -2903,6 +2907,13 @@ def agy_listed():
 def agy_fails():
     """A turn that agy does not do loses nothing, and the main agent hears why. A part that cannot be woken is not said to work"""
     t = with_agy()
+    (t.home / "no-new").touch()
+    done = t.call("start", "1", "agent=antigravity")
+    must("agy: a start in which agy begins no conversation fails", done.returncode and "did not begin" in done.stderr, done.stdout + done.stderr)
+    (t.home / "no-new").unlink()
+    text = first_prompt(t, 1)["text"]
+    must("agy: after a start that failed, the first words are there twice", text.count("You do part 1 of") == 1, text)
+    t = with_agy()
     (t.home / "refuse").touch()
     first = first_prompt(t, 1)
     heard = lambda word: word in json.dumps(t.inbox()["said"])
@@ -2926,7 +2937,7 @@ def agy_fails():
     (t.home / "no-load").unlink()
     need("agy: it has ended", lambda: state_of(t, 1) == "stopped")
     text = first_prompt(t, 1)["text"]
-    must("agy: what waited for the agent before is lost", all(f"no agent got it. It may have been meant for the one before you: The main agent says: {word}" in text for word in ("with no guards", "once more")), text)
+    must("agy: what waited for the agent before is lost", all(f"look first whether it is done, wholly or in part. It may have been meant for the one before you: The main agent says: {word}" in text for word in ("with no guards", "once more")), text)
     must("agy: and the new one has one task", text.count("You do part 1 of") == 1, text)
 
 
@@ -2959,9 +2970,14 @@ def agy_change():
     (t.home / "no-load").touch()
     t.call("tell", "1", "keep-this")
     need("agy: it does not come back", lambda: state_of(t, 1) == "stopped")
+    (t.home / "claude-no-bg").touch()
+    done = t.call("start", "1", "agent=claude-code")
+    must("agy: the start of the Claude Code agent fails", done.returncode, done.stdout + done.stderr)
+    must("agy: a start of Claude Code that failed lost what waits", "keep-this" in (t.folder / "agents/1.queue").read_text(), t.folder)
+    (t.home / "claude-no-bg").unlink()
     t.ok("agy: the part to Claude Code", "start", "1", "agent=claude-code")
     said = list(t.claude().values())[-1]["words"]
-    must("agy: what waited for the agy agent does not reach the one of Claude Code", "may have been meant for the one before you: The main agent says: keep-this" in said and said.count("You do part 1 of") == 1, said)
+    must("agy: what waited for the agy agent does not reach the one of Claude Code", "look first whether it is done, wholly or in part. It may have been meant for the one before you: The main agent says: keep-this" in said and said.count("You do part 1 of") == 1, said)
     must("agy: the agy agent of the part still runs beside the new one", not running(first["agy"]) and not any(running(u["pid"]) for u in units(t).values()), units(t))
 
 

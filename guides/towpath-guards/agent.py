@@ -220,11 +220,12 @@ def take(main, n):
     return words
 
 
-BEFORE_YOU = "Before you started, this was said to this part, and no agent got it. It may have been meant for the one before you: "
+BEFORE_YOU = ("Said to this part before you started. As far as Towpath knows, no agent finished it, so look first whether it is done, wholly or in part. "
+              "It may have been meant for the one before you: ")
 
 
 def left_over(main, n):
-    """What waits that no agent of the part got, taken out of the queue and said so, for the next one. The first words of an
+    """What waits that no agent of the part is known to have finished, taken out of the queue and said so, for the next one. The first words of an
     earlier agent are not among it, as the next one gets its own"""
     return [w if w.startswith(BEFORE_YOU) else BEFORE_YOU + w for w in take(main, n) if not w.startswith(f"You do part {n} of ")]
 
@@ -377,7 +378,7 @@ class Antigravity:
 
     def going(self, id):
         """Only asked of one that has no conversations in the list, which none of agy is. A command that runs on in a terminal shows
-        on its screen, and screen_says counts it as work. Of an agent of the Inbox or of a part, no sign of one has been seen"""
+        on its screen, and screen_says counts it as work, unless it is the one that ends its own thread. Of an agent of the Inbox or of a part, no sign of one has been seen"""
         return False
 
     def unchecked(self, id):

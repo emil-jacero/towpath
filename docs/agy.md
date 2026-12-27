@@ -36,7 +36,7 @@ A part, or the lead of a [large work](large-work.md), can be `agy`. Say it in yo
 
 ## The end of a thread
 
-[What happens with each value of `archive`](configuration.md#the-end-of-a-thread-kind) is the same, and so is the rule for agents: one goes only when every thread that it worked on is archived, never one that is at work, the one that runs the end goes last, and the copies are made first. agy and Plannotator give fewer ways to remove one, so this is what it comes to:
+[What happens with each value of `archive`](configuration.md#the-end-of-a-thread-kind) is the same, and so is the rule for agents: one goes only when every thread that it worked on is archived, never one that is at work, and the copies are made first. The one that runs the end goes last, and is not asked whether it is at work: what it still runs ends with it. agy and Plannotator give fewer ways to remove one, so this is what it comes to:
 
 | The agy agent | What happens to it | At work means |
 | --- | --- | --- |
@@ -55,6 +55,6 @@ The conversation of agy itself always stays: agy has no way to delete one. It op
 
 ## Open points
 
-- **An agy of the Inbox or of a part that rests with a timer or a command of its own** counts as at rest. For a terminal of the overview, a command that runs on shows on its screen, and such a terminal stays. For an agent of the Inbox or of a part, Towpath looks at nothing that would show it, and whether agy tells it there was not tried. Of a terminal, one such command was seen, with agy 1.6.4; several and ended ones go by its release notes.
+- **An agy of the Inbox or of a part that rests with a timer or a command of its own** counts as at rest. For a terminal of the overview, a command that runs on shows on its screen, and such a terminal stays when another agent ends the thread. One that ends its own thread, the usual case in Ship, is closed with what it still runs, as for Claude Code. For an agent of the Inbox or of a part, Towpath looks at nothing that would show it, and whether agy tells it there was not tried. Of a terminal, one such command was seen, with agy 1.6.4; several and ended ones go by its release notes.
 - **A stopped main agent of agy** is not started again when a part says something to the lead. That is done for Claude Code only, and was not tried with agy.
 - **A model for each helper,** as `towpath.toml` names them for Claude Code. agy knows `inherit`, `flash` and `pro`.
