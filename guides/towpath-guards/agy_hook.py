@@ -111,12 +111,11 @@ def unhooked(command):
     return next((command.removeprefix(p) for p in (prefix(), prefix(push=True)) if command.startswith(p)), command)
 
 
-# Where agy does not say whether a command runs in its sandbox, the command finds out: the git in there does not know the word
-OLD_GIT = """git hook list pre-push > /dev/null 2>&1
-if [ $? = 129 ]; then
+# Where agy does not say whether a command runs in its sandbox, the command finds out: only a git that asks can list who it asks
+OLD_GIT = """case $(git hook -h 2>&1) in *"git hook list"*) ;; *)
   echo 'Towpath stopped this command before any of it ran: it holds a push, and the git in here does not ask Towpath, as in the sandbox of agy. Run the push in a command of its own with BypassSandbox true.' >&2
-  exit 1
-fi
+  exit 1;;
+esac
 """
 
 

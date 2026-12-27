@@ -621,10 +621,11 @@ def agy_sandbox(top):
         put = a.hook(command)["overwrite"]["CommandLine"]
         inside = a.at / "inside"
         inside.mkdir(exist_ok=True)
-        (inside / "git").write_text(f"#!/bin/sh\n[ \"$1\" != hook ] || {{ echo \"git: 'hook' is not a git command.\" >&2; exit 129; }}\necho \"$@\" >> {a.at}/old-git\n")
+        (inside / "git").write_text(f"#!/bin/sh\n[ \"$1\" != hook ] || {{ echo \"git: 'hook' is not a git command.\" >&2; exit $OLD; }}\necho \"$@\" >> {a.at}/old-git\n")
         (inside / "git").chmod(0o755)
-        said = sh(a.at / "project", put, a.who("c1", None) | {"PATH": f"{inside}:{a.env['PATH']}"}, good=False)
-        check("BypassSandbox" in said and not (a.at / "old-git").exists(), "it ran in the sandbox:", command, said)
+        for old in ("1", "129"):   # one that knows no hooks at all, and one that cannot list them
+            said = sh(a.at / "project", put, a.who("c1", None) | {"PATH": f"{inside}:{a.env['PATH']}", "OLD": old}, good=False)
+            check("BypassSandbox" in said and not (a.at / "old-git").exists(), "it ran in the sandbox:", command, said)
     for command in ("grep -rn push .", "git stash push -m x", "git log --grep=push", "ls"):
         answer = a.hook(command)
         check(answer["decision"] == "allow", "refused, although it pushes nothing:", command, answer)
