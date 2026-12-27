@@ -21,6 +21,26 @@ PROGRAMS = ("repo.py", "parts.py", "archive.py")
 CHANGES = ("push_files", "create_or_update_file", "delete_file", "create_release")   # tools of a server of GitHub
 
 
+def hook_entry(folder):
+    """What Towpath puts into agy's hooks.json, under `towpath`, for the guards in this folder"""
+    hook = {"type": "command", "command": shlex.quote(f"{folder}/agy-hook"), "timeout": 30}
+    return {"PreToolUse": [{"matcher": "run_command|call_mcp_tool|invoke_subagent|manage_task", "hooks": [hook]}]}
+
+
+def unguarded():
+    """One line about why agy is not guarded as `towpath install` leaves it, else None. It looks where `towpath check` looks: agy's
+    hooks.json, and the programs that the hook there runs"""
+    folder = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "skills/towpath-guards"
+    hooks = Path.home() / ".gemini/config/hooks.json"
+    try:
+        there = json.loads(hooks.read_text())["towpath"]
+    except (OSError, ValueError, KeyError, TypeError):
+        there = None
+    runs = ("agy-hook", "agy_hook.py", "leave-to-person.py", "keep-work.sh", "pre-push.py", "repo.py")
+    if there != hook_entry(folder) or not all((folder / name).is_file() for name in runs) or not os.access(folder / "agy-hook", os.X_OK):
+        return "Towpath's guards for agy are not there as they should be, so Towpath does not start agy. To put them back: towpath install"
+
+
 def runs_towpath(command):
     """Whether the command runs a program of towpath-guards. Reading one is no such thing"""
     for segment in re.split(r"[\n;&|()]", command):

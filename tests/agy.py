@@ -106,6 +106,10 @@ class Caller:
         (self.at / "bin/agy").write_text(STAND_IN)
         (self.at / "bin/agy").chmod(0o755)
         env = {"PATH": f"{self.at}/bin:{os.environ['PATH']}", "HOME": str(self.at), "LANG": "C.UTF-8", "STAND": str(self.at), "HOW": how, "KEPT": "as it was", "GUARDS": str(PROGRAM.parent), "PYTHONDONTWRITEBYTECODE": "1"}
+        env["CLAUDE_CONFIG_DIR"] = str(self.at / "claude")
+        repo = PROGRAM.parent.parent.parent
+        subprocess.run([repo / "installer/guides", self.at / "claude/skills"], env=env, check=True, capture_output=True)
+        subprocess.run([repo / "installer/settings", self.at / ".gemini/config/hooks.json", "agy", "put", self.at / "claude/skills/towpath-guards"], env=env, check=True)
         self.process = subprocess.Popen([str(PROGRAM), *(words or ["acp"])], cwd=self.at, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.sent, self.got, self.lines = [], [], queue.Queue()
         threading.Thread(target=lambda: [self.lines.put(l.decode()) for l in self.process.stdout], daemon=True).start()
@@ -281,11 +285,32 @@ def card_shows_the_command(c):
     c.answer(2)
 
 
+def no_guards(c):
+    """With Towpath's guards for agy not there, no session is opened and agy gets no words, and the caller hears why"""
+    c.ask(0, "initialize", protocolVersion=1)
+    hooks = c.at / ".gemini/config/hooks.json"
+    whole = hooks.read_text()
+
+    def refused(id, method):
+        said = c.ask(id, method, sessionId="from-before", cwd=str(c.at))
+        assert "towpath install" in said.get("error", {}).get("message", "") and "\n" not in said["error"]["message"], (method, said)
+
+    hooks.write_text("{}")
+    for n, method in enumerate(("session/new", "session/load", "session/resume", "session/prompt"), 1):
+        refused(n, method)
+    hooks.write_text(whole)
+    (c.at / "claude/skills/towpath-guards/agy-hook").rename(c.at / "gone")
+    refused(5, "session/new")
+    assert [json.loads(l)["method"] for l in c.heard()] == ["initialize"], c.heard()
+    (c.at / "gone").rename(c.at / "claude/skills/towpath-guards/agy-hook")
+    assert c.ask(6, "session/new", cwd=str(c.at))["result"] == {"sessionId": "made-by-agy"}
+
+
 def one_inbox_server(c):
     """Where agy's own settings name the Inbox server, the caller's copy of it is left out, so that agy does not have it twice.
     It stays when those settings name something else, have it switched off, or agy does not have the variables of the caller's copy"""
     config = c.at / ".gemini/config/mcp_config.json"
-    config.parent.mkdir(parents=True)
+    config.parent.mkdir(parents=True, exist_ok=True)
     own = {"command": "/somewhere/plannotator", "args": ["inbox", "mcp"]}
     other = {"name": "other", "command": "x", "args": [], "env": []}
     box = lambda value: {"name": "plannotator-inbox", "command": "/somewhere/plannotator", "args": ["inbox", "mcp"], "env": [{"name": "KEPT", "value": value}]}
@@ -299,7 +324,7 @@ def one_inbox_server(c):
             assert [s["name"] for s in got["mcpServers"]] == left and got["cwd"] == str(c.at), (entry, value, got)
 
 
-CHECKS = [(one_inbox_server, {}), (card_shows_the_command, {}), (a_new_session, {}), (a_loaded_session, {}), (a_resumed_session, {}), (mode_refused, {"how": "refuses"}), (no_session, {"how": "no-session"}),
+CHECKS = [(no_guards, {}), (one_inbox_server, {}), (card_shows_the_command, {}), (a_new_session, {}), (a_loaded_session, {}), (a_resumed_session, {}), (mode_refused, {"how": "refuses"}), (no_session, {"how": "no-session"}),
           (a_long_line, {}), (agy_ends, {}), (caller_leaves, {}), (stopped, {"how": "stays"}), (other_words, {})]
 
 

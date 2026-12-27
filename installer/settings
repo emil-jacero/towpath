@@ -43,8 +43,10 @@ if does == "agy":
     if rest[0] == "drop":
         data.pop("towpath", None)
     else:
-        hook = {"type": "command", "command": shlex.quote(rest[1] + "/agy-hook"), "timeout": 30}
-        entry = {"PreToolUse": [{"matcher": "run_command|call_mcp_tool|invoke_subagent|manage_task", "hooks": [hook]}]}
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "guides/towpath-guards"))
+        from agy_hook import hook_entry   # also `towpath agents --ready` asks for this entry
+        entry = hook_entry(rest[1])
         if rest[0] == "has":
             sys.exit(data.get("towpath") != entry)
         data["towpath"] = entry

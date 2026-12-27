@@ -10,6 +10,8 @@
 Plannotator starts `agy acp` and sets no mode, and there agy asks before each command. So the answer about a new, loaded or
 resumed session waits here until agy took the mode. When agy refuses it or says nothing, the answer goes on all the same:
 then agy asks before each command, which is a nuisance and no danger.
+
+With Towpath's guards for agy not there, no session is opened and no words are handed on: the caller gets the reason as an error.
 """
 import ctypes
 import json
@@ -23,9 +25,10 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from agy_hook import unhooked   # noqa: E402
+from agy_hook import unguarded, unhooked   # noqa: E402
 
 OPENS = ("session/new", "session/load", "session/resume")
+RUNS = (*OPENS, "session/prompt")   # none of these reaches agy while its guards are not there
 MODE_WAITS = 10   # seconds for agy to take the mode
 ENDS = 3          # seconds for agy to end by itself, before it is made to
 THREADS = Path.home() / ".towpath/threads"   # not all of ~/.towpath: what the person allowed stands there too
@@ -114,6 +117,9 @@ class Between:
         try:
             for line in sys.stdin.buffer:
                 m = message(line)
+                if m.get("method") in RUNS and (why := unguarded()):   # said as agy says a fault, so the Inbox shows it
+                    self.caller(json.dumps({"jsonrpc": "2.0", "id": m.get("id"), "error": {"code": -32603, "message": why}}).encode() + b"\n")
+                    continue
                 if m.get("method") in OPENS:
                     self.opens[m.get("id")] = (m.get("params") or {}).get("sessionId")
                     if changed := once(m):

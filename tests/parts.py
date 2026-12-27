@@ -2552,11 +2552,18 @@ def with_agy():
         (t.home / at).mkdir(parents=True)
     (t.home / ".local/bin/towpath-agy").symlink_to(t.home / "bin/towpath-agy")
     (t.home / ".claude/skills/towpath-guards").symlink_to(PROGRAM.parent)
+    guards(t)
     t.repos("greeter", "page", "bot")
     t.more = {"TOWPATH_ASKS": "0.1", "PLANNOTATOR_LAUNCH_KEY": "k", "PLANNOTATOR_LAUNCH": "lch_x"}
     t.inbox(swarm=True)
     t.ok("make", "make", str(t.home / "text.md"), "approved=msg_yes")
     return t
+
+
+def guards(t):
+    """Puts Towpath's hook before the commands of agy, as the installer does"""
+    env = {"PATH": os.environ["PATH"], "HOME": str(t.home), "PYTHONDONTWRITEBYTECODE": "1"}
+    subprocess.run([REPO / "installer/settings", t.home / ".gemini/config/hooks.json", "agy", "put", t.home / ".claude/skills/towpath-guards"], env=env, check=True)
 
 
 def noted(t, name):
@@ -2861,11 +2868,13 @@ def agy_listed():
     for name, program_, n, state in (("greetings-1", "antigravity", 1, "working"), ("greetings-3", "claude-code", 3, "working"), ("farewells-1", "claude-code", 1, "working")):
         a = all.get(name, {})
         tree = t.space / ".towpath" / name.rpartition("-")[0] / str(n) / {1: "greeter", 3: "bot"}[n]
-        must(f"agents: the form of {name}", set(a) == {"id", "program", "session", "folder", "thread", "part", "state"} and (a["program"], a["part"], a["state"]) == (program_, n, state)
+        must(f"agents: the form of {name}", set(a) == {"id", "program", "session", "folder", "thread", "part", "state", "inbox"} and (a["program"], a["part"], a["state"]) == (program_, n, state)
              and a["thread"] == str(threads / ("greeter" if n == 1 else "bot") / name) and a["folder"] in (str(tree), str(t.space.resolve())), a)
     agy, other = all.get("greetings-1", {}), all.get("greetings-3", {})
     must("agents: the id and conversation of the agy part", agy.get("session") == first["session"] and str(agy.get("id", "")).removesuffix(".service") in units(t), (agy, units(t)))
     must("agents: the id and session of the Claude Code part", other.get("id") in claude and other.get("session") == claude.get(other.get("id"), {}).get("sessionId"), (other, claude))
+    must("agents: the name under which the swarm knows the agy part", agy.get("inbox") == first["env"].get("PLANNOTATOR_ANTIGRAVITY_SESSION") != agy.get("session"), (agy, first["env"]))
+    must("agents: and the Claude Code part", other.get("inbox") == other.get("session"), other)
     plain = towpath(t)
     must("agents: without --json", plain.returncode == 0 and all and {a["id"] for a in all.values()} <= set(re.findall(r"[\w.@-]+", plain.stdout)), plain.stdout + plain.stderr)
     # --stop takes only an agy part of Towpath
@@ -2895,6 +2904,11 @@ def agy_fails():
     need("agy: rests", lambda: state_of(t, 1) == "idle")
     towpath(t, "--stop", listed(t)["greetings-1"]["id"])
     need("agy: stopped", lambda: state_of(t, 1) == "stopped")
+    (t.home / ".gemini/config/hooks.json").write_text("{}")
+    before = len(prompts(t))
+    done = t.call("tell", "1", "with no guards")
+    must("agy: a part that has no guards is started again", "towpath install" in (done.stdout + done.stderr) and "Traceback" not in done.stderr and len(prompts(t)) == before and state_of(t, 1) == "stopped", done.stdout + done.stderr)
+    guards(t)
     (t.home / "no-load").touch()
     done = t.call("tell", "1", "once more")
     must("agy: a part that does not start again is said to work", "does not start again" in (done.stdout + done.stderr).lower(), done.stdout + done.stderr)
@@ -2933,6 +2947,15 @@ def agy_missing():
     (t.home / "agy-version").write_text("1.10.0")
     done = towpath(t, "--ready", "antigravity")
     must("agents: a newer agy is ready", done.returncode == 0, done.stdout + done.stderr)
+    (t.home / ".gemini/config/hooks.json").write_text("{}")
+    line = not_ready("its guards are gone")
+    must("agents: what puts the guards back is named", "towpath install" in line, line)
+    done = t.call("start", "1", "agent=antigravity")
+    must("agents: start with no guards", done.returncode and line in done.stderr and "Traceback" not in done.stderr, (done.stdout, done.stderr))
+    must("agents: and nothing began then", not units(t) and not (t.space / ".towpath").exists() and t.state() == before, units(t))
+    guards(t)
+    done = towpath(t, "--ready", "antigravity")
+    must("agents: with the guards back it is ready", done.returncode == 0, done.stdout + done.stderr)
     (t.home / "bin/agy").unlink()
     path = ":".join([str(t.home / "bin"), *(d for d in os.environ["PATH"].split(":") if d and not Path(d, "agy").exists())])
     not_ready("not installed", path)

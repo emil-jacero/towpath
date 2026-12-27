@@ -29,6 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
 import repo  # noqa: E402
+from agy_hook import unguarded  # noqa: E402
 from repo import Stop  # noqa: E402
 
 ASKS = Path(__file__).resolve().parent / "permission.py"
@@ -312,13 +313,17 @@ class Antigravity:
         numbers = lambda text: [int(x) for x in text.split(".")]
         if not version or numbers(version[0]) < numbers(AGY_MIN):
             raise Stop(f"agy is {version[0] if version else 'of an unknown version'}, and Towpath needs {AGY_MIN} or newer")
+        if why := unguarded():
+            raise Stop(why)
         if command(program, "login", "--status", check=False).returncode:
             raise Stop("agy is not signed in: run `agy login`")
 
     def run(self, unit):
         """Starts the unit that holds the agent, or starts it again"""
+        if why := unguarded():
+            raise Stop(why)
         now = state_of(unit)
-        env = {k: v for k, v in os.environ.items() if (k in ("HOME", "PATH", "LANG") or k.startswith(("PLANNOTATOR_", "TOWPATH_"))) and not OF_THE_CALLER.fullmatch(k) and not SECRET.search(k)}
+        env = {k: v for k, v in os.environ.items() if (k in ("HOME", "PATH", "LANG", "CLAUDE_CONFIG_DIR") or k.startswith(("PLANNOTATOR_", "TOWPATH_"))) and not OF_THE_CALLER.fullmatch(k) and not SECRET.search(k)}
         words = [sys.executable, Path(__file__).resolve().parent / "agy.py", "part", now["main"], now["part"], unit]
         words += [w for option, value in (("--resume", now.get("session")), ("--model", now.get("model")), ("--effort", now.get("effort"))) if value for w in (option, value)]
         keep(unit, state="working", open=False, removed=False)
@@ -479,9 +484,9 @@ def listed():
         except Stop as e:
             print(f"The agents of {kind} cannot be listed: {e}", file=sys.stderr)
             continue
-        known |= {id: (sessions.get(id), "idle" if state == "gone" else state) for id, state in states.items()}
-    return [{"id": id, "program": program_of(id), "session": known[id][0], "folder": mine.get("tree"), "thread": mine.get("folder"), "part": n, "state": known[id][1]}
-            for n, mine, id in found if id in known]
+        known |= {id: (sessions.get(id), "idle" if state == "gone" else state, KINDS[kind].known_as(id) or sessions.get(id)) for id, state in states.items()}
+    return [{"id": id, "program": program_of(id), "session": known[id][0], "folder": mine.get("tree"), "thread": mine.get("folder"), "part": n, "state": known[id][1],
+             "inbox": known[id][2]} for n, mine, id in found if id in known]
 
 
 def main(words):
