@@ -10,7 +10,7 @@ It lists what it will do and waits for your yes. It asks for no administrator pa
 
 ## What it needs
 
-Linux with systemd on an Intel or AMD processor, Docker that you may use without a password, and Claude Code, git, jq, python3, gh, curl and flock. `~/.local/bin` must be in your PATH. The lowest versions stand in [`installer/versions`](../installer/versions). It names what is missing or too old, and changes nothing then. With a git before 2.54 it installs and says so: a session of Towpath cannot push then.
+Linux with systemd on an Intel or AMD processor, Docker that you may use without a password, and Claude Code, git, jq, python3, gh, curl and flock. Antigravity (`agy`) is not needed. `~/.local/bin` must be in your PATH. The lowest versions stand in [`installer/versions`](../installer/versions). It names what is missing or too old, and changes nothing then. With a git before 2.54 it installs and says so: a session of Towpath cannot push then.
 
 ## The commands
 
@@ -21,7 +21,7 @@ Linux with systemd on an Intel or AMD processor, Docker that you may use without
 | `towpath check --short` | One line when a version or a switch has moved, else nothing. Each phase runs it when it opens a thread | always 0 |
 | `towpath check --newer` | One line when the main branch of Towpath has something newer than your clone, else nothing. It asks the server and changes nothing. `/towpath-setup` runs it | 0, or 1 when the server does not answer |
 | `towpath update` | Brings the clone to the branch main in its newest state, and installs that. Refuses when the clone has changes of its own | as `install` |
-| `towpath remove` | Takes away the guides, the guards with their entries in the settings, and the command. Restart sessions of Towpath that are still open: they stop at every command. Plannotator, your messages and your threads stay | as `install` |
+| `towpath remove` | Takes away the guides, the guards with their entries in the settings, and the command. Restart sessions of Towpath that are still open: they stop at every command. Sessions of agy do not stop: they go on with no guard, so close them. The agents that Towpath started for parts with agy are stopped. Plannotator, your messages and your threads stay | as `install` |
 
 Run `install` in a terminal, and `update` too when it brings a new Plannotator: they restart it, and refuse when its Run button starts them. An update of the guides alone also works from the button. `install`, `update` and `remove` take `--yes`, for a run without a terminal. The command uses the clone that you installed from, so keep it where it is. `./install.sh <folder>` copies only the guides into a folder, and their helper into `agents` beside it, and `./install.sh --remove <folder>` takes them out again.
 
@@ -46,6 +46,17 @@ Your messages stay in `~/.plannotator`. Before Plannotator changes its version t
 
 **The price of the lock on Plannotator:** it makes no share links, reaches no phone outside your tailnet, and reads web pages itself instead of through the service Jina.
 
+### Where agy is installed
+
+| Where | What |
+| --- | --- |
+| `~/.gemini/config/skills` and `~/.gemini/config/agents` | The guides and the helper type |
+| `~/.gemini/config/hooks.json` | An entry `towpath`: its guards are asked before a command, words typed into a running one, a tool of a server and a helper. Your other hooks stay |
+| `~/.gemini/config/mcp_config.json` | An entry `plannotator-inbox`, when you have none. It is how `agy` in a terminal reaches the Inbox |
+| `~/.local/bin/towpath-agy` | The program that Plannotator runs in place of `agy` |
+
+A Plannotator that runs without knowing of `agy` is started again. `towpath remove` takes all of this out. **The usage reports of an `agy` that you start yourself stay on:** switch them off in its settings. The agents that the Inbox starts have them off. When `agy` comes later, `towpath check` says so and `towpath install` adds it.
+
 ## How it is made
 
 ```mermaid
@@ -65,7 +76,7 @@ flowchart LR
 
 | Part | File | What it knows |
 | --- | --- | --- |
-| **File of versions** | `installer/versions` | The versions and checksums. No other file names one |
+| **File of versions** | `installer/versions` | The versions and checksums. Only `agent.py` names one of them again, the oldest agy that can do a part, and a test holds the two together |
 | **The command** | `installer/towpath` | Where each thing lies. Each part has a question, "is it as wanted?", and an action that runs only when the answer is no |
 | **Image** | `installer/image/Dockerfile` | Nothing of Towpath, and not the version: that is handed in |
 | **Way out** | `installer/image/outside` | It stands in for `bash`, `claude`, `gh`, `xdg-open` and others, and runs them on the computer |

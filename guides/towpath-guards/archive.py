@@ -10,7 +10,8 @@
               all where it is, and with no press their answer is awaited, so that a later thread sees it too
         no    leaves the conversation where it is, as without --archive
         What the person wrote and no agent has read or answered is printed first. Then the conversation stays, whatever counts
-        An agent goes only when every thread that it worked on is archived. It goes last, with `claude rm` and no flag
+        An agent goes only when every thread that it worked on is archived. The one that runs this goes last. One of Claude
+        Code goes with `claude rm` and no flag. One of agy is stopped, and goes off the list that has it, as far as that can be
         In the main thread of a large work, all of this counts for the threads of its parts too
   … --row
         the conversation is the row of a part of a larger work: it stays while it is unread, and no agent is removed
@@ -22,8 +23,9 @@
         that is not closed, to finish it and close it. The same is done at the end of every run with --thread
 
 When a copy fails, the conversation stays. Words of the person are shown to you and never weighed here. A copy is never
-replaced by one that lacks something: then the earlier one stays beside it. No message and no session is deleted. An agent
-that is taken off the list loses its own worktree, and only when nothing in it is unsaved. The session that runs this is
+replaced by one that lacks something: then the earlier one stays beside it. No message and no session is deleted, not at
+Claude Code, not at agy and not in the Inbox. An agent
+of Claude Code that is taken off the list loses its own worktree, and only when nothing in it is unsaved. The session that runs this is
 copied up to that moment.
 """
 import contextlib
@@ -48,12 +50,13 @@ from repo import Stop
 
 SESSIONS = Path(os.environ.get("TOWPATH_SESSIONS") or repo.ROOT / "sessions")
 CLAUDE = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+AGY = Path.home() / ".gemini/antigravity-cli/brain"   # a folder for each conversation of agy
 WAITING = repo.ROOT / "to-archive"
 MERGED = repo.ROOT / "merged"   # for the conversation of each merged thread that was left alone, what was done about it
 AFTER = repo.ROOT / "after-the-end"   # for each archived conversation, up to where the words in it were looked at
 AGAIN = repo.ROOT / "to-remove"   # the archived conversations whose agent was at work when it was to go
 INBOX = Path(os.environ.get("PLANNOTATOR_DATA_DIR") or Path.home() / ".plannotator") / "inbox"   # read for what is typed and not sent
-RUNNING = os.environ.get("CLAUDE_CODE_SESSION_ID")
+RUNNING = repo.session()
 STRANGE = (KeyError, TypeError, IndexError, AttributeError, ValueError)   # an answer of the Inbox in a shape that is not known here
 LONG = 2000   # so many letters of one message are printed
 CARD = ("Archive and close", "Keep")   # the choices of the card that asks what becomes of a finished thread
@@ -105,9 +108,19 @@ def noted_for(thread):
     return {name for name, threads in notes().items() if os.path.realpath(thread.at) in threads}
 
 
-def writers(messages):
-    """The sessions of Claude Code that wrote in a conversation"""
-    return {name for m in messages if m["author"].get("host") == "claude-code" and re.fullmatch(r"[\w-]+", name := m["author"].get("session") or "")}
+def writers(there):
+    """The sessions that wrote in a conversation of the Inbox: of Claude Code, and conversations of agy. The Inbox knows an agent of
+    agy by a name of its own, and only the message that started the agent says which conversation of agy that is"""
+    messages = [*there.messages, *there.records.values()]
+    started = {m["launch"].get("session"): m["launch"].get("session_ref") for m in messages if (m.get("launch") or {}).get("agent") == "antigravity"}
+    found = set()
+    for author in (m["author"] for m in messages):
+        host, name = author.get("host"), author.get("session") or ""
+        if host == "antigravity":
+            name = started.get(name) or (name if re.fullmatch(r"[\w-]+", name) and (AGY / name).is_dir() else "")
+        if host in ("claude-code", "antigravity") and re.fullmatch(r"[\w-]+", name):
+            found.add(name)
+    return found
 
 
 def is_there(path):
@@ -118,12 +131,47 @@ def is_there(path):
         return False
 
 
+def copy_conversation(name, saved):
+    """What copy_session does, for a conversation of agy: one file holds what was said"""
+    log = lambda conversation: AGY / conversation / ".system_generated/logs/transcript.jsonl"
+    helpers = SESSIONS.with_name(SESSIONS.name + "-helpers") / name   # as agy's hook noted them
+    count, wrong = 0, []
+    try:
+        if is_there(log(name)):
+            copy(log(name), saved / f"{name}.jsonl")
+            count = 1
+    except OSError as e:
+        return 0, False, [f"{log(name)}: {e.strerror or e}"]
+    for helper in helpers.read_text().split() if helpers.is_file() else []:
+        try:
+            if re.fullmatch(r"[\w-]+", helper) and is_there(log(helper)):
+                copy(log(helper), saved / name / f"{helper}.jsonl")
+                count += 1
+        except OSError as e:
+            wrong.append(f"{log(helper)}: {e.strerror or e}")
+    if count:
+        return count, True, wrong
+    return 0, False, [f"the session {name}: it runs this, and {log(name)} is not there"] if name == RUNNING else []
+
+
+def is_agys(name):
+    """Whether the session is a conversation of agy. One that cannot be looked at counts as one, so that it is named"""
+    try:
+        return is_there(AGY / name)
+    except OSError:
+        return True
+
+
 def copy_session(name, saved):
     """Copies one session with its helpers and outputs. Gives back how many files, whether its main file was there, and what went wrong"""
+    if is_agys(name):
+        return copy_conversation(name, saved)
     wrong, count, places, main = [], 0, [], False
     fault = lambda e: wrong.append(f"{e.filename}: {e.strerror or e}")
     try:
         folders = sorted(p for p in CLAUDE.iterdir() if p.is_dir())
+    except FileNotFoundError:   # only agy ran here so far
+        folders = []
     except OSError as e:
         return 0, False, [f"the session {name}: {e.filename}: {e.strerror}"]
     for folder in folders:   # a folder that cannot be looked into may hold it, and that is no session that is gone
@@ -234,8 +282,10 @@ class Conversation:
             self.asked += sum(q["state"] == "open" and is_card(q) for m in whole if m["id"] in self.ids[:max(self.closing, 0)] and m["author"]["kind"] == "agent" for q in m.get("questions") or [])
             # A reply that only presses a card says nothing that an agent has to read. A note on the card, or words in place
             # of a choice, are words like any other
-            replies = {q.get("sent_reply_id") for m in whole for q in m.get("questions") or [] if is_card(q) and only_picked(q)}
-            replies -= {q.get("sent_reply_id") for m in whole for q in m.get("questions") or [] if not (is_card(q) and only_picked(q))}
+            # The same holds for a pick on a card with which agy asks for a permission: its program has read that one
+            picks_only = lambda m, q: (is_card(q) or (m["author"].get("session") or "").startswith("perm:")) and only_picked(q)
+            replies = {q.get("sent_reply_id") for m in whole for q in m.get("questions") or [] if picks_only(m, q)}
+            replies -= {q.get("sent_reply_id") for m in whole for q in m.get("questions") or [] if not picks_only(m, q)}
             self.presses = {m["id"] for m in whole if m["id"] in replies and not m.get("attachments") and re.match(r"Answered [^\n]*\.\s*\n## Answers to your questions", m.get("body") or "")}
             # What they write after the press, or with none after the wake for a merge, takes that yes back until an agent has said
             # that it needs nothing
@@ -386,7 +436,7 @@ def gather(thread, there):
             print(f"Copied: {copy_files(there, records, saved)} files of the conversation")
         except (Stop, OSError, *STRANGE) as e:
             wrong.append(f"the messages: {e}")
-        sessions |= writers(there.messages)
+        sessions |= writers(there)
     for session in sorted(sessions):
         count, main, bad = copy_session(session, saved)
         wrong += bad
@@ -394,7 +444,7 @@ def gather(thread, there):
             print(f"Copied: the session {session}, {count} files")
         elif not bad:
             kept = (saved / f"{session}.jsonl").exists()
-            print(f"Claude Code has deleted the session {session}. " + ("The earlier copy stays" if kept else "There is no copy of it") + (f". Copied: {count} files of its helpers and outputs, which were left" if count else ""))
+            print(f"{'agy' if is_agys(session) else 'Claude Code'} has deleted the session {session}. " + ("The earlier copy stays" if kept else "There is no copy of it") + (f". Copied: {count} files of its helpers and outputs, which were left" if count else ""))
     if not sessions:
         print("No session is known that worked on this thread, so none was copied")
     return wrong
@@ -402,7 +452,7 @@ def gather(thread, there):
 
 def belongs(thread, there):
     """Whether the conversation is the one of the thread. A wrong id would archive another one"""
-    wrote, noted = writers(there.messages), notes()
+    wrote, noted = writers(there), notes()
     if wrote & noted_for(thread) or of_a_part(thread) == there.id:
         return True   # else the names have to do, as for a thread from before the notes
     return not any(noted.get(name) for name in wrote) and there.about.get("name") == thread.at.name and there.about.get("project") == thread.at.parent.name
@@ -488,15 +538,146 @@ def put_away(there):
 
 # ---- the agents of a thread that is archived
 
+def is_its(listed, session):
+    """Whether an agent has this session. One of agy names all of its conversations. One of Claude Code goes on under another
+    session after /clear, and keeps the id of its first"""
+    if "sessions" in listed:
+        return session in listed["sessions"]
+    return session == listed.get("sessionId") or session.startswith(listed["id"] + "-")
+
+
 def noted_by(listed, noted):
-    """The threads that are noted for an agent. After /clear it goes on under another session, and keeps the id of its first"""
-    return set().union(*(threads for session, threads in noted.items() if session == listed.get("sessionId") or session.startswith(listed["id"] + "-")), set())
+    """The threads that are noted for an agent"""
+    return set().union(*(threads for session, threads in noted.items() if is_its(listed, session)), set())
 
 
 def at_work(listed):
     """Whether an agent works, waits for a permission, or runs and has something of its own going on"""
     status = listed.get("status")
-    return status in ("busy", "waiting") or bool(status) and agent.of().going(listed["id"])
+    return status in ("busy", "waiting") or bool(status) and "sessions" not in listed and agent.of().going(listed["id"])
+
+
+def agents_of(sessions, conversations, claude=lambda: agent.of().all()):
+    """The agents that can have one of these sessions, of Claude Code and of agy, and why a list of them cannot be read.
+    `conversations` are of the Inbox: who was started there for agy stands in them"""
+    found, faults = [], []
+    agys = {session for session in sessions if is_agys(session)}
+    lists = [("Claude Code", claude)] if not sessions or sessions - agys else []
+    if agys:
+        lists += [("agy", lambda: agent.of("antigravity").listed()), ("agy in the Inbox", lambda: of_the_inbox(agys, conversations))]
+    for program, listed in lists:
+        try:
+            found += listed().values()
+        except (Stop, OSError, *STRANGE) as e:
+            faults.append(f"the list of {program} cannot be read: {e}")
+    return found, faults
+
+
+# ---- the agents of agy that the Inbox started. The Inbox alone knows them, and can stop one. It takes none off its list, but
+# it lists none whose conversation is archived, and its program goes on all the same
+
+def rows_of_the_inbox():
+    return {row["id"]: row for row in inbox("agents", "list", "--json", "--all")["agents"] if row.get("host") == "antigravity"}
+
+
+def does(row):
+    """What the Inbox says that an agent does: nothing to stop, at work, or at rest. Its state "waiting" says that a conversation
+    of it waits for the person, such as with an unread answer, and that is rest"""
+    can = row.get("can") or []
+    # While it waits for a permission inside a turn, the Inbox offers no stop at all: `run` says that the turn goes on
+    turn = row.get("run") not in (None, "stopped") and "try_again" not in can
+    if row.get("state") == "working" or row.get("blocked") or turn:
+        return "busy"
+    return "idle" if "stop" in can else None
+
+
+def of_the_inbox(sessions, conversations):
+    """Those of the Inbox that have one of these conversations of agy, in the shape of `claude agents`. Only the message that
+    started one says which conversation it has. One of an archived conversation is in no list, so its status is not known here"""
+    rows, found = rows_of_the_inbox(), {}
+    for place in dict.fromkeys([*conversations, *(row["thread"]["id"] for row in rows.values() if row.get("thread"))]):
+        try:
+            id = inbox("threads", "show", place, "--json")["thread"]["id"]
+            messages = inbox("call", "read_thread", json.dumps({"thread_id": id, "format": "full"}))["thread"]["messages"]
+        except Stop as e:
+            if "thread_not_found" in str(e):
+                continue
+            raise
+        for launch in (m.get("launch") or {} for m in messages):
+            if launch.get("agent") == "antigravity" and launch.get("id") and launch.get("session_ref") in sessions:
+                row = rows.get(launch["id"])
+                found[launch["id"]] = {"id": launch["id"], "where": "inbox", "kind": "background", "sessions": {launch["session_ref"]},
+                                       "writer": launch.get("session"), "conversation": id, "status": row and does(row)}
+    return found
+
+
+def hidden(conversation):
+    return inbox("threads", "show", conversation, "--json")["thread"]["state"] == "archived"
+
+
+def stop_and_put_back(id, conversation, own):
+    """Stops an agent that the Inbox started. One of an archived conversation can be reached only while that is out of the archive,
+    so it is taken out for this and put back. Gives back nothing when it was done, else why not"""
+    out = False
+    try:
+        try:
+            row = rows_of_the_inbox().get(id)
+            if not row and hidden(conversation):
+                inbox("threads", "unarchive", conversation, "--json")
+                out, row = True, rows_of_the_inbox().get(id)
+            if row and not own and does(row) == "busy":
+                return agent.AT_WORK
+            if row and "stop" in (row.get("can") or []):
+                inbox("agents", "stop", id, "--json")
+        finally:
+            if out:
+                put_back(conversation)
+    except (Stop, *STRANGE) as e:
+        return str(e) or type(e).__name__
+
+
+def stop_in_the_inbox(one, own, refused, name, reply_to):
+    """The Inbox runs each agent of agy in a unit of its own, and a stop ends all that is in it, also a program that left the
+    agent's own processes. So what stops the agent that runs this, and then has to put its conversation back, is started in a unit
+    beside that one"""
+    if not own:
+        why = stop_and_put_back(one["id"], one["conversation"], False)
+        if why and why != agent.AT_WORK:
+            refused(why)
+        return why
+    env = {k: v for k, v in os.environ.items() if (k in ("HOME", "PATH", "LANG") or k.startswith(("PLANNOTATOR_", "TOWPATH_")))
+           and not agent.OF_THE_CALLER.fullmatch(k) and not agent.SECRET.search(k)}
+    try:
+        agent.command("systemd-run", "--user", "--collect", "--quiet", *[f"--setenv={k}={v}" for k, v in env.items()], "--",
+                      sys.executable, Path(__file__).resolve(), "--stop-own-agent", one["id"], one["conversation"], reply_to, name)
+    except Stop as e:
+        refused(str(e))
+        return str(e)
+
+
+def put_back(conversation):
+    for attempt in (1, 2, 3):
+        try:
+            inbox("threads", "archive", conversation, "--json")
+            return
+        except Stop as e:
+            if attempt == 3:
+                raise Stop(f"its conversation was taken out of the archive for this, and could not be put back: {e}") from e
+            time.sleep(1)
+
+
+def goes(one):
+    """What becomes of an agent that goes, in words"""
+    if "sessions" not in one:
+        return "is taken off the list"
+    if one["where"] == "part":
+        return "of agy is stopped, and off `towpath agents`. Its conversation stays in agy"
+    if one["where"] == "terminal":
+        return "of agy is stopped, and off the overview. Its conversation stays in agy"
+    if hidden(one["conversation"]):
+        return ("of agy is stopped, and off the list of the Inbox with its archived conversation. The Inbox has no way to delete it, "
+                "so it is listed again when that conversation is taken out of the archive")
+    return "of agy is stopped. It stays on the list of the Inbox, which has no way to take off one whose conversation is not archived"
 
 
 def is_archived(folder):
@@ -556,37 +737,63 @@ def close_agents(itself=True):
             print(e)
     here = {os.path.realpath(thread.at): (thread, id) for thread, id in closed}
     noted = notes()
-    if not any(threads & set(here) for threads in noted.values()):
+    theirs_all = {session for session, threads in noted.items() if threads & set(here)}
+    if not theirs_all:
         return
-    try:
-        listed = agent.of().all()
-    except Stop as e:
-        print(f"No agent was taken off the list, because the list cannot be read: {e}")
-        return
-    own = lambda a: bool(RUNNING) and (a.get("sessionId") == RUNNING or RUNNING.startswith(a["id"] + "-"))
-    for one in sorted(listed.values(), key=own):
+    listed, faults = agents_of(theirs_all, [id for _, id in closed])
+    for fault in faults:
+        print(f"Not every agent may have been taken off its list, because {fault}")
+    own = lambda a: bool(RUNNING) and is_its(a, RUNNING)
+    for one in sorted(listed, key=own):
         theirs = noted_by(one, noted)
         if one.get("kind") != "background" or not theirs & set(here):
             continue
         if open := sorted(Path(at).name for at in theirs - set(here) if not is_archived(at)):
             print(f"The agent {one['id']} stays: it also worked on {', '.join(open)}")
+            continue
+        thread, id = here[min(theirs & set(here))]
+        if one.get("looked_at"):
+            note(AGAIN, id, {"thread": str(thread.at)})
+            print(f"The agent {one['id']} stays for now: somebody has its terminal open in the overview")
         elif (not itself) if own(one) else at_work(one):
-            thread, id = here[min(theirs & set(here))]
             note(AGAIN, id, {"thread": str(thread.at)})
             print(f"The agent {one['id']} stays for now: it is at work")
         else:
-            thread, id = here[min(theirs & set(here))]
-            if own(one):   # said before, because it is ended with its agent
-                print(f"The agent {one['id']} is taken off the list", flush=True)
-            if why := agent.of().remove(one["id"], functools.partial(tell_that_it_stays, thread.at.name, id)):
+            why = remove(one, own(one), thread, id)
+            if why == agent.AT_WORK:
+                note(AGAIN, id, {"thread": str(thread.at)})
+                print(f"The agent {one['id']} stays for now: it is at work")
+            elif why:
                 print(f"The agent {one['id']} stays on the list: {why}")
             elif not own(one):
-                print(f"The agent {one['id']} is taken off the list")
+                print(f"The agent {one['id']} {said_of(one)}")
 
 
-def tell_that_it_stays(name, conversation, why):
+def said_of(one):
+    try:
+        return goes(one)
+    except (Stop, *STRANGE):
+        return "is stopped"
+
+
+def remove(one, own, thread, id):
+    """Takes one agent off, the way that its program has. Gives back why it stays"""
+    if own:   # said before, because it is ended with its agent
+        print(f"The agent {one['id']} {said_of(one)}", flush=True)
+    refused = functools.partial(tell_that_it_stays, thread.at.name, id, "Claude Code would not remove the agent" if "sessions" not in one else NOT_STOPPED)
+    if "sessions" not in one:
+        return agent.of().remove(one["id"], refused)
+    if one["where"] == "inbox":
+        return stop_in_the_inbox(one, own, refused, thread.at.name, id)
+    return agent.of("antigravity").remove(one, own, refused)
+
+
+NOT_STOPPED = "its agent of agy could not be stopped"
+
+
+def tell_that_it_stays(name, conversation, how, why):
     """Says in the archived conversation that its agent is still there"""
-    said = f"**The agent of {name} stays in your list.** This conversation was archived, and Claude Code would not remove the agent: {why}"
+    said = f"**The agent of {name} stays in your list.** This conversation was archived, and {how}: {why}"
     try:
         inbox("call", "send_message", json.dumps({"reply_to": conversation, "body": said}))
     except Stop as e:
@@ -672,7 +879,7 @@ def last_writer(there, agents):
     for m in reversed(there.whole["thread"]["messages"]):
         session = m["author"].get("session")
         for one in agents if m["author"]["kind"] == "agent" and session else []:
-            if session == one.get("sessionId") or session.startswith(one["id"] + "-"):
+            if session == one.get("writer") or is_its(one, session):
                 return one
 
 
@@ -687,24 +894,22 @@ def tell_to_finish(one, thread, id, setting):
             'the real place, and close the thread, as that guide says from "Bring it out" on. There the merge is the person\'s yes, to '
             "archiving too: ask for no review, send no card of the end, take back a question of yours that the merge has settled, and "
             f"end with `{command}`. Ask them only for what you cannot do without them.")
-    inbox("agents", "message", one["sessionId"], said, "--key", f"merged-{id}", "--json")
-    if one.get("status") is None:
+    inbox("agents", "message", one.get("sessionId") or one["id"], said, "--key", f"merged-{id}", "--json")
+    if "sessions" not in one and one.get("status") is None:   # one of agy that the Inbox started goes on with the message
         agent.of().wake(one["id"], 5)
 
 
 def merged_by_hand(rows, but):
     """Wakes the agent of each thread that is merged, not closed and left alone, so that it finishes it and closes it. It gets no
     further by itself: the person merged it, and no agent saw that. Once"""
-    listed, marked, noted = None, {noted[0] for _, noted, _ in marks() if noted}, notes()
+    claude, marked, noted = functools.cache(lambda: agent.of().all()), {noted[0] for _, noted, _ in marks() if noted}, notes()
     for thread, head, text, id in towpath_threads():
         row = rows.get(id)
         if not row or row["state"] == "archived" or noted_in(MERGED, id) or id in marked or id == but or "\n**Part of:**" in head or (thread.at / "part-of.md").exists() or re.search(r"^\s*The thread is closed\.", text, re.M):
             continue
-        if listed is None:
-            try:
-                listed = list(agent.of().all().values())
-            except Stop:
-                return
+        listed, faults = agents_of(noted_for(thread), [id], claude)
+        if faults:
+            continue
         here = os.path.realpath(thread.at)
         theirs = [a for a in listed if here in noted_by(a, noted)]
         if any(map(at_work, theirs)):
@@ -719,12 +924,18 @@ def merged_by_hand(rows, but):
         if there.fault:
             continue
         name = thread.at.name
-        if not (one := last_writer(there, [a for a in theirs if a.get("kind") == "background"])):
+        reached = [a for a in theirs if a.get("kind") == "background" and a.get("where") in (None, "inbox")]
+        if not (one := last_writer(there, reached)) and any("sessions" in a for a in theirs):
+            note(MERGED, id, {"gone": True})
+            print(f"The thread {name} is merged and not closed, and its agent of agy is one that no program can write to here. Tell "
+                  f"them, with that name: `/towpath-ship {name}` in that agent, or in a new session, finishes it")
+            continue
+        if not one:
             note(MERGED, id, {"gone": True})
             print(f"The thread {name} is merged and not closed, and its agent is not in the list any more. Tell them, with that name: "
                   f"`/towpath-ship {name}` in a new session finishes it")
             continue
-        if agent.of().unchecked(one["id"]):
+        if "sessions" not in one and agent.of().unchecked(one["id"]):
             note(MERGED, id, {"gone": True})
             print(f"The thread {name} is merged and not closed, and its agent skips every permission check, so no program starts it or "
                   f"writes to it. Tell them, with that name: `claude attach {one['id']}` opens it")
@@ -846,7 +1057,7 @@ def settle(there, thread, wants, answer, row):
     agreed = agrees(now, wants, answer)
     if now.state == "archived":
         if agreed and not row:
-            CLOSED.append((thread, now.ids[-1]))
+            CLOSED.append((thread, now.id))
         return "The conversation is archived already"
     if now.ids != there.ids:
         raise Stop("A message came while this ran, and the copy lacks it. The conversation stays. Run this again")
@@ -864,7 +1075,7 @@ def settle(there, thread, wants, answer, row):
         return f"The conversation stays for now, because the person has {held} there. It leaves their list when a later thread starts or ends and that is over"
     said = put_away(now)
     if not row:
-        CLOSED.append((thread, now.ids[-1]))
+        CLOSED.append((thread, now.id))
     return said
 
 
@@ -915,11 +1126,15 @@ def look_after(id, at, wants, told, closes):
         return None   # somebody writes there right now
     said = put_away(there)
     if closes:
-        CLOSED.append((thread, there.ids[-1]))
+        CLOSED.append((thread, there.id))
     return said
 
 
 def main(words):
+    if words[:1] == ["--stop-own-agent"] and len(words) == 5:   # only from stop_in_the_inbox, in its unit
+        if why := stop_and_put_back(words[1], words[2], True):
+            tell_that_it_stays(words[4], words[3], NOT_STOPPED, why)
+        return bool(why)
     named, rest = {}, [w for w in words if w != "--row"]
     row = len(rest) < len(words)
     if rest == ["--waiting"]:
@@ -940,7 +1155,7 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(errors="backslashreplace")   # words with a broken letter are shown all the same
     sys.stderr.reconfigure(errors="backslashreplace")
     os.umask(0o077)   # the copies hold all that was said
-    for name in ("PLANNOTATOR_SESSION_TAG", "PLANNOTATOR_SESSION_PROJECT", "CLAUDE_CODE_SESSION_ID"):
+    for name in ("PLANNOTATOR_SESSION_TAG", "PLANNOTATOR_SESSION_PROJECT", "PLANNOTATOR_ANTIGRAVITY_SESSION", *repo.SESSION):
         os.environ.pop(name, None)   # else the Inbox takes it that the agent has read what is only copied here
     try:
         sys.exit(1 if main(sys.argv[1:]) else 0)

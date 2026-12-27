@@ -134,6 +134,36 @@ def way_out():
     assert run(*inside, TRY / "secret-tool", "lookup", "service", "towpath-test") == (1, "", ""), "the keyring does not answer"
 
 
+def agy_stand_in():
+    """The stand-in for agy runs towpath-agy on the computer when that is there, and it stays. Only its owner can write to the folder of the stand-ins"""
+    mode = run("docker", "exec", container(), "stat", "-c", "%a %u", "/opt/outside/bin")[1].split()
+    wrong = [] if mode == ["755", str(os.getuid())] else [f"Plannotator passes over a folder that everybody can write to, and runs agy inside: {mode}"]
+    home = TRY / "agy-home"
+    programs, stand_in = home / ".local/bin", home / "stand-in/agy"
+    programs.mkdir(parents=True)
+    stand_in.parent.mkdir()
+
+    def program(name):
+        (programs / name).write_text(f'#!/bin/sh\necho "{name} $*"\ncat /proc/self/cgroup\n')
+        (programs / name).chmod(0o755)
+
+    # A copy of another stand-in under the name agy, so that the trial does not need agy on this computer.
+    run("docker", "exec", container(), "cp", "-P", "/opt/outside/bin/gh", stand_in)
+    call_it = lambda: run("docker", "exec", "-i", "-w", PROJECT, "-e", f"HOME={home}", "-e", f"PATH=/opt/outside/bin:{programs}:/usr/bin:/bin",
+                          container(), stand_in, "acp", "a b")
+    program("agy")
+    for expected in ("agy", "towpath-agy"):
+        program(expected)
+        code, out, err = call_it()
+        said = out.splitlines()
+        assert code == 0 and said, (expected, code, out, err)
+        if said[0] != f"{expected} acp a b":
+            wrong.append(f"{expected} was to run, and it was: {said[0]}")
+        if not re.search(r"/plannotator-\d+-stays-[0-9a-f-]+\.service$", said[-1]):
+            wrong.append(f"{expected} does not stay, or does not run on the computer: {said[-1]}")
+    assert not wrong, "; ".join(dict.fromkeys(wrong))
+
+
 def run_button():
     """Run runs on the computer, in the project's folder, with its programs and the saved secret it names"""
     id, url, _ = send("Run", ":::secret\nTRIAL_KEY\nA trial.\n:::\n\n:::run\nSay where this runs\nA trial.\n\n```sh\n"
@@ -364,7 +394,7 @@ def own_inbox():
 
 
 BEFORE = own_inbox()
-CHECKS = [version, way_out, run_button, run_stopped, agents, tailnet, review, pictures, stopped, attached, archived]
+CHECKS = [version, way_out, agy_stand_in, run_button, run_stopped, agents, tailnet, review, pictures, stopped, attached, archived]
 
 
 def build(image, stage):

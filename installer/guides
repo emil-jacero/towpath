@@ -1,12 +1,16 @@
 #!/bin/sh
 # Puts the guides, forms and guards of Towpath where Claude Code finds them, or takes them away again.
-#   guides [--remove | --check] [folder]
+#   guides [--agy] [--remove | --check] [folder]
 # The folder is ~/.claude/skills when none is named. Only the folders of Towpath in it are touched. The helper type of
 # Towpath goes into the folder `agents` beside it, where Claude Code looks for it.
+# --agy gives the helper type a head for agy: without the hooks, because agy does not load a type that has them and its own
+# hook guards its helpers, and with its tools named, because else it gets a few that only read.
 # --check says by its exit code whether they are there as this Towpath has them.
 set -eu
 from=$(cd "$(dirname "$0")/../guides" && pwd)
 does=put
+agy=
+case ${1:-} in --agy) agy=yes; shift;; esac
 case ${1:-} in --remove) does=remove; shift;; --check) does=check; shift;; esac
 to=${1:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills}
 if [ $does = put ]; then
@@ -36,9 +40,14 @@ for d in "$from"/towpath-*/; do
   if [ -d "$to/$name" ]; then rm -r "${to:?}/${name:?}"; fi
   [ $does = remove ] || copy "$d" "$to/$name"
 done
+# type <place>: the helper type
+helper_type() {
+  copy "$from/$helper" "$1"
+  [ -z "$agy" ] || python3 -c 'import re, sys; p = sys.argv[1]; s = open(p).read(); open(p, "w").write(re.sub(r"(?ms)^hooks:\n.*?(?=^---$)", "subagent: true\nmainAgent: false\ntools: [read_file, edit_file, write_file, run_command, manage_task, search_web]\n", s, count=1))' "$1"
+}
 case $does in
-  check) copy "$from/$helper" "$work/$helper"; cmp -s "$work/$helper" "$agents/$helper";;
+  check) helper_type "$work/$helper"; cmp -s "$work/$helper" "$agents/$helper";;
   remove) if [ -f "$agents/$helper" ]; then rm "$agents/$helper"; rmdir "$agents" 2> /dev/null || true; fi;;
   put) if [ -L "$agents/$helper" ]; then echo "$agents/$helper is a link that this script did not make" >&2; exit 1; fi
-       mkdir -p "$agents"; copy "$from/$helper" "$agents/$helper";;
+       mkdir -p "$agents"; helper_type "$agents/$helper";;
 esac

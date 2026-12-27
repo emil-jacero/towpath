@@ -23,6 +23,10 @@ REPO = Path(__file__).resolve().parent.parent
 PROGRAMS = REPO / "guides/towpath-guards"
 MINE, OTHER, OLD = "11111111-aaaa", "22222222-bbbb", "33333333-cccc"
 AGENT = {"kind": "agent", "host": "claude-code", "session": MINE}
+# A conversation of agy, one of another thread, and a helper of agy. The Inbox knows the agent by an id of its own (BOX), not by
+# agy's conversation: only the message that started it names both, as a real Inbox kept it on 2026-12-26.
+AGY, AGY_OTHER, AGY_HELPER = "dd470f13-aaaa", "ee581024-bbbb", "ff692135-cccc"
+BOX, BOX_OTHER = "553dc51a-aaaa", "664ed62b-bbbb"
 INBOX = '''#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
@@ -31,6 +35,8 @@ words = [w for w in sys.argv[2:] if w not in ("--json", "--all")]
 d = json.loads(at.read_text())
 with open(at.with_name("calls"), "a") as f:
     f.write(" ".join(words) + "\\n")
+if signs := sorted(n for n in os.environ if n.startswith(("PLANNOTATOR_ANTIGRAVITY", "PLANNOTATOR_SESSION", "ANTIGRAVITY_", "CLAUDE_CODE_SESSION"))):
+    at.with_name("as-the-agent").write_text(" ".join(signs))
 if d.get("broken") in words:
     sys.exit("not_found: it does not work today")
 if words[:2] == ["call", "send_message"]:
@@ -41,12 +47,27 @@ if words[:2] == ["agents", "message"]:   # as the real one: the same key twice i
         told.append([words[2], words[5], words[3]])
         d["messages"].append({"id": f"m{len(d['messages']) + 1}", "author": {"kind": "agent", "name": "An agent"}, "body": words[3], "by_program": True, "delivery": {"state": "delivered"}})
     at.write_text(json.dumps(d)); print('{"ok": true}'); sys.exit()
+if words[:1] == ["agents"]:   # as the real one: it lists none whose conversation is archived, and its program runs on
+    there = d.get("agy", []) if d["state"] != "archived" else [a for a in d.get("agy", []) if a["thread"]["id"] != "msg_1"]
+    if words[1] == "list":
+        print(json.dumps({"agents": there, "total": len(there), "counts": {}, "next": None})); sys.exit()
+    found = [a for a in there if words[1] == "stop" and a["id"] == words[2]]
+    if not found:
+        sys.exit("agent_not_found: there is no such agent")
+    saved = at.with_name(".towpath") / "threads/laundry/swap/saved"
+    d["stopped"] = [*d.get("stopped", []), {"id": words[2], "copied": sorted(p.name for p in saved.glob("*.jsonl"))}]
+    found[0].update(run="stopped", can=[], live=False)
+    at.write_text(json.dumps(d)); print('{"ok": true}'); sys.exit()
+if words[:2] == ["threads", "unarchive"]:
+    d["state"] = "quiet"; d["unarchived"] = d.get("unarchived", 0) + 1; at.write_text(json.dumps(d)); print('{"ok": true}'); sys.exit()
 if words[:2] == ["threads", "list"]:
     every = [("msg_1", d), *d.get("others", {}).items()]
     found = [{"id": id, "name": t["name"], "project": t.get("project", "laundry"), "state": t["state"], "unread": t.get("unread", False), "questions": t.get("questions", 0), "action_items": 0, "picked": 0, "pinned": t.get("pinned", False), "snoozed_until": None, "messages": len(t["messages"]), "last_activity": max((m.get("created_at", "") for m in t["messages"]), default="")} for id, t in every if t["state"] != "archived" or "--archived" in words or "archived" in words]
     print(json.dumps({"threads": found, "total": len(found), "next": None})); sys.exit()
 asked = words[2] if len(words) > 2 else ""
 asked = json.loads(asked).get("thread_id") if asked.startswith("{") else asked
+if words[:2] == ["threads", "show"] and asked not in ("msg_1", *d.get("others", {})):   # as the real one: the id of a message is none of a conversation
+    sys.exit("thread_not_found: No thread " + asked)
 if asked in d.get("others", {}):   # the conversation of another thread
     other = d["others"][asked]
     if words[:2] == ["threads", "archive"]:
@@ -159,6 +180,75 @@ print(answer[query.lstrip(".")] if query else json.dumps(answer))
 '''
 
 
+# tmux and systemd as far as the removal of an agent of agy asks them. tmux.json: the windows of the server that the overview uses
+TMUX = r'''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+file, a = Path(os.environ["HOME"]) / "tmux.json", sys.argv[1:]
+if a[:3] != ["-L", "towpath", "-u"]:
+    sys.exit("not the server of the overview")
+now = json.loads(file.read_text()) if file.exists() else {}
+a = a[3:]
+if a[0] == "list-panes":
+    if not now:
+        sys.exit("no server running on /tmp/tmux-1/towpath")
+    print("\n".join(f"{name} {w.get('pid', 999999999)} 0 {w.get('attached', 0)}" for name, w in now.items()))
+elif a[0] == "capture-pane":
+    print(now[a[-1].strip("=:")]["screen"])
+elif a[:2] == ["kill-session", "-t"]:
+    del now[a[2].removeprefix("=")]
+    file.write_text(json.dumps(now))
+else:
+    sys.exit("unknown: tmux " + " ".join(a))
+'''
+SYSTEMCTL = r'''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+home, a = Path(os.environ["HOME"]), sys.argv[1:]
+file = home / "units.json"
+up = json.loads(file.read_text()) if file.exists() else []
+with open(home / "systemctl.calls", "a") as f:
+    f.write(json.dumps(a) + "\n")
+units = [w.removesuffix(".service") for w in a if w.endswith(".service")]
+if a[1] == "is-active":
+    print("\n".join("active" if u in up else "inactive" for u in units))
+elif a[1] == "stop":
+    file.write_text(json.dumps([u for u in up if u not in units]))
+'''
+SYSTEMD_RUN = r'''#!/usr/bin/env python3
+import json, os, subprocess, sys
+from pathlib import Path
+home, a = Path(os.environ["HOME"]), sys.argv[1:]
+words = a[a.index("--") + 1:]
+env = dict(w.removeprefix("--setenv=").split("=", 1) for w in a[:a.index("--")] if w.startswith("--setenv="))
+with open(home / "systemd-run.calls", "a") as f:
+    f.write(json.dumps(words) + "\n")
+subprocess.run(words, env=env, capture_output=True)   # a unit of its own: nothing of the caller's environment comes along
+'''
+IDLE = "> \n? for shortcuts"
+WORKS = "> \nesc to cancel"
+ASKS = "Run it?\n↑/↓ Navigate · enter Select\nesc Cancel"
+# A real screen of agy 1.6.4, at rest after its turn, while a command of its own runs on in the background
+ROW = "  ● [22:06:26] sleep 90 running\n"
+RUNS_ON = """> Start "sleep 90" as a background command
+  and end your turn immediately, without
+  waiting for it.
+
+● Running (sleep 90) (ctrl+o to expand)
+
+  Started sleep 90 in the background.
+
+─────────────────────────────────────────────
+>
+─────────────────────────────────────────────
+""" + ROW + """─────────────────────────────────────────────
+? for shortcuts  auto · Gemini Hydrogen · low"""
+# Made from it, as these were not seen: two rows, one for each command, and none once a command has ended, as agy's release notes say
+RUN_ON = RUNS_ON.replace(ROW, ROW + "  ● [22:06:31] a-long-command --with many words that are cu…\n")
+RAN = RUNS_ON.replace(ROW, "")
+UNIT, TERMINAL = "towpath-part-0000aaaa-1-abcdef", "agy-0000aaaa"
+
+
 class Home:
     def __init__(self, at, **inbox):
         self.at, self.thread, self.saved = at, at / ".towpath/threads/laundry/swap", at / ".towpath/threads/laundry/swap/saved"
@@ -172,6 +262,9 @@ class Home:
         (at / "bin/claude").chmod(0o755)
         (at / "bin/gh").write_text(GH)   # also where no check needs it: the real one is never asked
         (at / "bin/gh").chmod(0o755)
+        for name, text in (("tmux", TMUX), ("systemctl", SYSTEMCTL), ("systemd-run", SYSTEMD_RUN)):   # the real ones are never asked
+            (at / "bin" / name).write_text(text)
+            (at / "bin" / name).chmod(0o755)
         (at / "claude.json").write_text("[]")
         self.inbox(name="swap", state="quiet", unread=False, questions=0, messages=[
             {"id": "m1", "author": {"kind": "agent", "host": "claude-code", "session": MINE}, "body": "a plan", "attachments": [{"id": "att_1", "name": "plan.md", "size": 8}, {"id": "att_2", "name": "plan.md", "sent_sha256": hashlib.sha256(b"the second plan").hexdigest()}]},
@@ -179,6 +272,69 @@ class Home:
             {"id": "m3", "author": {"kind": "person"}, "hidden": True, "body": "a note"}, {"id": "m4", "author": AGENT, "body": "The thread is closed."}], **inbox)
         self.session(MINE, "swap", "one\ntwo\n")
         self.session(OTHER, "other", "of another thread\n")
+
+    def brain(self, conversation):
+        """Where agy keeps what was said in one conversation"""
+        return self.at / ".gemini/antigravity-cli/brain" / conversation / ".system_generated/logs/transcript.jsonl"
+
+    def agy(self, conversation, thread, text):
+        """A conversation of agy, noted for a thread as repo.py notes it. With no thread it is noted as agy's hook does: with no line"""
+        self.brain(conversation).parent.mkdir(parents=True, exist_ok=True)
+        self.brain(conversation).write_text(text)
+        (self.sessions / conversation).write_text(f"{self.thread.with_name(thread)}\t{self.project}\n" if thread else "")
+
+    def agys_messages(self, conversation=AGY, box=BOX):
+        """A conversation that an agent of agy began and closed"""
+        by = {"kind": "agent", "host": "antigravity", "session": box}
+        return [{"id": "m1", "author": {"kind": "agent", "name": "An agent"}, "body": "start", "delivery": {"state": "delivered"},
+                 "launch": {"agent": "antigravity", "session": box, "session_ref": conversation}},
+                {"id": "m2", "author": by, "body": "a plan"},
+                {"id": "m3", "author": {"kind": "person"}, "body": "yes", "delivery": {"state": "delivered"}},
+                {"id": "m4", "author": by, "body": "The thread is closed."}]
+
+    def copied(self, conversation):
+        """The files of saved/ that are named after this conversation of agy and hold what agy holds of it, byte for byte"""
+        return [p for p in self.saved.rglob("*") if p.is_file() and conversation in str(p.relative_to(self.saved)) and p.read_bytes() == self.brain(conversation).read_bytes()]
+
+    def inbox_agent(self, state="idle", conversation=AGY, **more):
+        """An agy that the Inbox started in this conversation, for the thread"""
+        messages = self.agys_messages(conversation)
+        messages[0]["launch"]["id"] = "lch_1"
+        row = {"id": "lch_1", "host": "antigravity", "thread": {"id": "msg_1"}, "state": state, "blocked": None, "live": True,
+               "run": "working" if state == "working" else None, "can": ["stop"]} | more
+        self.inbox(messages=messages, agy=[row])
+        self.agy(conversation, "swap", "one of agy\n")
+
+    def row(self):
+        return json.loads((self.at / "inbox.json").read_text())["agy"][0]
+
+    def said(self):
+        """Whether the thread was taken out of the archive for a stop, and what was stopped"""
+        d = json.loads((self.at / "inbox.json").read_text())
+        return d.get("unarchived", 0), [s["id"] for s in d.get("stopped", [])]
+
+    def part_agent(self, conversation=AGY, state="idle", up=True):
+        """An agy that Towpath started for a part, in its unit"""
+        (self.at / ".towpath/agents").mkdir(parents=True, exist_ok=True)
+        (self.at / ".towpath/agents" / f"{UNIT}.json").write_text(json.dumps({"id": UNIT, "session": conversation, "main": str(self.thread), "part": "1", "state": state}))
+        (self.at / "units.json").write_text(json.dumps([UNIT] if up else []))
+
+    def unit(self):
+        """Whether it still runs, and whether it is off `towpath agents`"""
+        return UNIT in json.loads((self.at / "units.json").read_text()), bool(json.loads((self.at / ".towpath/agents" / f"{UNIT}.json").read_text()).get("removed"))
+
+    def terminal(self, conversation=AGY, screen=IDLE, past=(), name=TERMINAL, **more):
+        """An agy in a terminal of the overview, with the note that the overview keeps of it"""
+        folder = self.at / ".local/share/towpath-overview/agy"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{name}.json").write_text(json.dumps({"folder": str(self.project), "conversation": conversation, "past": list(past)}))
+        file = self.at / "tmux.json"
+        file.write_text(json.dumps((json.loads(file.read_text()) if file.exists() else {}) | {name: {"screen": screen} | more}))
+
+    def windows(self):
+        """The terminals that are still there, and the notes of them"""
+        file = self.at / "tmux.json"
+        return sorted(json.loads(file.read_text()) if file.exists() else {}), sorted(p.stem for p in (self.at / ".local/share/towpath-overview/agy").glob("*.json"))
 
     def inbox(self, **new):
         file = self.at / "inbox.json"
@@ -285,6 +441,199 @@ class Home:
 
 
 YES = ("--archive", "yes")
+
+
+# ---- the agents of agy, at the end of a thread
+
+def wait_for(done):
+    for _ in range(100):
+        if done():
+            return
+        time.sleep(0.1)
+
+
+def agy_of_the_inbox(h):
+    """An agy that the Inbox started goes as an agent of Claude Code does: after the copy, it is stopped. It has to be taken out of
+    the archive for that, and is put back"""
+    h.inbox_agent()
+    code, out = h.end(*YES)
+    assert not code and h.state() == "archived" and h.said() == (1, ["lch_1"]), (h.said(), out)
+    assert f"{AGY}.jsonl" in json.loads((h.at / "inbox.json").read_text())["stopped"][0]["copied"], "stopped before its conversation was copied"
+    assert "of agy is stopped" in out and "no way to delete" in out and h.brain(AGY).exists(), out
+    assert not h.later() and h.said() == (1, ["lch_1"]), "it was looked at again"
+
+
+def agy_of_the_inbox_at_work(h):
+    """One that is at work stays, and a later thread stops it once it rests"""
+    h.inbox_agent("working")
+    code, out = h.end(*YES)
+    assert not code and h.state() == "archived" and h.said()[1] == [] and "at work" in out, (h.said(), out)
+    h.inbox(agy=[h.row() | {"state": "waiting", "run": "waiting_answer", "can": []}])   # a card for a permission, inside its turn
+    out = h.later()
+    assert h.said()[1] == [] and "at work" in out, (h.said(), out)
+    h.inbox(agy=[h.row() | {"state": "waiting", "run": None, "can": ["stop"]}])   # its conversation has an unread answer, and that is rest
+    out = h.later()
+    assert h.state() == "archived" and h.said()[1] == ["lch_1"], (h.said(), out)
+
+
+def agy_taken_out_again(h):
+    """One that was at work, and whose conversation the person took out of the archive meanwhile, keeps its agent"""
+    h.inbox_agent("working")
+    h.end(*YES)
+    h.inbox(state="quiet", agy=[h.row() | {"state": "idle", "run": None}])
+    out = h.later()
+    assert h.said()[1] == [] and not list((h.at / ".towpath/to-remove").glob("*")), (h.said(), out)
+
+
+def agy_of_the_inbox_runs_it(h):
+    """One that ends its own thread is stopped last, although it is at work"""
+    h.inbox_agent("working")
+    h.run("--thread", "swap", "--messages", "msg_1", *YES, ANTIGRAVITY_CONVERSATION_ID=AGY)
+    wait_for(lambda: h.said()[1] and h.state() == "archived")
+    assert h.said() == (1, ["lch_1"]) and h.state() == "archived", (h.said(), h.state())
+    beside = h.lines("systemd-run.calls")
+    assert len(beside) == 1 and "--stop-own-agent" in beside[0], "a stop that ends all of its unit was run from inside it: " + str(beside)
+
+
+def agy_asked_for_a_permission(h):
+    """A pick on a card with which agy asked for a permission is no word of the person that waits for an agent. A note on it is"""
+    h.inbox_agent()
+    asked = {"kind": "agent", "host": "antigravity", "session": f"perm:{AGY}"}
+    for note, stays in (("", False), ("but not the tests", True)):
+        h.inbox(state="quiet", messages=h.messages()[:4], agy=[h.row()], unarchived=0, stopped=[])
+        answer = {"selected": ["Allow once"]} | ({"note": note} if note else {})
+        h.writes(asked, "a command", {}, {"questions": [{"state": "sent", "sent_reply_id": "m6", "choices": [{"label": "Allow once"}, {"label": "Deny"}], "answer": answer}]})
+        h.writes({"kind": "person"}, "Answered 1 question.\n\n## Answers to your questions\n\nAllow once" + note, {}, {})
+        h.agent("The thread is closed.")
+        code, out = h.end(*YES)
+        assert (h.state() == "quiet") == stays, (note, h.state(), out)
+
+
+def agy_of_two_threads(h):
+    """One that worked on another thread too is left alone until that one is archived"""
+    h.inbox_agent()
+    h.noted(AGY, "swap", "other")
+    h.other_thread()
+    d = json.loads((h.at / "inbox.json").read_text())
+    h.inbox(others=d["others"])
+    code, out = h.end(*YES)
+    assert not code and h.said()[1] == [] and "also worked on other" in out, (h.said(), out)
+
+
+def agy_of_the_inbox_not_stopped(h):
+    """What cannot be stopped is said in the conversation, which is archived all the same"""
+    h.inbox_agent()
+    h.inbox(broken="stop")
+    code, out = h.end(*YES)
+    told = json.dumps(json.loads((h.at / "inbox.json").read_text()).get("sent", []))
+    assert not code and h.state() == "archived" and "stays on the list" in out and "could not be stopped" in told and "Traceback" not in out, (told, out)
+
+
+def agy_of_a_part(h):
+    """One that Towpath started for a part is stopped, and is off `towpath agents`"""
+    h.part_agent()
+    h.agy(AGY, "swap", "one of agy\n")
+    code, out = h.end(*YES, messages="msg_1")
+    assert not code and h.state() == "archived" and h.unit() == (False, True), (h.unit(), out)
+    assert "off `towpath agents`" in out, out
+
+
+def agy_of_a_part_at_work(h):
+    """While it works it stays. The one that runs the end is stopped, by systemd itself"""
+    h.part_agent(state="working")
+    h.agy(AGY, "swap", "one of agy\n")
+    h.run("--thread", "swap", "--messages", "msg_1", *YES, CLAUDE_CODE_SESSION_ID=MINE)
+    assert h.unit() == (True, False), h.unit()
+    h.inbox(state="quiet")
+    code, out = h.run("--thread", "swap", "--messages", "msg_1", *YES, ANTIGRAVITY_CONVERSATION_ID=AGY)
+    assert h.unit() == (False, True), (h.unit(), out)
+    assert ["--user", "stop", "--no-block", f"{UNIT}.service"] in h.lines("systemctl.calls"), h.lines("systemctl.calls")
+
+
+def agy_in_a_terminal(h):
+    """One in a terminal of the overview is closed and its note removed, also when it never ran since"""
+    h.terminal()
+    h.terminal(name="agy-0000bbbb", conversation=AGY_HELPER, past=[AGY])
+    (h.at / "tmux.json").write_text(json.dumps({TERMINAL: {"screen": IDLE}}))   # the second one sleeps
+    h.agy(AGY, "swap", "one of agy\n")
+    code, out = h.end(*YES)
+    assert not code and h.windows() == ([], []) and "off the overview" in out and h.brain(AGY).exists(), (h.windows(), out)
+
+
+def agy_in_a_busy_terminal(h):
+    """One that works, asks for a permission, or that somebody looks at, stays. A later thread takes it off"""
+    h.agy(AGY, "swap", "one of agy\n")
+    for screen, more, why in ((WORKS, {}, "at work"), (ASKS, {}, "at work"), (RUNS_ON, {}, "at work"), (RUN_ON, {}, "at work"), (IDLE, {"attached": 1}, "open in the overview")):
+        h.inbox(state="quiet")
+        h.terminal(screen=screen, **more)
+        code, out = h.end(*YES)
+        assert not code and h.windows() == ([TERMINAL], [TERMINAL]) and why in out, (screen, h.windows(), out)
+    h.terminal(screen=RAN)   # its command has ended, and the line about it above is only said, not what runs
+    out = h.later()
+    assert h.windows() == ([], []), (h.windows(), out)
+
+
+def agy_holds_another(h):
+    """The conversation that its program holds counts, also when the overview has not noted it yet: here one of another thread"""
+    lock = h.at / ".gemini/antigravity-cli/presence" / f"{AGY_OTHER}.lock"
+    lock.parent.mkdir(parents=True)
+    lock.touch()
+    holder = subprocess.Popen([sys.executable, "-c", "import sys, time; f = open(sys.argv[1]); print(flush=True); time.sleep(60)", lock], stdout=subprocess.PIPE)
+    try:
+        holder.stdout.readline()
+        h.terminal(pid=holder.pid)
+        h.agy(AGY, "swap", "one of agy\n")
+        h.agy(AGY_OTHER, "other", "of another thread, by agy\n")
+        code, out = h.end(*YES)
+        assert not code and h.windows() == ([TERMINAL], [TERMINAL]) and "also worked on other" in out, (h.windows(), out)
+    finally:
+        holder.kill()
+        holder.wait()
+
+
+def agents_of_both(h):
+    """Claude Code and agy both worked on the thread: the agents of both go, each the way of its program. With no `claude` there,
+    a thread of agy alone ends without a word of it"""
+    h.inbox_agent()
+    h.inbox(messages=[*h.messages(), {"id": "m9", "author": AGENT, "body": "The thread is closed."}])
+    h.part_agent("aa000000-part")
+    h.agy("aa000000-part", "swap", "of a part\n")
+    h.terminal("bb000000-term")
+    h.agy("bb000000-term", "swap", "in a terminal\n")
+    h.runs(MINE)
+    code, out = close(h, "yes")
+    assert not code and h.listed() == [] and h.said()[1] == ["lch_1"] and h.unit() == (False, True) and h.windows() == ([], []), (h.listed(), h.said(), h.unit(), h.windows(), out)
+    assert out.index("The agent 11111111 is taken off") > max(out.index(f"The agent {name} of agy") for name in ("lch_1", UNIT, TERMINAL)), "the one that runs it did not go last: " + out
+
+
+def agy_and_no_claude(h):
+    (h.sessions / MINE).unlink()
+    h.inbox_agent()
+    (h.at / "claude-down").touch()
+    code, out = h.end(*YES)
+    assert not code and h.said()[1] == ["lch_1"] and "cannot be read" not in out, out
+
+
+agy_and_no_claude.__doc__ = "A thread of agy alone asks Claude Code nothing, so one without it says nothing about it"
+
+
+def merged_and_of_agy(h):
+    """A merged thread of an agy that the Inbox started: it gets the words, which start it again. One in a terminal gets none, and
+    the person is told"""
+    h.inbox_agent(run="stopped", can=[])
+    h.inbox(messages=h.messages(), questions=0)
+    h.journal()
+    h.pulls(laundry="MERGED")
+    out = h.later()
+    assert woke(h, out, session="lch_1") and not respawns(h), (out, told(h))
+    forget(h)
+    h.inbox(agy=[], messages=h.messages()[1:4])
+    h.terminal()
+    out = h.later()
+    assert not told(h) and "no program can write to" in out and h.windows() == ([TERMINAL], [TERMINAL]), (out, told(h))
+
+
+AGY_AGENTS = [agy_of_the_inbox, agy_of_the_inbox_at_work, agy_taken_out_again, agy_of_the_inbox_runs_it, agy_asked_for_a_permission, agy_of_two_threads, agy_of_the_inbox_not_stopped, agy_of_a_part, agy_of_a_part_at_work, agy_in_a_terminal, agy_in_a_busy_terminal, agy_holds_another, agents_of_both, agy_and_no_claude, merged_and_of_agy]
 
 
 def of_a_part(h):
@@ -740,6 +1089,138 @@ def two_folders(h):
     (there / f"{MINE}.jsonl").write_text("in a worktree\n")
     code, out = h.end()
     assert not code and {p.read_text() for p in h.saved.glob("*.jsonl")} == {"one\ntwo\n", "in a worktree\n"}, out
+
+
+def agy_alone(h):
+    """A thread that agy did alone: what was said in its conversation is copied into saved/, that of another thread is not, and agy's own stays"""
+    (h.sessions / MINE).unlink()
+    h.inbox(messages=h.agys_messages())
+    h.agy(AGY, "swap", "one of agy\n")
+    h.agy(AGY_OTHER, "other", "of another thread, by agy\n")
+    before = {p: p.read_bytes() for p in (h.at / ".gemini").rglob("*") if p.is_file()}
+    code, out = h.end(*YES)
+    assert not code and h.copied(AGY), "the conversation of agy was not copied: " + out
+    assert not [p for p in h.saved.rglob("*") if AGY_OTHER in str(p)], "that of another thread was copied"
+    assert before == {p: p.read_bytes() for p in (h.at / ".gemini").rglob("*") if p.is_file()}, "something of agy changed"
+    assert h.state() == "archived" and "Claude Code has deleted" not in out and BOX not in out, out
+
+
+def agy_no_claude(h):
+    """The same where Claude Code has not saved a session yet, so that its folder is not there"""
+    shutil.rmtree(h.at / ".claude")
+    (h.sessions / MINE).unlink()
+    (h.sessions / OTHER).unlink()
+    h.agy(AGY, "swap", "one of agy\n")
+    code, out = h.end(messages=None)
+    assert not code and h.copied(AGY), out
+
+
+def agy_helpers(h):
+    """What a helper of agy said is copied too, as the hook noted it"""
+    h.inbox(messages=h.agys_messages())
+    h.agy(AGY, "swap", "one of agy\n")
+    h.brain(AGY_HELPER).parent.mkdir(parents=True)
+    h.brain(AGY_HELPER).write_text("of its helper\n")
+    helpers = h.sessions.with_name(h.sessions.name + "-helpers")
+    helpers.mkdir()
+    (helpers / AGY).write_text(f"{AGY_HELPER}\n")
+    code, out = h.end(*YES)
+    assert not code and h.copied(AGY) and h.copied(AGY_HELPER), out
+
+
+def agy_runs_it(h):
+    """agy, or a helper of it, ends its own thread: it is copied up to that moment. One that is not found is a fault, and nothing is archived"""
+    h.inbox(messages=h.agys_messages())
+    h.agy(AGY, "swap", "one of agy\n")
+    for running in ({"ANTIGRAVITY_CONVERSATION_ID": AGY}, {"ANTIGRAVITY_CONVERSATION_ID": AGY_HELPER, "ANTIGRAVITY_ROOT_CONVERSATION_ID": AGY}):
+        h.inbox(state="quiet")
+        code, out = h.run("--thread", "swap", "--messages", "msg_1", *YES, **running, PLANNOTATOR_ANTIGRAVITY_SESSION=BOX)
+        assert not code and h.copied(AGY) and h.state() == "archived", (running, out)
+        assert not (h.at / "as-the-agent").exists(), "the Inbox was read as the agent: " + (h.at / "as-the-agent").read_text()
+    h.inbox(state="quiet")
+    h.brain(AGY).unlink()
+    code, out = h.run("--thread", "swap", "--messages", "msg_1", *YES, ANTIGRAVITY_CONVERSATION_ID=AGY)
+    assert code and "it runs this" in out and h.state() == "quiet", out
+
+
+def both_programs(h):
+    """A thread that one program began and the other went on with: the sessions of both are copied, whichever of the two ends it"""
+    h.agy(AGY, "swap", "one of agy\n")
+    d = json.loads((h.at / "inbox.json").read_text())
+    later = [m | {"id": f"a{i}"} for i, m in enumerate(h.agys_messages())]
+    for messages in ([*d["messages"], *later], [*later, *d["messages"]]):   # Claude Code began it, or agy did
+        for running in ({"CLAUDE_CODE_SESSION_ID": MINE}, {"ANTIGRAVITY_CONVERSATION_ID": AGY}):
+            h.inbox(state="quiet", messages=messages)
+            shutil.rmtree(h.saved, ignore_errors=True)
+            code, out = h.run("--thread", "swap", "--messages", "msg_1", *YES, **running)
+            assert not code and h.state() == "archived" and h.all_there() and h.copied(AGY), (running, out)
+
+
+def agy_wrote_only(h):
+    """A conversation of agy that is noted for no thread, and wrote in the thread's conversation, is copied: by agy's id, not by the Inbox's"""
+    (h.sessions / MINE).unlink()
+    h.inbox(messages=h.agys_messages())
+    h.agy(AGY, None, "one of agy\n")
+    code, out = h.end()
+    assert not code and h.copied(AGY), out
+    assert BOX not in out, "the Inbox's name for the agent was taken for a conversation of agy: " + out
+
+
+def agy_other_name(h):
+    """The Inbox names the conversation of an agy agent itself. It is the thread's all the same, because a session of the thread wrote there"""
+    h.inbox(name="greet-name", messages=h.agys_messages())
+    h.agy(AGY, "swap", "one of agy\n")
+    code, out = h.end(*YES)
+    assert not code and h.state() == "archived", out
+
+
+def agy_wrong_one(h):
+    """The conversation of an agy agent of another thread is left alone, also when it has the thread's name"""
+    h.inbox(messages=h.agys_messages(AGY_OTHER, BOX_OTHER))
+    h.agy(AGY, "swap", "one of agy\n")
+    h.agy(AGY_OTHER, "other", "of another thread, by agy\n")
+    code, out = h.end(*YES)
+    assert code and "Nothing was done" in out and h.state() == "quiet" and not h.saved.exists(), out
+
+
+def agy_grown(h):
+    """A conversation of agy that grew, got shorter or was deleted loses nothing that was copied before"""
+    h.agy(AGY, "swap", "one\n")
+    h.end()
+    h.agy(AGY, "swap", "one\ntwo\n")
+    h.end()
+    assert h.copied(AGY) and not list(h.saved.rglob("*earlier*")), "not copied, or a copy that only grew was kept twice"
+    holds = lambda text: any(p.is_file() and p.read_text(errors="replace") == text for p in h.saved.rglob("*"))
+    h.brain(AGY).write_text("shorter\n")
+    h.end()
+    assert holds("one\ntwo\n") and h.copied(AGY), "the longer copy is gone, or the new one is not there"
+    h.brain(AGY).unlink()
+    code, out = h.end(*YES)
+    assert not code and holds("shorter\n") and h.state() == "archived", out
+
+
+def agy_failed(h):
+    """A conversation of agy that cannot be read is named, the conversation in the Inbox stays, and the next run mends it"""
+    h.inbox(messages=h.agys_messages())
+    h.agy(AGY, "swap", "one of agy\n")
+    for closed, mode in ((h.brain(AGY), 0o600), (h.brain(AGY).parent, 0o700)):
+        closed.chmod(0)
+        code, out = h.end(*YES)
+        closed.chmod(mode)
+        assert code and "NOT COPIED" in out and AGY in out and h.state() == "quiet" and not h.left(), out
+    code, out = h.end(*YES)
+    assert not code and h.copied(AGY) and h.state() == "archived", out
+
+
+def agy_after_the_end(h):
+    """What agy said after the end is copied too, when a later thread finds the conversation read and archives it"""
+    h.inbox(messages=h.agys_messages(), pinned=True)
+    h.agy(AGY, "swap", "one of agy\n")
+    h.end(*YES)
+    h.agy(AGY, "swap", "one of agy\nwritten after the end\n")
+    h.inbox(pinned=False)
+    h.later()
+    assert h.state() == "archived" and h.copied(AGY)
 
 
 # ---- the card "Archive and close" or "Keep"
@@ -1850,7 +2331,7 @@ KEPT = [agent_at_work_stays, agent_with_a_timer_stays, shared_stays_when_unknown
 LATE = [*FOUND, *KEPT, old_words_are_left, pressed_days_later, kept_days_later, work_not_done, merged_by_hand, merged_with_a_card, merged_and_something_open, merged_and_words_of_theirs, merged_and_taken_out_again, merged_and_settings, merged_and_its_agent_is_gone, merged_and_two_agents, merged_and_the_inbox_fails, merged_and_told_to_stop, merged_and_a_new_card, merged_and_skips_checks, noticed_at_an_end, pull_request_forms, not_all_merged, still_at_work, nobody_to_wake, part_is_not_woken, github_down, words_in_an_archived_thread, archived_by_hand, not_words_of_theirs, only_towpath_threads, words_are_not_lost]
 
 
-CHECKS = [typed_with_the_press, press_as_a_row, card_pressed, press_nobody_got, card_keep, card_open, newest_card, not_the_card, pressed_and_written, pressed_and_held, pressed_and_pinned, pressed_not_copied, yes_removes, yes_in_an_answer, removes_nothing, whose_agent, terminal_window, two_threads, two_threads_after_clear, other_without_conversation, running_last, removal_refused, ends_with_its_agent, removes, in_the_main_thread, of_an_agent, yes_in_words, still_waits, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders, *LATE]
+CHECKS = [agy_helpers, agy_alone, agy_no_claude, agy_runs_it, both_programs, agy_wrote_only, agy_other_name, agy_wrong_one, agy_grown, agy_failed, agy_after_the_end, *AGY_AGENTS, typed_with_the_press, press_as_a_row, card_pressed, press_nobody_got, card_keep, card_open, newest_card, not_the_card, pressed_and_written, pressed_and_held, pressed_and_pinned, pressed_not_copied, yes_removes, yes_in_an_answer, removes_nothing, whose_agent, terminal_window, two_threads, two_threads_after_clear, other_without_conversation, running_last, removal_refused, ends_with_its_agent, removes, in_the_main_thread, of_an_agent, yes_in_words, still_waits, without, of_a_part, files, at_once, asked, answered_late, set_aside, unread, written, written_later, crossed, leave_it, still_there, strange_words, changed, cut_short, old_mark, deleted, failed, running, no_space, no_mark, inbox_fails, no_inbox, grown, not_noted, wrong_one, values, two_folders, *LATE]
 
 
 def judge(check, top):
@@ -1859,7 +2340,7 @@ def judge(check, top):
         home = Home(top / check.__name__)
         before = originals(home)
         check(home)
-        assert check is grown or before == originals(home), "a file of another thread changed"
+        assert check in (grown, agy_no_claude) or before == originals(home), "a file of another thread changed"
         assert all(len(words) == 2 for words in home.removals()), f"claude rm with more than the id: {home.removals()}"
     except Exception as e:  # noqa: BLE001  a failed check must not stop the others
         return f"FAIL {check.__name__}: {check.__doc__}\n     {type(e).__name__}: {str(e)[:900]}"

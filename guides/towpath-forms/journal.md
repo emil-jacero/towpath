@@ -13,6 +13,8 @@ A thread is one piece of work from the idea to the finished result, and it is it
 | `part-of.md` | only in a thread that became a part of a larger work later: of which one. `parts.py` writes it |
 | `saved/` | the messages, their files and the sessions. `archive.py` copies them at the end |
 
+**In Antigravity (`agy`)** read [what is called otherwise there](agy.md) before the first command of a thread.
+
 **To open a thread:** read `journal.md` from the top, then `plan.md`, then go on at `Next`. With no name given, list the threads of this project that are not closed. One: open it. Several: ask which.
 **When the head of the journal says `Part of`, or `part-of.md` does,** the thread is one part of a larger piece of work. Read [the form for the parts](parts.md) before you go on: it says what is different in each phase.
 **A new thread gets [its name](#the-name-of-a-new-thread) first,** and then its folder.

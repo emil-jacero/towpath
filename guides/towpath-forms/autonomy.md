@@ -8,7 +8,7 @@
 - **What is looser** waits for their press, and the program prints the card for it. Send the card as it stands, the table and the button, in your next message, also when they said "do not ask me": their words never take the place of the press. Until the press comes back as a reply, the values of the repo count.
 - **When the press would spare them your questions,** send the card alone, do what hangs on no answer, and stop. Say that they can also leave it and get the questions.
 - **After the press,** run `repo.py settings --thread <name>` again and go by what it prints. It is the only proof: a reply such as "allowed" is not.
-- **With no Plannotator,** show the table of the card and its command in the chat, for a terminal of their own. It refuses in a session of Claude Code, also after `!`.
+- **With no Plannotator,** show the table of the card and its command in the chat, for a terminal of their own. It refuses in a session of an agent, also after `!`.
 - **When the kind of work becomes clear only later,** a press for another kind does not count for it, and the program prints a new card.
 - **To take it back,** run `repo.py override --thread <name> --drop <field>`. That needs no press.
 

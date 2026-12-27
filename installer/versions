@@ -10,3 +10,5 @@ git_min=2.47
 jq_min=1.7
 python3_min=3.13
 gh_min=2.46
+# Only where agy is there. It updates itself.
+agy_min=1.6.4

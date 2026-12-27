@@ -63,8 +63,8 @@ A small program, the watcher, compares the list with what the agents do. When an
 ## What it needs
 
 - The Inbox of Plannotator must run, with swarms switched on under Settings, Capabilities. The agents are reached through it, so the parts do not work without it.
-- The agents have to be Claude Code, because Towpath starts them itself. What is special to Claude Code stands in one file, `agent.py`, so that another one can be added. Codex 0.179 was tried on 2026-12-23 while Plannotator still started the agents: it read the guides, but it could not do a part.
-- The parts run in the auto mode of Claude Code, with your own rules and Towpath's guards. They never get the mode that skips permissions, also when Plannotator is set to give that to its agents.
+- The agents are Claude Code or [Antigravity](agy.md#large-work), because Towpath starts them itself. How each is started, woken and stopped stands in `agent.py`, so that another one can be added. Antigravity has files of its own beside it for its guards and its parts. Codex 0.179 was tried on 2026-12-23 while Plannotator still started the agents: it read the guides, but it could not do a part.
+- The parts run in the auto mode of their program, with your own rules and Towpath's guards. They never get the mode that skips permissions, also when Plannotator is set to give that to its agents.
 - Your approval counts for a version. The rules of each repo about review and shipping hold for its parts too, and no setting of the workspace loosens them.
 
 ## Where things are
@@ -76,12 +76,13 @@ A small program, the watcher, compares the list with what the agents do. When an
 | The journal, plan and reports of a part | `~/.towpath/threads/<repo>/<main thread>-<number>/` |
 | Settings | The table [`[workspace]`](configuration.md#workspace) in `towpath.toml`, in the folder of the workspace |
 | How each agent was started | `agents/` in the thread folder of the main thread |
+| What each agent does now, of every large work | `towpath agents` |
 
 After the end the agents, the watcher and the worktrees are gone. The branches and the thread folders stay. The main thread asks you once, with one card, unless [`archive`](configuration.md#the-end-of-a-thread-kind) says it already. Your "Archive and close" covers the whole work: the main conversation, those that parts have of their own, and the agents of all of them.
 
 `guides/towpath-guards/parts.py` does all of this for the agents. Called with nothing, it prints what it can do. To see how a work stands in a terminal: `parts.py --thread <main thread> look`.
 
-[`tests/parts.py`](../tests/parts.py) tries it with stand-ins for Plannotator, GitHub and a store, in less than a minute. [The experiment](../research/experiments/ways-to-work/README.md) shows the four ways to hold parts together that were compared with real agents.
+[`tests/parts.py`](../tests/parts.py) tries it with stand-ins for Plannotator, GitHub, a store and agy, in a few minutes. [The experiment](../research/experiments/ways-to-work/README.md) shows the four ways to hold parts together that were compared with real agents.
 
 ## Works that began before
 
@@ -121,7 +122,7 @@ The row of a part leaves the list when three things are true: the part is out or
 
 - **What the main thread names as the yes to the whole is not read.** `parts.py out approved=<id>` also takes a request for changes, or a verdict while other reviews are open. Only the guide says otherwise.
 - **A part that decides by itself can note its version as `approved` by mistake.** Then `parts.py check` no longer names it as unseen, and it can go out without the yes to the whole.
-- **Parts of hours or days** were never tried. Every trial had four parts of a few minutes.
+- **Parts of hours or days** were never tried. Every trial had a few parts, each of a few minutes.
 - **That a part waits for its turn, and that nobody saves a rule that approves,** is only said in the guides. No program checks it.
 - **A change by hand in an issue** can be lost when it falls into the same second as a write of the main agent. The history of the issue keeps it.
 - **An agent of a part has the rights that your own rules give,** in auto mode. Towpath does not narrow them for one part.

@@ -3,7 +3,7 @@
 
   permission.py <folder of the main thread> <number of the part>
 
-Claude Code calls it as a hook when a command of that part needs a permission. Nobody calls it by hand. A command runs only
+Claude Code calls it as a hook when a command of that part needs a permission, and agy_part.py for a part that agy does. Nobody calls it by hand. A command runs only
 after the person picked "Allow once" for exactly this command. Whatever else happens, this program never allows:
 
 - An answer of another agent, a question that was closed, or words beside a pick, also beside "Allow once": denied, and the part hears why.
@@ -33,7 +33,7 @@ from repo import Stop  # noqa: E402
 YES, NO = "Allow once", "Deny"
 EVERY = float(os.environ.get("TOWPATH_ASKS") or 3)   # seconds between two looks at the answer
 LONG, MANY, WIDE = 3000, 60, 66   # letters and lines that a card shows, and columns of one line. What is longer stands in a file
-SIGNS = ("PLANNOTATOR_SESSION_TAG", "PLANNOTATOR_SESSION_PROJECT", "CLAUDE_CODE_SESSION_ID")   # by these Plannotator knows who writes
+SIGNS = ("PLANNOTATOR_SESSION_TAG", "PLANNOTATOR_SESSION_PROJECT", "CLAUDE_CODE_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_ROOT_CONVERSATION_ID", "PLANNOTATOR_ANTIGRAVITY_SESSION")   # by these Plannotator knows who writes
 KNOWN = r"\t\n -~\u00a1-\u00ac\u00ae-\u024f\u0386-\u03ff\u0400-\u0482\u048a-\u052f\u2013\u2014\u2018-\u201e\u2020-\u2022\u2026\u20ac\u2190-\u2193\u2500-\u257f\u3041-\u3096\u30a1-\u30fa\u4e00-\u9fff\uac00-\ud7a3"
 HIDDEN = re.compile(f"[^{KNOWN}]")   # what no eye can see, what turns the direction, and what can be drawn many columns wide: a letter of more than two columns pushes the end of a command out of the card
 BREAKS = re.compile(r"^\s*(:::|~~~|[-*+] \[)|^\W*(Recommended|Suggested|Why|Stopped|Holds up|Stakes|Shows|Details|Replaces|Goal|Assumes|Reversible|Where|Before|After|Pros|Cons|Prototype|Context)\W*:|```", re.M | re.I)   # what could end the card or the frame around the command, or reads as a line of the card

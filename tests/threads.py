@@ -285,8 +285,97 @@ def who(top):
     return [] if code and "the person's own hand" in out else [f"a test could press: {out}"]
 
 
+# The button of the Inbox as `hand()` sees it, played: the unit of this process is that of a button, and the line of parents ends
+# at this test, so that the Claude Code that may run it is not seen. What stands between is asked for real.
+BUTTON = f"""import os, pathlib, re, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, {str(PROGRAM.parent)!r})
+top, real = os.environ["TOP"], pathlib.Path.read_text
+def read(path, *a, **k):
+    if str(path) == "/proc/self/cgroup":
+        return "0::/user.slice/app.slice/plannotator-12-ends-0f3a-9c.service\\n"
+    text = real(path, *a, **k)
+    return re.sub(r"(?m)^PPid:\\t\\d+", "PPid:\\t0", text) if str(path) == f"/proc/{{top}}/status" else text
+pathlib.Path.read_text = read
+import repo
+repo.start(sys.argv[1:])"""
+
+
+def agy_presses(top):
+    """An agent of agy does not press for itself, also on a path that looks like a button"""
+    wrong = []
+
+    def below(house, name, linked=False):
+        """A program of that name, that runs what it gets as its child. `linked`: started by another name, so only its path says it"""
+        folder = house.at / "programs"
+        folder.mkdir()
+        if linked:
+            shutil.copy(os.path.realpath("/bin/sh"), folder / name)
+            (folder / "started").symlink_to(name)
+            return [str(folder / "started"), "-c", '"$@"; exit $?', "sh"]
+        (folder / name).write_text('#!/bin/sh\n"$@"\nexit $?\n')
+        (folder / name).chmod(0o755)
+        return [str(folder / name)]
+
+    for i, (name, linked, goes) in enumerate((("agy", False, False), ("towpath-agy", False, False), ("agy", True, False), ("another", False, True))):
+        house = House(top / f"press-agy-{i}", None)
+        house.step(O + "autonomy=full")
+        words = house.card(house.settings()[2])
+        env = {"PATH": os.environ["PATH"], "HOME": str(house.at), "LANG": "C.UTF-8", "TOP": str(os.getpid())}
+        done = subprocess.run([*below(house, name, linked), sys.executable, "-c", BUTTON, *words], cwd=house.at, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        said, pressed = done.stdout + done.stderr, (house.at / ".towpath/allowed/laundry/swap.json").exists()
+        if goes and not (done.returncode == 0 and pressed):
+            wrong.append(f"a button below another program did not press: {said}")
+        if not goes and (done.returncode == 0 or pressed or "the person's own hand" not in said):
+            wrong.append(f"pressed below {name}{' (by its path)' if linked else ''}: {said[-300:]}")
+    house = House(top / "press-agy-sandbox", None)   # no parent to be seen, only what agy sets for its commands
+    house.step(O + "autonomy=full")
+    env = {"PATH": os.environ["PATH"], "HOME": str(house.at), "LANG": "C.UTF-8", "TOP": str(os.getpid()), "ANTIGRAVITY_CONVERSATION_ID": "c1"}
+    done = subprocess.run([sys.executable, "-c", BUTTON, *house.card(house.settings()[2])], cwd=house.at, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    if done.returncode == 0 or "the person's own hand" not in done.stdout + done.stderr:
+        wrong.append(f"pressed with agy's variable set: {done.stdout + done.stderr}"[:400])
+    return wrong
+
+
+def agy_sessions(top):
+    """A session of agy is known by its conversation, a helper by that of its main conversation, and Claude Code comes first"""
+    house, wrong = House(top / "agy", None), []
+
+    def noted():
+        return sorted(p.name for p in (house.at / ".towpath/sessions").glob("*"))
+
+    def expect(name, good, fine):
+        if not fine:
+            wrong.append(f"agy, {name}: {good}")
+
+    def found(**who):
+        """The thread that the programs of Towpath take for that of this session"""
+        env = {"PATH": os.environ["PATH"], "HOME": str(house.at), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": str(PROGRAM.parent)} | who
+        done = subprocess.run([sys.executable, "-c", "import repo; t = repo.session_thread('.'); print(t.at if t else '')"], cwd=house.at / "laundry", env=env, capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0, done.stderr
+        return done.stdout.strip()
+
+    for f in (house.at / ".towpath/sessions").glob("*"):
+        f.unlink()
+    house.settings(session="")
+    expect("a call by nobody is not noted", noted(), noted() == [])
+    house.settings(session="", ANTIGRAVITY_CONVERSATION_ID="main-1")
+    expect("the conversation is noted", noted(), noted() == ["main-1"])
+    mine = found(ANTIGRAVITY_CONVERSATION_ID="main-1")
+    expect("its own thread is found again", mine, mine == str(house.thread))
+    helper = found(ANTIGRAVITY_CONVERSATION_ID="helper-1", ANTIGRAVITY_ROOT_CONVERSATION_ID="main-1")
+    expect("a helper has the thread of its main conversation", helper, helper == str(house.thread))
+    other = found(ANTIGRAVITY_CONVERSATION_ID="other-1")
+    expect("another conversation has no thread", other, other == "")
+    house.settings(session="", ANTIGRAVITY_CONVERSATION_ID="helper-2", ANTIGRAVITY_ROOT_CONVERSATION_ID="main-2")
+    expect("a helper notes its main conversation", noted(), noted() == ["main-1", "main-2"])
+    house.settings(session="claude-1", ANTIGRAVITY_CONVERSATION_ID="inherited", ANTIGRAVITY_ROOT_CONVERSATION_ID="inherited-root")
+    expect("Claude Code comes first", noted(), noted() == ["claude-1", "main-1", "main-2"])
+    return wrong
+
+
 with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor(8) as pool:
     top = Path(temp).resolve()
-    wrong = [w for job in [pool.submit(one, top, i, case) for i, case in enumerate(CASES)] + [pool.submit(f, top) for f in (refused, presses, who)] for w in job.result()]
+    wrong = [w for job in [pool.submit(one, top, i, case) for i, case in enumerate(CASES)] + [pool.submit(f, top) for f in (refused, presses, who, agy_presses, agy_sessions)] for w in job.result()]
 print("\n".join(wrong) or f"All right: {len(CASES)} threads got what counts for them, looser values waited for the press, {len(REFUSED)} wrong ones were refused, and nobody but the person can press")
 sys.exit(bool(wrong))

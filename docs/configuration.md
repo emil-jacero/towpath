@@ -225,10 +225,10 @@ It holds for software. With `helpers = "none"`, the agent that you talk with doe
 | | `"yes"` | | No card. It leaves the list by itself, and its agent too |
 | | `"no"` | | It stays, and so does the agent |
 
-- **With every value, the copies are made.** The messages with their files, each as it was sent, and the sessions of Claude Code that worked on the thread, are copied into `saved/` in the folder of the thread, `~/.towpath/threads/<project>/<thread>/`. A program compares each copy with its original.
-- **"Archive and close" counts once the work is done.** The conversation leaves your list, also with the last message unread, and the agents that worked on the thread are taken off the list of `claude agents`. When the work is not done, nothing happens.
+- **With every value, the copies are made.** The messages with their files, each as it was sent, and the sessions of Claude Code and the conversations of agy that worked on the thread, are copied into `saved/` in the folder of the thread, `~/.towpath/threads/<project>/<thread>/`. A program compares each copy with its original.
+- **"Archive and close" counts once the work is done.** The conversation leaves your list, also with the last message unread, and the agents that worked on the thread are taken off the list: of `claude agents`, and [for agy as far as that goes](agy.md#the-end-of-a-thread). When the work is not done, nothing happens.
 - **It stays all the same** while you wrote something that no agent has read, also a note on the card, while something that you typed or commented is not sent, a question or a task is open, you pinned it or put it off, or a copy failed. It leaves when a later thread starts or ends and that is over.
-- **An agent goes only when every thread that it worked on is archived.** One with unsaved work stays, and you are told. One in a terminal window of yours is never removed. A removed one opens again with `claude --resume`.
+- **An agent goes only when every thread that it worked on is archived.** One with unsaved work stays, and you are told. One in a terminal window of yours is never removed. A removed one opens again with `claude --resume`, or `agy --conversation`.
 - **Your words are never archived unseen.** When you write there, also while the agent writes its last message, an agent reads all of it first. That can be the agent of a later thread. A yes or a "thanks" lets the conversation go. Anything else keeps it in your list, for good when you ask for that, and you hear of it.
 - **A main thread with parts asks once,** for its own conversation and those of its parts. The value of the main thread counts for all of them. The row of a finished part leaves on the way only when you have read it.
 - **A merge by your own hand is noticed** when the next thread starts or ends and no agent of the merged one is at work. Its agent is woken, does what is left, closes the thread and archives it. No card comes: your merge is the yes. The same happens when an agent merged and never got to the end. A "Keep" that you pressed before still holds, and with `archive = "no"` nobody is woken. When that agent is not in the list any more, you are told.
@@ -296,7 +296,7 @@ The agent does it with these commands, in the project:
 | --- | --- |
 | `repo.py settings --thread <name>` | Prints what counts in this thread, what waits for a press, and the text of the button |
 | `repo.py override --thread <name> autonomy=design ask=spending,security` | Writes down what the thread wants. A list has commas, and `ask=none` is the empty one. `--drop <field>` goes back to the file |
-| `repo.py allow --thread <name> <fingerprint>` | Your press. It refuses when a session of Claude Code runs it |
+| `repo.py allow --thread <name> <fingerprint>` | Your press. It refuses when a session of Claude Code or agy runs it |
 | `repo.py close --thread <name>` | Ends what the thread wants and what you allowed, at the end of the thread |
 
 What the thread wants stands in `thread.toml` in its folder. What you allowed stands outside of it, in `~/.towpath/allowed/<project>/<thread>.json`, and both move into its folder `saved/` when the thread ends. `<name>` can also be the path of the thread folder. This protects against mistakes and habits, not against intent, [as the guards do](guards.md): a program with your rights can write that file.
