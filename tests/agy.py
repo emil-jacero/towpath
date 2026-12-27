@@ -336,6 +336,20 @@ def finished_threads(c):
     assert got == [BY_ITSELF, BY_CALLER, BY_ITSELF, BY_ITSELF], got
 
 
+def the_inbox(c):
+    """To write to the person and to read there needs no question either, by the tool or by the command, and nothing else comes with it"""
+    c.ask(1, "session/new", cwd=str(c.at))
+    hook = f". {c.at}/.towpath/sessions-git-env-0.sh; "
+    lines = ["plannotator inbox status", hook + "plannotator inbox antigravity", f"plannotator inbox call send_message - < {c.at}/a.json", "plannotator inbox call read_thread '{\"thread_id\": \"msg_1; rm x\"}'"]
+    tool = {"ServerName": "plannotator-inbox", "ToolName": "send_message", "Arguments": {}}
+    got = c.questions(2, *map(about, lines), about("Send", name="call_mcp_tool", args=tool, rawInput=tool))
+    assert got == [BY_ITSELF] * 5, got
+    others = ["plannotator inbox", "plannotator inbox agents stop x", "plannotator inbox status; rm x", "plannotator inbox call send_message - < a.json; rm x", "plannotator inbox call send_message - < $(rm x)",
+              "plannotator inbox call x '{}' '$(rm x)'", "plannotator inbox call x \"$(rm x)\"", "plannotator inbox call x '{}'\"$(rm x)\"", "plannotator inbox call x '{}'\nrm x", "./plannotator inbox status", "plannotator --end-container"]
+    got = dict(zip(others, c.questions(3, *map(about, others))))
+    assert not (wrong := [line for line, is_ in got.items() if is_ != BY_CALLER]), wrong
+
+
 def other_questions(c):
     """Every other question reaches the caller, and agy gets the caller's answer: more in the same line, other words for archive.py, another
     archive.py, another tool, a question in a shape that is not known, and one with no way to allow it once"""
@@ -412,7 +426,7 @@ def one_inbox_server(c):
             assert [s["name"] for s in got["mcpServers"]] == left and got["cwd"] == str(c.at), (entry, value, got)
 
 
-CHECKS = [(no_guards, {}), (one_inbox_server, {}), (card_shows_the_command, {}), (finished_threads, {}), (other_questions, {}), (a_new_session, {}), (a_loaded_session, {}), (a_resumed_session, {}), (mode_refused, {"how": "refuses"}), (no_session, {"how": "no-session"}),
+CHECKS = [(no_guards, {}), (one_inbox_server, {}), (card_shows_the_command, {}), (finished_threads, {}), (the_inbox, {}), (other_questions, {}), (a_new_session, {}), (a_loaded_session, {}), (a_resumed_session, {}), (mode_refused, {"how": "refuses"}), (no_session, {"how": "no-session"}),
           (a_long_line, {}), (agy_ends, {}), (caller_leaves, {}), (stopped, {"how": "stays"}), (other_words, {})]
 
 

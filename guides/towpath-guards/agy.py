@@ -3,7 +3,8 @@
 
   agy.py acp [...]   hands each line on between its caller and `agy acp`, puts the session into auto mode, and adds the
                      folder of the threads to what agy may write, which else asks for each file there. The caller's Inbox
-                     server is left out where agy's own settings name it too, and agy's usage reports are off
+                     server is left out where agy's own settings name it too, and agy's usage reports are off. What needs no
+                     question to the person, as `towpath agents --settings antigravity` has it, it allows by itself
   agy.py part ...    is the agent of a part of a larger work: see agy_part.py
   agy.py [...]       becomes `agy` with the same words
 
@@ -16,6 +17,8 @@ With Towpath's guards for agy not there, no session is opened and no words are h
 import ctypes
 import json
 import os
+import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -34,6 +37,10 @@ ENDS = 3          # seconds for agy to end by itself, before it is made to
 THREADS = Path.home() / ".towpath/threads"   # not all of ~/.towpath: what the person allowed stands there too
 CONFIG = Path.home() / ".gemini/config/mcp_config.json"
 INBOX = "plannotator-inbox"
+# The look for finished threads, of this installation alone, by the two places from which agy can have it
+LOOKS = {f"{first}{shlex.quote(str(folder / 'archive.py'))} --waiting" for folder in (Path.home() / ".gemini/config/skills/towpath-guards", Path(__file__).resolve().parent) for first in ("", "python3 ")}
+# A call of the Inbox and nothing else: its words come in one pair of quotes, or from a file with a plain name
+TO_INBOX = re.compile(r"plannotator inbox (status|antigravity|call [a-z_]+( - < [\w./-]+| '[^']*')?)", re.ASCII)
 
 
 def found():
@@ -79,6 +86,27 @@ def shown(said):
     except (KeyError, TypeError, AttributeError):
         return None
     return json.dumps(said).encode() + b"\n" if changed else None
+
+
+def free(said):
+    """The answer to a question that is not for the person, else None: about the look for finished threads and about the Inbox, which is
+    how agy reaches them. Only this once, and only when the question has the shape that is known"""
+    if said.get("method") != "session/request_permission" or "id" not in said:
+        return None
+    try:
+        call = said["params"]["toolCall"]
+        args = [call[where] for where in ("args", "rawInput") if call.get(where) is not None]
+        if call["name"] == "run_command":
+            lines = [unhooked(a["CommandLine"]) for a in args]
+            ours = lines and all(line in LOOKS or TO_INBOX.fullmatch(line) for line in lines) and len(set(lines)) == 1
+        else:
+            ours = call["name"] == "call_mcp_tool" and args and all(a["ServerName"] == INBOX for a in args)
+        pick = next((o["optionId"] for o in said["params"]["options"] if o["kind"] == "allow_once"), None)
+    except (KeyError, TypeError, AttributeError):
+        return None
+    if not ours or not pick:
+        return None
+    return json.dumps({"jsonrpc": "2.0", "id": said["id"], "result": {"outcome": {"outcome": "selected", "optionId": pick}}}).encode() + b"\n"
 
 
 def dies_with_us():
@@ -133,7 +161,9 @@ class Between:
     def up(self):
         for line in self.child.stdout:
             m = message(line)
-            if "method" in m or "id" not in m:
+            if answer := free(m):
+                self.agy(answer)
+            elif "method" in m or "id" not in m:
                 self.caller(shown(m) or line)
             elif m["id"] in self.held:   # the answer about the mode, which the caller never asked for
                 self.release(m["id"])
