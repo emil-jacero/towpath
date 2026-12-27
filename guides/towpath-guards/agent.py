@@ -265,15 +265,17 @@ def windows():
 
 def screen_says(screen):
     """What agy does, as its screen shows it: the footer, above it the keys of a question, and below the input box a line for each
-    command that runs on, such as `● [22:06:26] sleep 90 running`, also while agy rests. It says it nowhere else"""
+    command that runs on, such as `● [22:06:26] sleep 90 running`, and for each helper at work, such as
+    `● Agent(towpath-worker: Look)`, also while agy rests. The footer names helpers too, but not in a narrow terminal, and is another
+    one while words wait for the end of its turn. It says it nowhere else"""
     lines = [line.strip() for line in screen.splitlines() if line.strip()]
     footer, end = lines[-1] if lines else "", "\n".join(lines[-2:])
     if "⚑" in footer and "need" in footer or "↑/↓ Navigate" in end:
         return "waiting"
-    box = max((i for i, line in enumerate(lines) if (line == ">" or line.startswith("> ")) and not line.startswith("> ● [")), default=None)
-    if box is not None and any(re.match(r"(> )?● \[\d\d:\d\d:\d\d\] ", line) for line in lines[box + 1:]):   # its start, as a long command is cut
+    box = max((i for i, line in enumerate(lines) if (line == ">" or line.startswith("> ")) and not line.startswith(("> ● [", "> ● Agent("))), default=None)
+    if box is not None and any(re.match(r"(> )?● (\[\d\d:\d\d:\d\d\] |Agent\()", line) for line in lines[box + 1:]):   # its start, as a long command is cut
         return "busy"
-    return "busy" if footer.startswith("esc to cancel") else "idle"
+    return "busy" if footer.startswith(("esc to cancel", "Press up to edit queued")) else "idle"
 
 
 def rules():

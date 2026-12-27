@@ -246,6 +246,7 @@ RUNS_ON = """> Start "sleep 90" as a background command
 # Made from it, as these were not seen: two rows, one for each command, and none once a command has ended, as agy's release notes say
 RUN_ON = RUNS_ON.replace(ROW, ROW + "  ● [22:06:31] a-long-command --with many words that are cu…\n")
 RAN = RUNS_ON.replace(ROW, "")
+HELPS = RUNS_ON.replace(ROW, "  ● Agent(towpath-worker: Sleep Test Helper One)  Wai... · 24s\n")   # agy rests, and a helper that it started works. A narrow footer does not say it
 UNIT, TERMINAL = "towpath-part-0000aaaa-1-abcdef", "agy-0000aaaa"
 
 
@@ -563,7 +564,7 @@ def agy_in_a_terminal(h):
 def agy_in_a_busy_terminal(h):
     """One that works, asks for a permission, or that somebody looks at, stays. A later thread takes it off"""
     h.agy(AGY, "swap", "one of agy\n")
-    for screen, more, why in ((WORKS, {}, "at work"), (ASKS, {}, "at work"), (RUNS_ON, {}, "at work"), (RUN_ON, {}, "at work"), (IDLE, {"attached": 1}, "open in the overview")):
+    for screen, more, why in ((WORKS, {}, "at work"), (ASKS, {}, "at work"), (RUNS_ON, {}, "at work"), (RUN_ON, {}, "at work"), (HELPS, {}, "at work"), ("> \n Press up to edit queued messages  auto · Gemini Neon · high", {}, "at work"), (IDLE, {"attached": 1}, "open in the overview")):
         h.inbox(state="quiet")
         h.terminal(screen=screen, **more)
         code, out = h.end(*YES)
