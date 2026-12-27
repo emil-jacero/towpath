@@ -7,6 +7,7 @@ Needs Docker, a browser of Playwright, Tailscale and Claude Code. The check `age
 Claude Code in this folder, on your account, and removes them. `tailnet` publishes an empty Inbox for some seconds.
 PROGRAM=<file> takes Plannotator from there and does not download it. PICTURES=<folder> keeps the pictures.
 """
+import fcntl
 import hashlib
 import json
 import os
@@ -31,6 +32,11 @@ VERSIONS = dict(l.split("=", 1) for l in (REPO / "installer/versions").read_text
 SESSION = "claude-code:11111111-2222-4333-8444-555555555555"
 CACHE.mkdir(parents=True, exist_ok=True)
 TRY = CACHE.resolve() / f"try-{os.getpid()}"
+# Docker keeps a copy of the folder that it builds from, 219 MB, for each home folder that a build was started from, by an ID in the
+# settings of buildx, for each last name of such a folder, and for each build that runs at the same time. So the builds of all tests on a
+# computer share the settings in here, wait for their turn at its file `lock`, and build from a folder named `recipe`.
+BUILDS = CACHE.resolve() / "buildx"
+BUILDS.mkdir(exist_ok=True)
 PICTURES = Path(os.environ.get("PICTURES", TRY))
 HERE, PROJECT, START = TRY / "container", TRY / "project", TRY / "bin/plannotator"
 ENV = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "PLANNOTATOR", "NO_ANON"))}
@@ -404,11 +410,13 @@ def build(image, stage):
         address = f"https://github.com/backnotprop/plannotator/releases/download/v{VERSIONS['plannotator']}/plannotator-linux-x64"
         subprocess.run(["curl", "-fsSL", "-o", program, address], check=True)
     assert hashlib.sha256(program.read_bytes()).hexdigest() == VERSIONS["plannotator_sha256"], f"{program} is not the program that Towpath names"
-    with tempfile.TemporaryDirectory(dir=CACHE) as folder:
-        shutil.copytree(REPO / "installer/image", folder, dirs_exist_ok=True)
-        shutil.copy(program, Path(folder) / "plannotator")
+    with tempfile.TemporaryDirectory(dir=CACHE) as temp, open(BUILDS / "lock", "w") as turn:
+        folder = Path(temp) / "recipe"
+        shutil.copytree(REPO / "installer/image", folder)
+        shutil.copy(program, folder / "plannotator")
+        fcntl.flock(turn, fcntl.LOCK_EX)
         subprocess.run(["docker", "build", "-q", "--build-arg", f"BASE={VERSIONS['base_image']}", "--target", stage, "-t", image, folder],
-                       check=True, stdout=subprocess.DEVNULL)
+                       check=True, stdout=subprocess.DEVNULL, env=os.environ | {"BUILDX_CONFIG": str(BUILDS)})
     return program
 
 

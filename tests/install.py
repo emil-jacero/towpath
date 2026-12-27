@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
-from container import CACHE, REPO, VERSIONS, ask, judge, own_inbox, until  # noqa: E402
+from container import BUILDS, CACHE, REPO, VERSIONS, ask, judge, own_inbox, until  # noqa: E402
 
 WANT = VERSIONS["plannotator"]
 OLD = ("0.29.49", "a5e49946d553f98821007ebfc2a7adfacc0acc400947b7a18dcb8353485437c6")
@@ -33,6 +33,18 @@ REAL = Path.home()
 AGY_MIN = "1.6.4"  # the lowest agy that Towpath takes
 AGY = re.compile(r"\bagy\b|Antigravity")  # not the lower case `antigravity`, which may stand in the name of a folder
 MERGE = "gh pr merge 1 --squash"
+
+# The homes take turns when they build, see BUILDS. The first build of an image in a run is a real one, and the others find it made:
+# if each home built it again, the last ones would wait for minutes.
+DOCKER = """#!/bin/bash
+[ "$1" = build ] || exec "{real}" "$@"
+exec 9> "{builds}/lock"; flock 9
+export BUILDX_CONFIG="{builds}"
+name=; before=; for word in "$@"; do [ "$before" != -t ] || name=$word; before=$word; done
+made="{made}-${{name//[^a-zA-Z0-9.-]/-}}"
+[ -e "$made" ] && "{real}" image inspect "$name" > /dev/null 2>&1 && exit 0
+"{real}" "$@" && touch "$made"
+"""
 
 
 class Home:
@@ -52,6 +64,11 @@ class Home:
         for tool in ("claude", "gh", "docker", "git", "jq", "python3", "curl", "flock", "systemd-run"):
             if tool not in without:
                 (self.tools / tool).symlink_to(os.path.realpath(shutil.which(tool, path=path)))
+        if "docker" not in without:
+            real = (self.tools / "docker").readlink()
+            (self.tools / "docker").unlink()
+            (self.tools / "docker").write_text(DOCKER.format(real=real, builds=BUILDS, made=TRY / "made"))
+            (self.tools / "docker").chmod(0o755)
         rest = "/usr/bin:/bin"
         if without:  # the usual folders without these programs
             links = TRY / name / "rest"
