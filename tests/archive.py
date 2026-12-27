@@ -228,6 +228,24 @@ subprocess.run(words, env=env, capture_output=True)   # a unit of its own: nothi
 IDLE = "> \n? for shortcuts"
 WORKS = "> \nesc to cancel"
 ASKS = "Run it?\n↑/↓ Navigate · enter Select\nesc Cancel"
+# A real screen of agy 1.6.4, at rest after its turn, while a command of its own runs on in the background
+ROW = "  ● [22:06:26] sleep 90 running\n"
+RUNS_ON = """> Start "sleep 90" as a background command
+  and end your turn immediately, without
+  waiting for it.
+
+● Running (sleep 90) (ctrl+o to expand)
+
+  Started sleep 90 in the background.
+
+─────────────────────────────────────────────
+>
+─────────────────────────────────────────────
+""" + ROW + """─────────────────────────────────────────────
+? for shortcuts  auto · Gemini Hydrogen · low"""
+# Made from it, as these were not seen: two rows, one for each command, and none once a command has ended, as agy's release notes say
+RUN_ON = RUNS_ON.replace(ROW, ROW + "  ● [22:06:31] a-long-command --with many words that are cu…\n")
+RAN = RUNS_ON.replace(ROW, "")
 UNIT, TERMINAL = "towpath-part-0000aaaa-1-abcdef", "agy-0000aaaa"
 
 
@@ -545,12 +563,12 @@ def agy_in_a_terminal(h):
 def agy_in_a_busy_terminal(h):
     """One that works, asks for a permission, or that somebody looks at, stays. A later thread takes it off"""
     h.agy(AGY, "swap", "one of agy\n")
-    for screen, more, why in ((WORKS, {}, "at work"), (ASKS, {}, "at work"), (IDLE, {"attached": 1}, "open in the overview")):
+    for screen, more, why in ((WORKS, {}, "at work"), (ASKS, {}, "at work"), (RUNS_ON, {}, "at work"), (RUN_ON, {}, "at work"), (IDLE, {"attached": 1}, "open in the overview")):
         h.inbox(state="quiet")
         h.terminal(screen=screen, **more)
         code, out = h.end(*YES)
         assert not code and h.windows() == ([TERMINAL], [TERMINAL]) and why in out, (screen, h.windows(), out)
-    h.terminal()
+    h.terminal(screen=RAN)   # its command has ended, and the line about it above is only said, not what runs
     out = h.later()
     assert h.windows() == ([], []), (h.windows(), out)
 

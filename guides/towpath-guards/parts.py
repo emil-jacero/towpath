@@ -1347,7 +1347,14 @@ def launch(thread, p, words, space, options):
         write_part_of(thread, n)
     else:
         journal.write_text(re.sub(r"(\*\*Messages:\*\* )Plannotator Inbox, not known yet", lambda m: m[1] + in_main(thread), journal.read_text(), count=1))
-    id, session = kind.start(cut(f"{thread.folder.name} {n}. {p.name}"), space, f"{words}\n\nCall this before anything else: {Path(__file__).resolve()} --thread {thread.folder} join", thread.folder, n, **options)
+    words = f"{words}\n\nCall this before anything else: {Path(__file__).resolve()} --thread {thread.folder} join"
+    left = program.left_over(thread.folder, n) if mine["how"].get("agent") != "antigravity" else []   # agy takes them from its queue itself
+    try:
+        id, session = kind.start(cut(f"{thread.folder.name} {n}. {p.name}"), space, "\n\n".join([words, *left]), thread.folder, n, **options)
+    except Stop:
+        for one in left:
+            program.put(thread.folder, n, one)
+        raise
     mine["agents"] = [*mine.get("agents", []), id]
     for name in filter(None, (session, kind.known_as(id))):
         thread.kept.setdefault("sessions", {})[name] = str(n)

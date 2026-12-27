@@ -55,6 +55,6 @@ The conversation of agy itself always stays: agy has no way to delete one. It op
 
 ## Open points
 
-- **An agy that rests with a timer or a command of its own** counts as at rest: agy says nothing about that, where Claude Code does.
+- **An agy of the Inbox or of a part that rests with a timer or a command of its own** counts as at rest. For a terminal of the overview, a command that runs on shows on its screen, and such a terminal stays. For an agent of the Inbox or of a part, Towpath looks at nothing that would show it, and whether agy tells it there was not tried. Of a terminal, one such command was seen, with agy 1.6.4; several and ended ones go by its release notes.
 - **A stopped main agent of agy** is not started again when a part says something to the lead. That is done for Claude Code only, and was not tried with agy.
 - **A model for each helper,** as `towpath.toml` names them for Claude Code. agy knows `inherit`, `flash` and `pro`.

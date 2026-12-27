@@ -220,6 +220,15 @@ def take(main, n):
     return words
 
 
+BEFORE_YOU = "Before you started, this was said to this part, and no agent got it. It may have been meant for the one before you: "
+
+
+def left_over(main, n):
+    """What waits that no agent of the part got, taken out of the queue and said so, for the next one. The first words of an
+    earlier agent are not among it, as the next one gets its own"""
+    return [w if w.startswith(BEFORE_YOU) else BEFORE_YOU + w for w in take(main, n) if not w.startswith(f"You do part {n} of ")]
+
+
 def found_agy():
     program = shutil.which("agy") or shutil.which("agy", path=str(Path.home() / ".local/bin"))
     if not program:
@@ -252,11 +261,15 @@ def windows():
 
 
 def screen_says(screen):
-    """What agy does, as its screen shows it: the footer, and above it the keys of a question. It says it nowhere else"""
+    """What agy does, as its screen shows it: the footer, above it the keys of a question, and below the input box a line for each
+    command that runs on, such as `● [22:06:26] sleep 90 running`, also while agy rests. It says it nowhere else"""
     lines = [line.strip() for line in screen.splitlines() if line.strip()]
     footer, end = lines[-1] if lines else "", "\n".join(lines[-2:])
     if "⚑" in footer and "need" in footer or "↑/↓ Navigate" in end:
         return "waiting"
+    box = max((i for i, line in enumerate(lines) if (line == ">" or line.startswith("> ")) and not line.startswith("> ● [")), default=None)
+    if box is not None and any(re.match(r"(> )?● \[\d\d:\d\d:\d\d\] ", line) for line in lines[box + 1:]):   # its start, as a long command is cut
+        return "busy"
     return "busy" if footer.startswith("esc to cancel") else "idle"
 
 
@@ -334,8 +347,8 @@ class Antigravity:
         self.ready()
         mine = json.loads((Path(main) / "parts.json").read_text())["parts"][str(n)]
         unit = f"{UNIT}{hashlib.sha256(str(main).encode()).hexdigest()[:8]}-{n}-{os.urandom(3).hex()}"
-        take(main, n)   # what waited for an agent before this one
-        put(main, n, words)
+        for one in (words, *left_over(main, n)):
+            put(main, n, one)
         keep(unit, id=unit, inbox=str(uuid.uuid4()), session=None, main=str(main), part=str(n), folder=mine["tree"], thread=mine["folder"], model=model, effort=effort)
         self.run(unit)
         for _ in range(240):
@@ -363,7 +376,8 @@ class Antigravity:
         return parts | terminals()
 
     def going(self, id):
-        """agy tells nothing of a timer or a command that runs on while it rests"""
+        """Only asked of one that has no conversations in the list, which none of agy is. A command that runs on in a terminal shows
+        on its screen, and screen_says counts it as work. Of an agent of the Inbox or of a part, no sign of one has been seen"""
         return False
 
     def unchecked(self, id):

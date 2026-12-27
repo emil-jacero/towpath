@@ -2799,13 +2799,15 @@ def agy_stop_wake():
              and methods.index("session/set_mode") < methods.index("session/prompt") and [m["params"]["modeId"] for m in calls if m.get("method") == "session/set_mode"] == ["auto"], methods)
         must(f"agy: {word}, noted", new["noted"], new)
         must(f"agy: {word}, the first words again", not any("You do part 1" in p["text"] for p in prompts(t)[before:]), prompts(t)[before:])
+        return new["text"]
 
     woken("wake up after the stop", len(prompts(t)))
     need("agy: rests again", lambda: state_of(t, 1) == "idle")
     (t.home / "die").touch()
     t.ok("agy: a turn in which agy dies", "tell", "1", "this kills it")
     need("agy: one whose agy died counts as stopped", lambda: state_of(t, 1) == "stopped")
-    woken("wake up after the crash", len(prompts(t)))
+    text = woken("wake up after the crash", len(prompts(t)))
+    must("agy: the words of the turn in which agy died do not come again", "this kills it" in text, text)
     # a new agent for the part
     need("agy: rests", lambda: state_of(t, 1) == "idle")
     towpath(t, "--stop", listed(t)["greetings-1"]["id"])
@@ -2921,6 +2923,11 @@ def agy_fails():
     (t.home / "no-load").touch()
     done = t.call("tell", "1", "once more")
     must("agy: a part that does not start again is said to work", "does not start again" in (done.stdout + done.stderr).lower(), done.stdout + done.stderr)
+    (t.home / "no-load").unlink()
+    need("agy: it has ended", lambda: state_of(t, 1) == "stopped")
+    text = first_prompt(t, 1)["text"]
+    must("agy: what waited for the agent before is lost", all(f"no agent got it. It may have been meant for the one before you: The main agent says: {word}" in text for word in ("with no guards", "once more")), text)
+    must("agy: and the new one has one task", text.count("You do part 1 of") == 1, text)
 
 
 def agy_guard_goes():
@@ -2948,7 +2955,13 @@ def agy_change():
     t = with_agy()
     first = first_prompt(t, 1)
     need("agy: rests, and never made its first call", lambda: state_of(t, 1) == "idle")
+    towpath(t, "--stop", listed(t)["greetings-1"]["id"])
+    (t.home / "no-load").touch()
+    t.call("tell", "1", "keep-this")
+    need("agy: it does not come back", lambda: state_of(t, 1) == "stopped")
     t.ok("agy: the part to Claude Code", "start", "1", "agent=claude-code")
+    said = list(t.claude().values())[-1]["words"]
+    must("agy: what waited for the agy agent does not reach the one of Claude Code", "may have been meant for the one before you: The main agent says: keep-this" in said and said.count("You do part 1 of") == 1, said)
     must("agy: the agy agent of the part still runs beside the new one", not running(first["agy"]) and not any(running(u["pid"]) for u in units(t).values()), units(t))
 
 
