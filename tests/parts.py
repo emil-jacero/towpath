@@ -2599,8 +2599,8 @@ def running(pid):
         return False
 
 
-def towpath(t, *words, path=None):
-    env = {"PATH": path or f"{t.home / 'bin'}:{os.environ['PATH']}", "HOME": str(t.home), "SHELL": "/bin/false", "GIT_CONFIG_GLOBAL": str(t.home / "gitconfig")}
+def towpath(t, *words, path=None, more=None):
+    env = {"PATH": path or f"{t.home / 'bin'}:{os.environ['PATH']}", "HOME": str(t.home), "SHELL": "/bin/false", "GIT_CONFIG_GLOBAL": str(t.home / "gitconfig")} | (more or {})
     return subprocess.run([REPO / "installer/towpath", "agents", *words], cwd=t.home, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
 
 
@@ -3092,7 +3092,47 @@ def agy_reports():
         must(f"agy: a card for {line}", turn(line) == (True, "o-no"), line)
 
 
-AGY_JOBS = (agy_reports, agy_start, agy_words, agy_permission, agy_stop_wake, agy_watcher, agy_fails, agy_guard_goes, agy_change, agy_listed, agy_missing, agy_leads)
+def agy_rules():
+    """`towpath agents --settings antigravity` prints the rules for one session of agy: no question for `archive.py --waiting` and the way to
+    the Inbox, also with what Towpath's hook puts before each command, and nothing more. It writes nowhere"""
+    t = with_agy()
+    at = t.home / ".gemini/config/skills/towpath-guards/archive.py"   # where agy has the guides, and so what it calls
+    (t.home / ".gemini/antigravity-cli").mkdir(parents=True)
+    (t.home / ".gemini/antigravity-cli/settings.json").write_text('{"permissions":{"ask":["command(git push)"]}}')
+    files = lambda: {str(f): f.read_bytes() for top in (".gemini", ".towpath", ".claude") for f in (t.home / top).rglob("*") if f.is_file()}
+    before = files()
+    wanted = ("plannotator inbox status", "plannotator inbox antigravity", f"{at} --waiting", f"python3 {at} --waiting")
+    for name, more in (("in a plain session", {}), ("where git has variables already", {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "x.y", "GIT_CONFIG_VALUE_0": "z"})):
+        done = towpath(t, "--settings", "antigravity", more=more)
+        must(f"rules, {name}: one line", done.returncode == 0 and len(done.stdout.splitlines()) == 1 and not done.stderr, (done.returncode, done.stdout, done.stderr))
+        try:
+            settings = json.loads(done.stdout)
+            rules = settings["permissions"]["allow"]
+        except (ValueError, KeyError, TypeError) as e:
+            must(f"rules, {name}: no rules of agy: {e!r}", False, done.stdout)
+            continue
+        must(f"rules, {name}: they set something else too", set(settings) == {"permissions"} and set(settings["permissions"]) == {"allow"}, settings)
+        must(f"rules, {name}: the tools of the Inbox", "mcp(plannotator-inbox/*)" in rules, rules)
+        free = [m[1] for r in rules if (m := re.fullmatch(r"command\((.*)\)", r))]
+        must(f"rules, {name}: a call to the Inbox", [c for c in free if c.startswith("plannotator inbox call")], rules)
+        # agy judges each command of a line by itself, and gets the line as the hook changed it. So the hook is asked for real.
+        env = {"PATH": os.environ["PATH"], "HOME": str(t.home), "TOWPATH_SESSIONS": str(t.home / "asked/sessions")}   # its own notes, beside those of the home
+        for line in wanted:
+            must(f"rules, {name}: {line} asks", line in free, rules)
+            event = {"conversationId": "c1", "lastUserInput": "/towpath-idea x", "toolCall": {"name": "run_command", "args": {"CommandLine": line, "Cwd": str(t.home)}}}
+            said = subprocess.run([PROGRAM.parent / "agy-hook"], input=json.dumps(event), env=env | more, capture_output=True, text=True, timeout=60)
+            put = json.loads(said.stdout)["overwrite"]["CommandLine"].removesuffix(line).rstrip("; ")
+            must(f"rules, {name}: the hook puts nothing in front", put.startswith(". "), said.stdout)
+            put = put.replace(str(t.home / "asked/sessions"), str(t.home / ".towpath/sessions"))
+            must(f"rules, {name}: what the hook puts before {line} asks", put in free, (put, rules))
+        known = [*map(re.escape, wanted), r"plannotator inbox call\b[^;&|]*", r"\. " + re.escape(str(t.home / ".towpath/sessions-git-env-")) + r"\d+\.sh"]
+        must(f"rules, {name}: something else asks no more", not [r for r in rules if r != "mcp(plannotator-inbox/*)" and not any(re.fullmatch(rf"command\({k}\)", r) for k in known)], rules)
+    must("rules: they were written somewhere", files() == before, set(files()) ^ set(before))
+    done = towpath(t, "--settings", "claude-code")
+    must("rules: of another program", done.returncode == 1 and not done.stdout and len(done.stderr.splitlines()) == 1, (done.returncode, done.stdout, done.stderr))
+
+
+AGY_JOBS = (agy_rules, agy_reports, agy_start, agy_words, agy_permission, agy_stop_wake, agy_watcher, agy_fails, agy_guard_goes, agy_change, agy_listed, agy_missing, agy_leads)
 
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPoolExecutor(8) as pool:

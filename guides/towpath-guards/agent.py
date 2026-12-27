@@ -508,6 +508,8 @@ def main(words):
     if words[:2] == ["--ready", "antigravity"] and len(words) == 2:
         KINDS["antigravity"].ready()
         print("agy is ready for a part")
+    elif words == ["--settings", "antigravity"]:
+        print("{}")
     elif words[:1] == ["--stop"] and len(words) == 2:
         if not (words[1].startswith(UNIT) and words[1] == os.path.basename(words[1]) and state_of(words[1])):
             raise Stop(f"{words[1]!r} is no agent of agy that Towpath started for a part, so nothing was stopped")
