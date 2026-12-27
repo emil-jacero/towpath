@@ -36,7 +36,7 @@ A part, or the lead of a [large work](large-work.md), can be `agy`. Say it in yo
 
 **A lead that is agy in a terminal of the overview,** and has stopped, such as after a long rest, is started again when a part or the watcher says something to it. Only the overview can do that, so Towpath leaves one line in the main thread, where you see it too. The Inbox then gives the lead all that was said to it.
 
-`towpath agents` lists the agents of the parts of both programs, with `--json` for a program. `towpath agents --stop <id>` stops one of agy, and a word to the part starts it again.
+`towpath agents` lists the agents of the parts of both programs, with `--json` for a program. `towpath agents --stop <id>` stops one of agy, and a word to the part starts it again. `towpath agents --wake <id> -` does that for a program that is not the lead, such as one that brings agents back after the computer restarted: it says the words on its input to the part, in the same conversation. It fails when the part does not start, and the words wait for it then. Where agy cannot run at all, such as when it is signed out, too old or without its guard, it fails before that and keeps nothing: say them again.
 
 `towpath agents --settings antigravity` prints what an `agy` need not ask about in a thread: writing to the Inbox and reading from it, and `archive.py --waiting`. Whoever starts `agy` can give it that for one session, as the overview of a VM does: `agy --settings "$(towpath agents --settings antigravity)"`. It is written into no settings. An agent that the Inbox started gets the same answers from `towpath-agy`. It does not hold in the mode `strict`, where agy asks about everything.
 

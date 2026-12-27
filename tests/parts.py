@@ -2609,9 +2609,9 @@ def running(pid):
         return False
 
 
-def towpath(t, *words, path=None, more=None):
+def towpath(t, *words, path=None, more=None, says=""):
     env = {"PATH": path or f"{t.home / 'bin'}:{os.environ['PATH']}", "HOME": str(t.home), "SHELL": "/bin/false", "GIT_CONFIG_GLOBAL": str(t.home / "gitconfig")} | (more or {})
-    return subprocess.run([REPO / "installer/towpath", "agents", *words], cwd=t.home, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    return subprocess.run([REPO / "installer/towpath", "agents", *words], cwd=t.home, env=env, capture_output=True, text=True, input=says, timeout=60)
 
 
 def listed(t):
@@ -2834,6 +2834,39 @@ def agy_stop_wake():
     t.close()
     t.ok("agy: end", "end")
     must("agy: nothing of it runs after the end", not any(running(u["pid"]) for u in units(t).values()), units(t))
+
+
+def agy_woken_from_outside():
+    """`towpath agents --wake` starts a stopped agy part again with the words of another program, once, and touches no other agent"""
+    t = with_agy()
+    first = first_prompt(t, 1)
+    one = need("wake: rests", lambda: listed(t).get("greetings-1", {}).get("state") == "idle" and listed(t)["greetings-1"])["id"]
+    t.ok("wake: a part of Claude Code beside it", "start", "3")
+    other = listed(t)["greetings-3"]["id"]
+    towpath(t, "--stop", one)
+    before, heard = len(prompts(t)), len(noted(t, "agy-heard"))
+    for name, id, words in (("an id that nobody has", "nothing-like-this", "go on"), ("a part of Claude Code", other, "go on"), ("a path", f"../agents/{one}", "go on"), ("no words", one, " \n")):
+        done = towpath(t, "--wake", id, "-", says=words)
+        must(f"wake: {name}", done.returncode == 1 and len((done.stdout + done.stderr).strip().splitlines()) == 1, (done.returncode, done.stdout, done.stderr))
+    must("wake: without the sign for its input", towpath(t, "--wake", one).returncode == 1)
+    must("wake: a refused call started it", state_of(t, 1) == "stopped" and len(prompts(t)) == before, listed(t))
+    # one that does not start keeps the words, and a second try does not say them twice
+    (t.home / "no-load").touch()
+    for _ in range(2):
+        done = towpath(t, "--wake", one, "-", says="the computer\nrestarted")
+        must("wake: one that does not start is said to run", done.returncode == 1 and "does not start again" in done.stderr, (done.returncode, done.stdout, done.stderr))
+    (t.home / "no-load").unlink()
+    done = towpath(t, "--wake", one, "-", says="the computer\nrestarted")
+    must("wake: it runs", done.returncode == 0 and done.stdout.startswith("It is "), (done.returncode, done.stdout, done.stderr))
+    text = need("wake: the words reach it", lambda: prompts(t)[before:])[0]
+    must("wake: once, and in the same conversation", text["text"].count("the computer\nrestarted") == 1 and text["session"] == first["session"], text)
+    must("wake: not begun anew", "session/new" not in [m.get("method") for m in noted(t, "agy-heard")[heard:]], noted(t, "agy-heard")[heard:])
+    need("wake: rests again", lambda: state_of(t, 1) == "idle")
+    # a new agent has the part, so the old one stays away
+    towpath(t, "--stop", one)
+    first_prompt(t, 1)
+    done = towpath(t, "--wake", one, "-", says="go on")
+    must("wake: an agent whose part has a newer one", done.returncode == 1 and len([u for u in units(t).values() if running(u["pid"])]) == 1, (done.stderr, units(t)))
 
 
 def agy_watcher():
@@ -3217,7 +3250,7 @@ def agy_rules():
     must("rules: of another program", done.returncode == 1 and not done.stdout and len(done.stderr.splitlines()) == 1, (done.returncode, done.stdout, done.stderr))
 
 
-AGY_JOBS = (agy_rules, agy_reports, agy_start, agy_words, agy_permission, agy_stop_wake, agy_watcher, agy_fails, agy_guard_goes, agy_change, agy_listed, agy_missing, agy_leads, agy_leads_from_a_terminal, agy_lead_is_woken)
+AGY_JOBS = (agy_rules, agy_reports, agy_start, agy_words, agy_permission, agy_stop_wake, agy_woken_from_outside, agy_watcher, agy_fails, agy_guard_goes, agy_change, agy_listed, agy_missing, agy_leads, agy_leads_from_a_terminal, agy_lead_is_woken)
 
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPoolExecutor(8) as pool:
