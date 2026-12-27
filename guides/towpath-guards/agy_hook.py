@@ -14,6 +14,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 GUARDS = Path(__file__).resolve().parent
@@ -27,9 +28,30 @@ def hook_entry(folder):
     return {"PreToolUse": [{"matcher": "run_command|call_mcp_tool|invoke_subagent|manage_task", "hooks": [hook]}]}
 
 
+def answers(folder):
+    """Whether the installed hook holds for real. It is asked as agy asks it, in a session made up for this: it has to deny a merge
+    for the reason of the guards, and not because its check failed, and to allow a harmless command. Its notes go into a folder
+    that is gone afterwards"""
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "sessions").mkdir()
+            Path(tmp, "sessions/made-up").touch()
+            env = os.environ | {"TOWPATH_SESSIONS": f"{tmp}/sessions", "PYTHONDONTWRITEBYTECODE": "1"}
+
+            def ask(command):
+                event = {"conversationId": "made-up", "toolCall": {"name": "run_command", "args": {"CommandLine": command, "Cwd": tmp}}}
+                said = subprocess.run([str(folder / "agy-hook")], input=json.dumps(event), capture_output=True, text=True, timeout=20, env=env, cwd=tmp, check=True)
+                return json.loads(said.stdout)
+
+            merge = ask("gh pr merge 1")
+            return merge["decision"] == "deny" and "it holds a merge" in merge["reason"] and ask("true")["decision"] == "allow"
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return False
+
+
 def unguarded():
-    """One line about why agy is not guarded as `towpath install` leaves it, else None. It looks where `towpath check` looks: agy's
-    hooks.json, and the programs that the hook there runs"""
+    """One line about why agy is not guarded as `towpath install` leaves it, else None. It looks at agy's hooks.json and at the
+    programs that the hook there runs, and then lets that hook answer"""
     folder = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "skills/towpath-guards"
     hooks = Path.home() / ".gemini/config/hooks.json"
     try:
@@ -37,7 +59,7 @@ def unguarded():
     except (OSError, ValueError, KeyError, TypeError):
         there = None
     runs = ("agy-hook", "agy_hook.py", "leave-to-person.py", "keep-work.sh", "pre-push.py", "repo.py")
-    if there != hook_entry(folder) or not all((folder / name).is_file() for name in runs) or not os.access(folder / "agy-hook", os.X_OK):
+    if there != hook_entry(folder) or not all((folder / name).is_file() for name in runs) or not os.access(folder / "agy-hook", os.X_OK) or not answers(folder):
         return "Towpath's guards for agy are not there as they should be, so Towpath does not start agy. To put them back: towpath install"
 
 

@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -2566,6 +2567,14 @@ def guards(t):
     subprocess.run([REPO / "installer/settings", t.home / ".gemini/config/hooks.json", "agy", "put", t.home / ".claude/skills/towpath-guards"], env=env, check=True)
 
 
+def own_guards(t):
+    """The guards as a copy of its own, so that a check can break them"""
+    at = t.home / ".claude/skills/towpath-guards"
+    at.unlink()
+    shutil.copytree(PROGRAM.parent, at, ignore=shutil.ignore_patterns("__pycache__"))
+    return at
+
+
 def noted(t, name):
     file = t.home / name
     return [json.loads(line) for line in file.read_text().split("\n")[:-1]] if file.exists() else []
@@ -2914,6 +2923,26 @@ def agy_fails():
     must("agy: a part that does not start again is said to work", "does not start again" in (done.stdout + done.stderr).lower(), done.stdout + done.stderr)
 
 
+def agy_guard_goes():
+    """A part that rests gets no words once its guards no longer hold. They wait, and the main agent hears why"""
+    t = with_agy()
+    hook = own_guards(t) / "agy-hook"
+    good = hook.read_text()
+    first_prompt(t, 1)
+    need("agy: rests before its guard goes", lambda: state_of(t, 1) == "idle")
+    before = len(prompts(t))
+    hook.write_text("#!/bin/sh\nexit 0\n")
+    t.ok("agy: tell a resting part", "tell", "1", "echo while-unguarded")
+    need("agy: the main agent hears that the guards are gone", lambda: "towpath install" in json.dumps(t.inbox()["said"]))
+    need("agy: the unguarded part stops", lambda: state_of(t, 1) == "stopped")
+    must("agy: it got words without its guards", len(prompts(t)) == before, prompts(t)[before:])
+    must("agy: the words do not wait", "while-unguarded" in (t.folder / "agents/1.queue").read_text(), t.folder)
+    hook.write_text(good)
+    t.ok("agy: tell with the guards back", "tell", "1", "and then this")
+    text = need("agy: it is told what waited", lambda: prompts(t)[before:])[0]["text"]
+    must("agy: in the order in which it was said", 0 <= text.find("while-unguarded") < text.find("and then this"), text)
+
+
 def agy_change():
     """A part that goes to the other program has its agy agent stopped first, so that two never write in one place"""
     t = with_agy()
@@ -2956,6 +2985,19 @@ def agy_missing():
     guards(t)
     done = towpath(t, "--ready", "antigravity")
     must("agents: with the guards back it is ready", done.returncode == 0, done.stdout + done.stderr)
+    at = own_guards(t)
+    kept = lambda: sorted((str(f), f.stat().st_mtime_ns) for f in (t.home / ".towpath").rglob("*"))
+    was = kept()
+    for name, file, text in (("its hook is empty", "agy-hook", ""), ("its hook does nothing", "agy-hook", "#!/bin/sh\nexit 0\n"),
+                             ("its guards let all through", "leave-to-person.py", "#!/usr/bin/env python3\n")):
+        good = (at / file).read_text()
+        (at / file).write_text(text)
+        line = not_ready(name)
+        must(f"agents: {name}, and what puts the guards back is named", "towpath install" in line, line)
+        (at / file).write_text(good)
+    done = towpath(t, "--ready", "antigravity")
+    must("agents: ready again after the broken guards", done.returncode == 0, done.stdout + done.stderr)
+    must("agents: asking the hook left something in ~/.towpath", kept() == was, kept())
     (t.home / "bin/agy").unlink()
     path = ":".join([str(t.home / "bin"), *(d for d in os.environ["PATH"].split(":") if d and not Path(d, "agy").exists())])
     not_ready("not installed", path)
@@ -3021,7 +3063,7 @@ def agy_reports():
         must(f"agy: a card for {line}", turn(line) == (True, "o-no"), line)
 
 
-AGY_JOBS = (agy_reports, agy_start, agy_words, agy_permission, agy_stop_wake, agy_watcher, agy_fails, agy_change, agy_listed, agy_missing, agy_leads)
+AGY_JOBS = (agy_reports, agy_start, agy_words, agy_permission, agy_stop_wake, agy_watcher, agy_fails, agy_guard_goes, agy_change, agy_listed, agy_missing, agy_leads)
 
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPoolExecutor(8) as pool:

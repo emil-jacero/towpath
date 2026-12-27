@@ -335,10 +335,12 @@ do_inbox() {
 agy_launcher() {
   printf '#!/bin/sh\n# Put in place by Towpath.\nexec python3 "%s" "$@"\n' "$claude/skills/towpath-guards/agy.py"
 }
+# The hook that is installed, asked for real. The words of the clone ask it, so that a changed one cannot say yes for itself
+guarded() { python3 -IB -c 'import sys; sys.path.insert(0, sys.argv[1]); import agy_hook; sys.exit(bool(agy_hook.unguarded()))' "$top/guides/towpath-guards"; }
 ok_agy() {
   [ -n "$agy" ] || return 0
   [ "$(agy_launcher)" = "$(cat "$agy_command" 2> /dev/null)" ] && [ -x "$agy_command" ] && "$here/guides" --agy --check "$gemini/skills" &&
-    setting "$gemini/hooks.json" agy has "$claude/skills/towpath-guards" 2> /dev/null && setting "$gemini/mcp_config.json" inbox has 2> /dev/null
+    setting "$gemini/hooks.json" agy has "$claude/skills/towpath-guards" 2> /dev/null && setting "$gemini/mcp_config.json" inbox has 2> /dev/null && guarded
 }
 say_agy() {
   echo "  agy           the guides and their helper to $gemini, Towpath's hook before its commands,"

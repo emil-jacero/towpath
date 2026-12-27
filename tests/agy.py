@@ -303,7 +303,20 @@ def no_guards(c):
     refused(5, "session/new")
     assert [json.loads(l)["method"] for l in c.heard()] == ["initialize"], c.heard()
     (c.at / "gone").rename(c.at / "claude/skills/towpath-guards/agy-hook")
-    assert c.ask(6, "session/new", cwd=str(c.at))["result"] == {"sessionId": "made-by-agy"}
+    # All files are there and can be run, and yet nothing holds
+    broken = {"an empty hook": ("agy-hook", ""), "a hook that does nothing": ("agy-hook", "#!/bin/sh\nexit 0\n"),
+              "a hook that allows all": ("agy-hook", """#!/bin/sh\necho '{"decision":"allow"}'\n"""),
+              "guards that let all through": ("leave-to-person.py", "#!/usr/bin/env python3\n"),
+              "guards that fail": ("leave-to-person.py", "#!/usr/bin/env python3\nraise SystemExit(1)\n")}
+    for n, (name, (file, text)) in enumerate(broken.items(), 6):
+        path = c.at / "claude/skills/towpath-guards" / file
+        good = path.read_text()
+        path.write_text(text)
+        refused(n, "session/prompt" if n % 2 else "session/new")
+        path.write_text(good)
+    assert [json.loads(l)["method"] for l in c.heard()] == ["initialize"], c.heard()
+    assert c.ask(20, "session/new", cwd=str(c.at))["result"] == {"sessionId": "made-by-agy"}
+    assert [p.name for p in (c.at / ".towpath").iterdir()] == ["threads"], "asking the hook left something behind"
 
 
 def one_inbox_server(c):

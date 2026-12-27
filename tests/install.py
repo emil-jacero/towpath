@@ -737,6 +737,8 @@ def agy_guard_gone():
             "no launcher": (home.bin / "towpath-agy").unlink,
             "no guides": lambda: shutil.rmtree(home.gemini("skills/towpath-build")),
             "no helper": home.gemini("agents/towpath-worker.md").unlink,
+            "empty hook": lambda: (home.at / ".claude/skills/towpath-guards/agy-hook").write_text(""),
+            "guards let all through": lambda: (home.at / ".claude/skills/towpath-guards/leave-to-person.py").write_text("#!/usr/bin/env python3\n"),
         }
         bad = []
         for name, take_out in cases.items():

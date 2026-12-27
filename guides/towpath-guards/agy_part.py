@@ -23,7 +23,7 @@ GUARDS = Path(__file__).resolve().parent
 sys.path.insert(0, str(GUARDS))
 sys.dont_write_bytecode = True
 import agent   # noqa: E402
-from agy_hook import unhooked   # noqa: E402
+from agy_hook import unguarded, unhooked   # noqa: E402
 import repo    # noqa: E402
 
 # A command that the shell takes word for word: no second command, no substitution, nothing sent elsewhere
@@ -180,7 +180,7 @@ class Part:
         for one in words:
             agent.put(self.main, self.n, one)
         import parts   # here, because parts.py is large and a part that works well does not need it
-        parts.to_main(self.main, parts.Thread(str(self.main)).inbox, f"The agent of part {self.n} could not do what it was told. agy said: {why[:300]}. "
+        parts.to_main(self.main, parts.Thread(str(self.main)).inbox, f"The agent of part {self.n} could not do what it was told. {why[:300]}. "
                       f'It is stopped, and what it was told waits. It gets it with the next `tell {self.n} "..."`.', lambda line: print(line, flush=True))
 
     def run(self):
@@ -191,10 +191,14 @@ class Part:
             session = self.open()
             self.note(open=True)
             while self.child.poll() is None:
+                waiting = agent.queue_of(self.main, self.n)
+                if waiting.exists() and waiting.stat().st_size and (why := unguarded()):   # before they are taken, so they stay as they are
+                    self.failed([], why)
+                    break
                 if words := agent.take(self.main, self.n):
                     self.note(state="working")
                     if self.call("session/prompt", {"sessionId": session, "prompt": [{"type": "text", "text": "\n\n".join(words)}]}) is None:
-                        self.failed(words, self.refused)
+                        self.failed(words, f"agy said: {self.refused}")
                         break
                     words = []
                 else:
@@ -203,7 +207,7 @@ class Part:
         except (Gone, FileNotFoundError) as e:
             print(f"agy ended: {e!r}", flush=True)
             if words:
-                self.failed(words, "it ended in the middle of the turn")
+                self.failed(words, "agy ended in the middle of the turn")
         self.stop()
 
 
