@@ -107,6 +107,10 @@ elif a[:2] == ["agents", "show"]:
 elif a[:2] == ["agents", "stop"]:
     now["agents"][a[2]] |= {"state": "idle", "run": "stopped"}
     answer({"ok": True})
+elif a[:2] == ["agents", "message"]:   # one of agy that has stopped gets it only when something starts it
+    now.setdefault("cards", []).append({"id": f"msg_word{len(now.get('cards', []))}", "author": {"kind": "agent", "name": "An agent"}, "to": {"host": "antigravity", "session": a[2]},
+                                        "coordinator_note": {"kind": "tell"}, "delivery": None, "body": a[3], "created_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")})
+    answer({"ok": True, "delivery": {"state": "waiting", "at": None}})
 elif a[:2] == ["agents", "start"] and option("--thread"):
     if (home / "refuses").exists():
         stop("unknown_session: This Inbox has never seen session x: nothing was sent")
@@ -1729,8 +1733,14 @@ def own_watcher():
     more()
     # a part that is dropped while its question is open: it waits for that and hears nothing else
     t.ok("dropped", "set", "4", "state=dropped: nobody wants it")
-    more(card | {"id": "msg_dropped", "questions": [{"prompt": "May part 4 run this command? (question 10)", "state": "open"}]})
+    question = {"questions": [{"prompt": "May part 4 run this command? (question 10)", "state": "open"}]}
+    t.claude(c4={"status": "waiting"})
+    more(card | question | {"id": "msg_dropped", "created_at": "2026-01-01T00:00:00Z"}, card | question | {"id": "msg_closes"})   # the second one it asks to close its thread
     t.until("the card of a dropped part goes", lambda: [x for x in t.inbox()["said"] if "msg_dropped" in json.dumps(x)])
+    time.sleep(1)
+    if any("msg_closes" in json.dumps(x) for x in t.inbox()["said"]):
+        wrong.append("a part that is dropped cannot close its thread: what it asks for that is taken back")
+    t.claude(c4={"status": "idle"})
     more()
     # a watcher from before an update makes way
     lock = t.folder / "watch.lock"
@@ -2599,8 +2609,8 @@ def running(pid):
         return False
 
 
-def towpath(t, *words, path=None):
-    env = {"PATH": path or f"{t.home / 'bin'}:{os.environ['PATH']}", "HOME": str(t.home), "SHELL": "/bin/false", "GIT_CONFIG_GLOBAL": str(t.home / "gitconfig")}
+def towpath(t, *words, path=None, more=None):
+    env = {"PATH": path or f"{t.home / 'bin'}:{os.environ['PATH']}", "HOME": str(t.home), "SHELL": "/bin/false", "GIT_CONFIG_GLOBAL": str(t.home / "gitconfig")} | (more or {})
     return subprocess.run([REPO / "installer/towpath", "agents", *words], cwd=t.home, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
 
 
@@ -3056,6 +3066,81 @@ def agy_leads():
     must("lead: the agy part would be taken for the lead", lead not in [first["env"].get("ANTIGRAVITY_CONVERSATION_ID"), first["env"].get("ANTIGRAVITY_ROOT_CONVERSATION_ID"), first["session"]], sorted(first["env"]))
 
 
+def agy_leads_from_a_terminal():
+    """A main agent that is agy in a terminal, which the Inbox knows by its conversation and nothing else: it leads one part of each program
+    to its result, hears each of them, and the watcher finds it when a part stands still"""
+    t = with_agy()
+    lead = "99999999-aaaa-4bbb-8ccc-dddddddddddd"
+    ids = {"ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_ROOT_CONVERSATION_ID", "ANTIGRAVITY_LS_ADDRESS"}
+    as_lead = t.more | {"ANTIGRAVITY_CONVERSATION_ID": lead, "ANTIGRAVITY_ROOT_CONVERSATION_ID": lead, "ANTIGRAVITY_LS_ADDRESS": "localhost:1"}
+    as_claude = dict(t.more)
+    t.session, t.more = None, {k: v for k, v in as_lead.items() if not k.startswith("PLANNOTATOR_LAUNCH")}   # no Inbox started this one
+    t.agent(lead, id=lead, session=lead, host="antigravity", thread={"id": "msg_1"}, state="working", run=None, blocked=None, last_seen_at=None)
+    t.ok("terminal: a part of Claude Code", "start", "3")
+    env = t.claude()["c1"]["env"]
+    must("terminal: the part of Claude Code would be taken for the lead", not ids & set(env), env)
+    first = first_prompt(t, 1)
+    must("terminal: the agy part would be taken for the lead", lead not in first["env"].values() and first["session"] != lead, sorted(first["env"]))
+    must("terminal: the lead is in the swarm under its conversation", t.inbox()["members"].get("Main") == lead, t.inbox()["members"])
+    # both write to it, and it writes to both
+    done = as_part(t, first, "tell", "main", "my result stands")
+    must("terminal: the agy part writes to the lead", done.returncode == 0 and (t.inbox()["said"][-1]["to"], t.inbox()["said"][-1]["text"]) == ("Main", "Part 1: my result stands"), (done.stderr, t.inbox()["said"]))
+    t.ok("terminal: the lead writes to the agy part", "tell", "1", "hold on, terminal")
+    need("terminal: the agy part gets it", lambda: [p for p in prompts(t, first["session"]) if "hold on, terminal" in p["text"]])
+    mine, t.session, t.more = t.more, "own-1", as_claude
+    t.ok("terminal: the part of Claude Code joins", "join", says=["You are Part 3 in the swarm"])
+    t.ok("terminal: and writes to the lead", "tell", "main", "my plan stands", says=["behind the ghost"])
+    must("terminal: to the lead", (t.inbox()["said"][-1]["to"], t.inbox()["said"][-1]["text"]) == ("Main", "Part 3: my plan stands"), t.inbox()["said"])
+    t.session, t.more = None, mine
+    t.ok("terminal: the lead writes to it", "tell", "3", "go on", says=["behind the ghost"])
+    t.ok("terminal: and keeps the list", "set", "3", "state=can start")
+    # a part stands still while the lead rests
+    need("terminal: the agy part rests", lambda: state_of(t, 1) == "idle")
+    t.agent(lead, state="idle")
+    towpath(t, "--stop", listed(t)["greetings-1"]["id"])
+    heard = need("terminal: the lead hears of a part that stands still", lambda: [x for x in t.inbox()["said"] if x["by"] == "towpath-watcher-msg_1" and "part 1" in json.dumps(x) and "it is stopped" in json.dumps(x)])
+    must("terminal: through the swarm, and not the person", heard[0]["how"] == "ghost" and heard[0]["to"] == "Main", heard)
+
+
+def agy_lead_is_woken():
+    """A main agent that is agy in a terminal and has stopped, as after a long rest: only the overview can start it, and it does so for a
+    word that waits in the main thread. So one such word is left when a part writes, and not one for each. None when it runs, and none
+    for the terminal of another conversation"""
+    t = with_agy()
+    lead = "99999999-aaaa-4bbb-8ccc-dddddddddddd"
+    t.session, t.more = None, {k: v for k, v in t.more.items() if not k.startswith("PLANNOTATOR_LAUNCH")} | {"ANTIGRAVITY_CONVERSATION_ID": lead, "ANTIGRAVITY_ROOT_CONVERSATION_ID": lead}
+    tmux = t.home / "bin/tmux"   # the real one is never asked
+    runs = lambda *names: (tmux.write_text("#!/bin/sh\ncase \"$*\" in *list-panes*) " + ("; ".join(f"echo {name} 1 0 0" for name in names) or "true") + ";; *) echo '? for shortcuts';; esac\n"), tmux.chmod(0o755))
+    notes = t.home / ".local/share/towpath-overview/agy"
+    notes.mkdir(parents=True)
+    for name, conversation in (("agy-0000aaaa", lead), ("agy-0000bbbb", "another")):
+        (notes / f"{name}.json").write_text(json.dumps({"name": "x", "conversation": conversation}))
+    runs("agy-0000aaaa")
+    first = first_prompt(t, 1)
+    words = lambda: [m["to"]["session"] for m in t.inbox().get("cards", []) if m.get("to")]
+    says = lambda text: must(f"woken: {text}", (done := as_part(t, first, "tell", "main", text)).returncode == 0 and "could not" not in done.stdout, done.stdout + done.stderr)
+    says("while it runs")
+    must("woken: a word is left for a lead that runs", words() == [], words())
+    runs("agy-0000bbbb")
+    says("while it is stopped")
+    must("woken: no word waits for the lead that has stopped, or for another", words() == [lead], words())
+    says("and once more")
+    must("woken: one word is enough", words() == [lead], words())
+    now = t.inbox()
+    now["cards"][-1]["delivery"] = {"state": "delivered"}
+    (t.home / "inbox.json").write_text(json.dumps(now))
+    says("after it was stopped again")
+    must("woken: it is not woken a second time", words() == [lead, lead], words())
+    now = t.inbox()
+    now["cards"][-1]["delivery"] = {"state": "delivered"}
+    (t.home / "inbox.json").write_text(json.dumps(now))
+    watcher_says = f"import json, sys; sys.dont_write_bytecode = True; sys.path.insert(0, {str(PROGRAM.parent)!r}); import parts; from pathlib import Path; parts.to_main(Path({str(t.folder)!r}), 'msg_main', 'a branch has moved', print)"
+    env = first["env"] | {"PATH": f"{t.home / 'bin'}:{os.environ['PATH']}"}
+    done = subprocess.run([sys.executable, "-c", watcher_says], cwd=t.home, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    must("woken: not for what the watcher says", words() == [lead] * 3 and "said in the swarm" in done.stdout, (words(), done.stdout, done.stderr))
+    must("woken: what the part said is in the swarm", [x["text"] for x in t.inbox()["said"]][-2] == "Part 1: after it was stopped again", t.inbox()["said"][-3:])
+
+
 def agy_reports():
     """An agy part joins and reports to the main agent with no card. All else about that command asks the person"""
     t = with_agy()
@@ -3092,7 +3177,47 @@ def agy_reports():
         must(f"agy: a card for {line}", turn(line) == (True, "o-no"), line)
 
 
-AGY_JOBS = (agy_reports, agy_start, agy_words, agy_permission, agy_stop_wake, agy_watcher, agy_fails, agy_guard_goes, agy_change, agy_listed, agy_missing, agy_leads)
+def agy_rules():
+    """`towpath agents --settings antigravity` prints the rules for one session of agy: no question for `archive.py --waiting` and the way to
+    the Inbox, also with what Towpath's hook puts before each command, and nothing more. It writes nowhere"""
+    t = with_agy()
+    at = t.home / ".gemini/config/skills/towpath-guards/archive.py"   # where agy has the guides, and so what it calls
+    (t.home / ".gemini/antigravity-cli").mkdir(parents=True)
+    (t.home / ".gemini/antigravity-cli/settings.json").write_text('{"permissions":{"ask":["command(git push)"]}}')
+    files = lambda: {str(f): f.read_bytes() for top in (".gemini", ".towpath", ".claude") for f in (t.home / top).rglob("*") if f.is_file()}
+    before = files()
+    wanted = ("plannotator inbox status", "plannotator inbox antigravity", f"{at} --waiting", f"python3 {at} --waiting")
+    for name, more in (("in a plain session", {}), ("where git has variables already", {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "x.y", "GIT_CONFIG_VALUE_0": "z"})):
+        done = towpath(t, "--settings", "antigravity", more=more)
+        must(f"rules, {name}: one line", done.returncode == 0 and len(done.stdout.splitlines()) == 1 and not done.stderr, (done.returncode, done.stdout, done.stderr))
+        try:
+            settings = json.loads(done.stdout)
+            rules = settings["permissions"]["allow"]
+        except (ValueError, KeyError, TypeError) as e:
+            must(f"rules, {name}: no rules of agy: {e!r}", False, done.stdout)
+            continue
+        must(f"rules, {name}: they set something else too", set(settings) == {"permissions"} and set(settings["permissions"]) == {"allow"}, settings)
+        must(f"rules, {name}: the tools of the Inbox", "mcp(plannotator-inbox/*)" in rules, rules)
+        free = [m[1] for r in rules if (m := re.fullmatch(r"command\((.*)\)", r))]
+        must(f"rules, {name}: a call to the Inbox", [c for c in free if c.startswith("plannotator inbox call")], rules)
+        # agy judges each command of a line by itself, and gets the line as the hook changed it. So the hook is asked for real.
+        env = {"PATH": os.environ["PATH"], "HOME": str(t.home), "TOWPATH_SESSIONS": str(t.home / "asked/sessions")}   # its own notes, beside those of the home
+        for line in (*wanted, "git push origin work"):   # agy asks about the last one, but not about what the hook puts before it
+            must(f"rules, {name}: {line} asks, or does not", (line in free) == (line in wanted), rules)
+            event = {"conversationId": "c1", "lastUserInput": "/towpath-idea x", "toolCall": {"name": "run_command", "args": {"CommandLine": line, "Cwd": str(t.home)}}}
+            said = subprocess.run([PROGRAM.parent / "agy-hook"], input=json.dumps(event), env=env | more, capture_output=True, text=True, timeout=60)
+            put = json.loads(said.stdout)["overwrite"]["CommandLine"].removesuffix(line).rstrip("; ")
+            must(f"rules, {name}: the hook puts nothing in front", put.startswith(". "), said.stdout)
+            put = put.replace(str(t.home / "asked/sessions"), str(t.home / ".towpath/sessions"))
+            must(f"rules, {name}: what the hook puts before {line} asks", put in free, (put, rules))
+        known = [*map(re.escape, wanted), r"plannotator inbox call\b[^;&|]*", r"\. " + re.escape(str(t.home / ".towpath/sessions-git-env-")) + r"(push-)?\d+\.sh"]
+        must(f"rules, {name}: something else asks no more", not [r for r in rules if r != "mcp(plannotator-inbox/*)" and not any(re.fullmatch(rf"command\({k}\)", r) for k in known)], rules)
+    must("rules: they were written somewhere", files() == before, set(files()) ^ set(before))
+    done = towpath(t, "--settings", "claude-code")
+    must("rules: of another program", done.returncode == 1 and not done.stdout and len(done.stderr.splitlines()) == 1, (done.returncode, done.stdout, done.stderr))
+
+
+AGY_JOBS = (agy_rules, agy_reports, agy_start, agy_words, agy_permission, agy_stop_wake, agy_watcher, agy_fails, agy_guard_goes, agy_change, agy_listed, agy_missing, agy_leads, agy_leads_from_a_terminal, agy_lead_is_woken)
 
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPoolExecutor(8) as pool:

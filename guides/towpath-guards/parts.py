@@ -582,6 +582,7 @@ class Thread:
     def seen(self, parts):
         self.kept["seen"] = print_of(parts.text())
         self.kept["states"] = {str(n): p.state for n, p in parts.parts.items()}   # the watcher reads them here
+        self.kept["over"] = {str(n): self.kept.get("over", {}).get(str(n)) or time.time() for n, p in parts.parts.items() if status(p.state) in ("done", "dropped")}
         for n, p in parts.parts.items():   # here, because the person can drop a part by hand too
             if self.of(n).get("taken") and p.state.startswith("dropped") != bool(self.of(n).get("released")):
                 release(self, n) if p.state.startswith("dropped") else back_in(self, n)
@@ -1443,7 +1444,7 @@ def tell(thread, whom, text):
         got = json.loads(inbox("agents", "start", text, "--thread", place, "--json"))["delivery"]["state"]
         print(f"Written into {'the main thread' if whom == 'main' else f'the thread of part {whom}'}, where the person sees it too, because {why}. It is {got}")
     if whom == "main" and itself(thread.kept):
-        wake_the_lead(thread.kept)
+        wake_the_lead(thread.kept, thread.inbox)
     if whom != "main" and now == "stopped":   # a message starts it again, but not when its session was removed
         if itself(thread.kept):   # nobody else starts it. What was said waits for it in the swarm
             try:
@@ -2109,16 +2110,23 @@ def leads(kept, there, main_inbox):
     return [a for a in there.values() if (a.get("thread") or {}).get("id") == main_inbox and kept.get("sessions", {}).get(a["id"], "main") == "main"]
 
 
-def wake_the_lead(kept):
+def wake_the_lead(kept, main_inbox):
     """Starts the main agent again when it is stopped, so that it hears what was said to it. The overview of a VM stops one that
-    has rested for long, and there wakes it only for the person"""
-    session = kept.get("names", {}).get("main", {}).get("session", "").rpartition(":")[2]
+    has rested for long, and there wakes it only for the person. One of agy in a terminal can be started by the overview alone,
+    which does it for a word that waits in the thread. The Inbox then gives it what was said in the swarm too"""
+    kind, _, session = kept.get("names", {}).get("main", {}).get("session", "").rpartition(":")
     try:
+        if kind == "antigravity":
+            if any(one["status"] is None and session in one["sessions"] for one in program.terminals().values()):
+                there = json.loads(inbox("call", "read_thread", json.dumps({"thread_id": main_inbox, "format": "full"})))["thread"]["messages"]
+                if not any((m.get("to") or {}).get("session") == session and not m.get("delivery") for m in there):   # one such word is enough
+                    inbox("agents", "message", session, "To the main agent, from Towpath, which is a program: you had stopped, and what the parts said to you waits. Go on with it.")
+            return
         for id, one in program.of().all().items():
             if session and one.get("sessionId") == session and one.get("kind") != "interactive" and one.get("status") is None and not program.of().unchecked(id):
                 program.of().wake(id, 5)
-    except Stop as e:
-        print(e)
+    except (Stop, OSError, ValueError, KeyError, subprocess.TimeoutExpired) as e:
+        print(f"The main agent could not be woken: {e}")
 
 
 def to_the_main_agent(kept, main_inbox, text):
@@ -2129,16 +2137,17 @@ def to_the_main_agent(kept, main_inbox, text):
         me = ["--session", f"towpath-watcher-{main_inbox}"]
         inbox("swarm", "join", main_inbox, "--as", "Watcher", *me)   # safe to say again
         inbox("swarm", "say", text, "--to", name, "--thread", main_inbox, *me)
-        wake_the_lead(kept)
+        wake_the_lead(kept, main_inbox)
         return "said in the swarm"
     return (json.loads(inbox("agents", "start", text, "--thread", main_inbox, "--json")).get("delivery") or {}).get("state", "waiting")
 
 
 def left_cards(kept, there, main_inbox, said, left, log):
     """The question of a part for a permission is taken back by the program that asked it. When that was killed, or the computer went off,
-    it is done here. The question of a part that was dropped goes at once: its agent waits for it, and hears nothing else"""
+    it is done here. The question that a part had open when it was dropped goes at once: its agent waits for it, and hears nothing else.
+    One that it asks afterwards stays, because that is about closing its thread"""
     for n, m in asked_permission(said):
-        if status(kept.get("states", {}).get(n, "")) in ("done", "dropped"):
+        if status(kept.get("states", {}).get(n, "")) in ("done", "dropped") and datetime.fromisoformat(m["created_at"].replace("Z", "+00:00")).timestamp() <= kept.get("over", {}).get(n, time.time()):
             log(f"part {n} is {kept['states'][n]}, so its question {m['id']} is taken back")
             permission.take_back(main_inbox, m["id"], f"Part {n} is {status(kept['states'][n]).replace('done', 'out')}, so this question is closed. Nothing ran.")
         elif does(there.get((kept["parts"].get(n, {}).get("agents") or [None])[-1])) not in ("stopped", "gone"):

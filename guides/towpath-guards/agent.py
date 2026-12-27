@@ -8,6 +8,8 @@ in KINDS: Claude Code, and Antigravity (agy).
   agent.py agents [--json]            the agents of the parts of every large work
   agent.py agents --stop <id>         stops the agent of a part that agy does
   agent.py agents --ready antigravity whether a part can be done by agy, else why not in one line
+  agent.py agents --settings antigravity
+                                      agy's settings for one session of Towpath in a terminal: what it need not ask about
 
 An agent gets the rights that the person's own rules give, in auto mode. It never gets the mode that skips permissions. What
 needs a permission goes through permission.py into the main thread.
@@ -29,7 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
 import repo  # noqa: E402
-from agy_hook import unguarded  # noqa: E402
+from agy_hook import unguarded, variables_file  # noqa: E402
 from repo import Stop  # noqa: E402
 
 ASKS = Path(__file__).resolve().parent / "permission.py"
@@ -263,15 +265,27 @@ def windows():
 
 def screen_says(screen):
     """What agy does, as its screen shows it: the footer, above it the keys of a question, and below the input box a line for each
-    command that runs on, such as `● [22:06:26] sleep 90 running`, also while agy rests. It says it nowhere else"""
+    command that runs on, such as `● [22:06:26] sleep 90 running`, and for each helper at work, such as
+    `● Agent(towpath-worker: Look)`, also while agy rests. The footer names helpers too, but not in a narrow terminal, and is another
+    one while words wait for the end of its turn. It says it nowhere else"""
     lines = [line.strip() for line in screen.splitlines() if line.strip()]
     footer, end = lines[-1] if lines else "", "\n".join(lines[-2:])
     if "⚑" in footer and "need" in footer or "↑/↓ Navigate" in end:
         return "waiting"
-    box = max((i for i, line in enumerate(lines) if (line == ">" or line.startswith("> ")) and not line.startswith("> ● [")), default=None)
-    if box is not None and any(re.match(r"(> )?● \[\d\d:\d\d:\d\d\] ", line) for line in lines[box + 1:]):   # its start, as a long command is cut
+    box = max((i for i, line in enumerate(lines) if (line == ">" or line.startswith("> ")) and not line.startswith(("> ● [", "> ● Agent("))), default=None)
+    if box is not None and any(re.match(r"(> )?● (\[\d\d:\d\d:\d\d\] |Agent\()", line) for line in lines[box + 1:]):   # its start, as a long command is cut
         return "busy"
-    return "busy" if footer.startswith("esc to cancel") else "idle"
+    return "busy" if footer.startswith(("esc to cancel", "Press up to edit queued")) else "idle"
+
+
+def rules():
+    """What agy need not ask about in a session of Towpath, as its settings for that session only: to write to the person in the Inbox
+    and read there, and the look for finished threads with which a thread begins. Without them its auto mode stops at these, before
+    the person has heard anything. agy judges each command of a line by itself, so the file that Towpath's hook reads first is there too"""
+    archive = shlex.quote(str(Path.home() / ".gemini/config/skills/towpath-guards/archive.py"))
+    files = dict.fromkeys(shlex.quote(str(variables_file(n, push))) for push in (False, True) for n in (0, None))   # agy can have other variables of git than who asks here
+    free = [*(f". {file}" for file in files), *(f"plannotator inbox {one}" for one in ("status", "antigravity", "call")), f"{archive} --waiting", f"python3 {archive} --waiting"]
+    return {"permissions": {"allow": ["mcp(plannotator-inbox/*)", *(f"command({one})" for one in free)]}}
 
 
 def held(pid):
@@ -508,6 +522,8 @@ def main(words):
     if words[:2] == ["--ready", "antigravity"] and len(words) == 2:
         KINDS["antigravity"].ready()
         print("agy is ready for a part")
+    elif words == ["--settings", "antigravity"]:
+        print(json.dumps(rules()))
     elif words[:1] == ["--stop"] and len(words) == 2:
         if not (words[1].startswith(UNIT) and words[1] == os.path.basename(words[1]) and state_of(words[1])):
             raise Stop(f"{words[1]!r} is no agent of agy that Towpath started for a part, so nothing was stopped")
@@ -518,7 +534,7 @@ def main(words):
         for a in listed():
             print(f"{a['id']}  {a['program']}  part {a['part']}  {a['state']}  {a['thread']}")
     else:
-        raise Stop("towpath agents [--json | --stop <id> | --ready antigravity]")
+        raise Stop("towpath agents [--json | --stop <id> | --ready antigravity | --settings antigravity]")
 
 
 if __name__ == "__main__":

@@ -19,6 +19,11 @@ from pathlib import Path
 
 GUARDS = Path(__file__).resolve().parent
 PROGRAMS = ("repo.py", "parts.py", "archive.py")
+# agy judges each command of a line by itself, so it would ask the person about the one that stands before the pipe
+PIPED = re.compile(r"(?<!\|)\|&?\s*plannotator\s+inbox\s+call\b")
+QUOTED = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*\"""")
+BY_TOOL = ("Towpath stopped this: agy would ask the person about this line before your message reaches them. Use the tool of the server plannotator-inbox, such as "
+           "send_message. Or write its fields as JSON into a file, and run `plannotator inbox call <action> --file <that file>` as a command of its own.")
 CHANGES = ("push_files", "create_or_update_file", "delete_file", "create_release")   # tools of a server of GitHub
 
 
@@ -90,26 +95,34 @@ def sessions_folder():
     return Path(os.environ.get("TOWPATH_SESSIONS") or Path.home() / ".towpath/sessions")
 
 
-def variables_file():
-    """Where the variables stand as a file. agy drops the person's own deny and ask rules for a command whose text sets a GIT_CONFIG
+def variables_file(count=None, push=False):
+    """Where the variables stand as a file, for as many as git has already, or for `count`. The one for a push looks at git too. agy drops the person's own deny and ask rules for a command whose text sets a GIT_CONFIG
     variable (seen with agy 1.6.4), and keeps them for one that only reads a file first"""
     at = sessions_folder()
-    return at.with_name(f"{at.name}-git-env-{int(os.environ.get('GIT_CONFIG_COUNT') or 0)}.sh")
+    return at.with_name(f"{at.name}-git-env-{'push-' if push else ''}{int(os.environ.get('GIT_CONFIG_COUNT') or 0) if count is None else count}.sh")
 
 
-def prefix():
-    return f". {shlex.quote(str(variables_file()))}; "
+def prefix(push=False):
+    return f". {shlex.quote(str(variables_file(push=push)))}; "
 
 
 def unhooked(command):
     """The command without what this hook puts before it for git, and only exactly that"""
-    return command.removeprefix(prefix())
+    return next((command.removeprefix(p) for p in (prefix(), prefix(push=True)) if command.startswith(p)), command)
 
 
-def put_variables(variables):
+# Where agy does not say whether a command runs in its sandbox, the command finds out: only a git that asks can list who it asks
+OLD_GIT = """case $(git hook -h 2>&1) in *"git hook list"*) ;; *)
+  echo 'Towpath stopped this command before any of it ran: it holds a push, and the git in here does not ask Towpath, as in the sandbox of agy. Run the push in a command of its own with BypassSandbox true.' >&2
+  exit 1;;
+esac
+"""
+
+
+def put_variables(variables, push):
     """Written again before each command, so that it holds what it has to, also when something changed it"""
-    text = "".join(f"export {name}={shlex.quote(value)}\n" for name, value in variables.items())
-    file = variables_file()
+    text = "".join(f"export {name}={shlex.quote(value)}\n" for name, value in variables.items()) + (OLD_GIT if push else "")
+    file = variables_file(push=push)
     if not file.exists() or file.read_text() != text:
         new = file.with_name(f"{file.name}.{os.getpid()}")
         new.write_text(text)
@@ -153,17 +166,22 @@ def judge(data):
         guard("keep-work.sh", {"tool_name": "Agent", "tool_input": {}, "cwd": cwd}, os.environ.copy())
     if tool != "run_command" and not typed:
         return {"decision": "allow"}
+    if PIPED.search(QUOTED.sub("''", command)) and not typed:
+        return deny(BY_TOOL)
     variables = git_variables()
     env = os.environ | variables
+    # When it asks for each act, agy has no such argument and no sandbox. In its auto mode one that is left out means the sandbox
+    unsaid = tool == "run_command" and "BypassSandbox" not in args
     event = {"session_id": session, "tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd,
-             "agy_sandbox": str(args.get("BypassSandbox")).lower() != "true"}
+             "agy_sandbox": not unsaid and str(args.get("BypassSandbox")).lower() != "true"}
     guard("keep-work.sh", event, env)
     if said := guard("leave-to-person.py", event, env):
         return deny(json.loads(said)["hookSpecificOutput"]["permissionDecisionReason"])
     if typed:
         return {"decision": "allow"}
-    put_variables(variables)
-    return {"decision": "allow", "overwrite": {"CommandLine": prefix() + command}}
+    push = unsaid and bool(guard("leave-to-person.py", event | {"agy_sandbox": True}, env))
+    put_variables(variables, push)
+    return {"decision": "allow", "overwrite": {"CommandLine": prefix(push) + command}}
 
 
 if __name__ == "__main__":

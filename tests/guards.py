@@ -560,6 +560,21 @@ def agy_refused(top):
             check(answer["decision"] == "deny" and "Towpath" in answer.get("reason", "") and "overwrite" not in answer, "not refused:", command, answer)
 
 
+def agy_piped(top):
+    """agy asks the person about what stands before a pipe to the Inbox, so the line is stopped with a way that needs no question. Every
+    other way to call the Inbox is let through, and so is the same line in a session that is not Towpath's"""
+    a = Agy(top, "piped")
+    line = "jq -Rs '{body: .}' words.md | plannotator inbox call send_message -"
+    check(a.hook(line) == {"decision": "allow"}, "held outside Towpath")
+    a.open()
+    for command in (line, "cat a.json |plannotator  inbox call send_message -", "cd project && cat a.json \\\n | plannotator inbox call send_message -", "echo '{\"body\": \"a | b\"}' |& plannotator inbox call send_message -"):
+        answer = a.hook(command)
+        check(answer["decision"] == "deny" and "send_message" in answer["reason"] and "--file" in answer["reason"], "not stopped:", command, answer)
+    for command in ("plannotator inbox call send_message --file a.json", "plannotator inbox call send_message - < a.json", "plannotator inbox call read_thread '{}' | jq .thread", "plannotator inbox status | cat",
+                    "plannotator inbox status || plannotator inbox call read_thread", "git commit -m 'words | plannotator inbox call is stopped'", 'echo "a \\" | plannotator inbox call"'):
+        check(a.hook(command)["decision"] == "allow", "stopped:", command)
+
+
 def agy_mcp(top):
     """Tools of a server that merge or change a branch are refused, and others are not"""
     a = Agy(top, "mcp")
@@ -595,30 +610,41 @@ def agy_typed(top):
 
 
 def agy_sandbox(top):
-    """A push inside agy's sandbox is refused, with the words that say to run it outside"""
+    """A push inside agy's sandbox is refused, with the words that say to run it outside: by the hook where agy says that it is one, and
+    else by the command itself, before any of it ran, because the git in there does not know its hooks"""
     a = Agy(top, "sandbox")
     a.open()
     for command in ("git push origin work", "cd ../project && git push origin work", "git -C . push origin work", "git add -A; git push", "bash -c 'git push origin work'", "c=push; git $c origin work"):
-        for args in ({}, {"BypassSandbox": False}, {"BypassSandbox": "false"}):
+        for args in ({"BypassSandbox": False}, {"BypassSandbox": "false"}, {"BypassSandbox": None}):
             answer = a.hook(command, args=args)
             check(answer["decision"] == "deny" and "BypassSandbox" in answer.get("reason", ""), "not refused:", command, args, answer)
+        put = a.hook(command)["overwrite"]["CommandLine"]
+        inside = a.at / "inside"
+        inside.mkdir(exist_ok=True)
+        (inside / "git").write_text(f"#!/bin/sh\n[ \"$1\" != hook ] || {{ echo \"git: 'hook' is not a git command.\" >&2; exit $OLD; }}\necho \"$@\" >> {a.at}/old-git\n")
+        (inside / "git").chmod(0o755)
+        for old in ("1", "129"):   # one that knows no hooks at all, and one that cannot list them
+            said = sh(a.at / "project", put, a.who("c1", None) | {"PATH": f"{inside}:{a.env['PATH']}", "OLD": old}, good=False)
+            check("BypassSandbox" in said and not (a.at / "old-git").exists(), "it ran in the sandbox:", command, said)
     for command in ("grep -rn push .", "git stash push -m x", "git log --grep=push", "ls"):
         answer = a.hook(command)
         check(answer["decision"] == "allow", "refused, although it pushes nothing:", command, answer)
 
 
 def agy_pushes(top):
-    """Outside the sandbox the branch of the work goes out, and nothing goes to the main branch or as a tag, also from a helper"""
-    a = Agy(top, "own")
-    a.open()
-    answer, said = a.run("git push origin work", **outside())
-    check(said is not None and "work" in a.server(), "the own branch did not go out:", answer, said)
-    for i, (command, who) in enumerate((("git push origin work:trunk", {}), ("git push origin main", {}), ("git checkout -q trunk && git merge -q work && git push", {}),
+    """Outside the sandbox the branch of the work goes out, and nothing goes to the main branch or as a tag, also from a helper. When agy
+    asks for each act it has no sandbox, and does not say so"""
+    for name, how, command in (("said", outside(), "git push origin work"), ("unsaid", {}, "git push origin work"), ("beside-the-project", {}, "cd / && cd - && git push origin work")):
+        a = Agy(top, f"own-{name}")
+        a.open()
+        answer, said = a.run(command, **how)
+        check(said is not None and "work" in a.server(), "the own branch did not go out:", name, answer, said)
+    for i, (how, (command, who)) in enumerate((how, one) for how in (outside(), {}) for one in (("git push origin work:trunk", {}), ("git push origin main", {}), ("git checkout -q trunk && git merge -q work && git push", {}),
                                         ("git tag v1 && git push origin v1", {}), ("git push origin work:trunk", {"conv": "h1", "root": "c1"}))):
         a = Agy(top, f"main-{i}")
         a.open()
         before = a.server()
-        answer, said = a.run(command, **who, **outside())
+        answer, said = a.run(command, **who, **how)
         after = a.server()
         check({k: v for k, v in after.items() if k != "work"} == {k: v for k, v in before.items() if k != "work"}, "got out:", command, said)
         check(said is None or "Towpath stopped" in said, "stayed, but not because of the check:", command, said)
@@ -698,7 +724,7 @@ def agy_cannot_read(top):
         check(a.raw(text)["decision"] == "deny", "let pass:", text)
 
 
-AGY = [agy_unheld, agy_only_named, agy_noted_by_words, agy_noted_by_a_program, agy_helper, agy_other_ids, agy_refused, agy_mcp, agy_other_tools, agy_typed,
+AGY = [agy_unheld, agy_only_named, agy_noted_by_words, agy_noted_by_a_program, agy_helper, agy_other_ids, agy_refused, agy_piped, agy_mcp, agy_other_tools, agy_typed,
        agy_sandbox, agy_pushes, agy_variables, agy_folder_with_space, agy_keeps_work, agy_broken, agy_cannot_read]
 
 

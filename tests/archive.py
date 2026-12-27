@@ -196,6 +196,12 @@ if a[0] == "list-panes":
 elif a[0] == "capture-pane":
     print(now[a[-1].strip("=:")]["screen"])
 elif a[:2] == ["kill-session", "-t"]:
+    test, below, pid = now[a[2].removeprefix("=")].get("test"), [], os.getpid()
+    while test and pid > 1 and pid != test:   # with the test's own number it ends all that hangs between the two, as the real one ends what runs in the terminal
+        below.append(pid)
+        pid = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
+    for one in reversed(below) if pid == test else []:
+        os.kill(one, 15)
     del now[a[2].removeprefix("=")]
     file.write_text(json.dumps(now))
 else:
@@ -246,6 +252,7 @@ RUNS_ON = """> Start "sleep 90" as a background command
 # Made from it, as these were not seen: two rows, one for each command, and none once a command has ended, as agy's release notes say
 RUN_ON = RUNS_ON.replace(ROW, ROW + "  ● [22:06:31] a-long-command --with many words that are cu…\n")
 RAN = RUNS_ON.replace(ROW, "")
+HELPS = RUNS_ON.replace(ROW, "  ● Agent(towpath-worker: Sleep Test Helper One)  Wai... · 24s\n")   # agy rests, and a helper that it started works. A narrow footer does not say it
 UNIT, TERMINAL = "towpath-part-0000aaaa-1-abcdef", "agy-0000aaaa"
 
 
@@ -563,7 +570,7 @@ def agy_in_a_terminal(h):
 def agy_in_a_busy_terminal(h):
     """One that works, asks for a permission, or that somebody looks at, stays. A later thread takes it off"""
     h.agy(AGY, "swap", "one of agy\n")
-    for screen, more, why in ((WORKS, {}, "at work"), (ASKS, {}, "at work"), (RUNS_ON, {}, "at work"), (RUN_ON, {}, "at work"), (IDLE, {"attached": 1}, "open in the overview")):
+    for screen, more, why in ((WORKS, {}, "at work"), (ASKS, {}, "at work"), (RUNS_ON, {}, "at work"), (RUN_ON, {}, "at work"), (HELPS, {}, "at work"), ("> \n Press up to edit queued messages  auto · Gemini Neon · high", {}, "at work"), (IDLE, {"attached": 1}, "open in the overview")):
         h.inbox(state="quiet")
         h.terminal(screen=screen, **more)
         code, out = h.end(*YES)
@@ -618,22 +625,139 @@ agy_and_no_claude.__doc__ = "A thread of agy alone asks Claude Code nothing, so 
 
 
 def merged_and_of_agy(h):
-    """A merged thread of an agy that the Inbox started: it gets the words, which start it again. One in a terminal gets none, and
-    the person is told"""
+    """A merged thread of an agy that the Inbox started: it gets the words, which start it again"""
     h.inbox_agent(run="stopped", can=[])
     h.inbox(messages=h.messages(), questions=0)
     h.journal()
     h.pulls(laundry="MERGED")
     out = h.later()
     assert woke(h, out, session="lch_1") and not respawns(h), (out, told(h))
-    forget(h)
-    h.inbox(agy=[], messages=h.messages()[1:4])
-    h.terminal()
+
+
+# ---- a thread that an agy in a terminal of the overview worked on. The Inbox knows such a one by its conversation, and no message started it
+
+def by_agy(conversation=AGY):
+    return {"kind": "agent", "host": "antigravity", "session": conversation}
+
+
+def in_a_terminal(h, merged="MERGED", **more):
+    """The thread is all of an agy in a terminal, and its pull request is merged"""
+    h.agy(AGY, "swap", "one of agy\n")
+    h.terminal(**more)
+    h.inbox(messages=[{"id": "m1", "author": by_agy(), "body": "a plan"}, {"id": "m2", "author": {"kind": "person"}, "body": "yes", "delivery": {"state": "delivered"}},
+                      {"id": "m3", "author": by_agy(), "body": "It waits for your merge."}])
+    h.journal()
+    h.pulls(laundry=merged)
+
+
+def closes_itself(h, *more):
+    """The agy in the terminal ends its thread with a command of its own"""
+    h.writes(by_agy(), "It is live. The thread is closed.", {"unread": True}, {})
+    done = h.run("--thread", "swap", "--messages", "msg_1", *more, ANTIGRAVITY_CONVERSATION_ID=AGY)
+    wait_for(lambda: h.windows() == ([], []))
+    return done
+
+
+def to_whom(h):
+    return [to for to, _, _ in told(h)]
+
+
+def closed_from_its_terminal(h):
+    """The usual end: agy closes its thread from its own terminal, with the card pressed. It is at work then, and all the same the thread is
+    archived, copied, and the terminal and its note are gone, also when what runs there ends with the terminal"""
+    in_a_terminal(h, screen=WORKS, test=os.getpid())
+    press(h, card(h, by=by_agy()))
+    closes_itself(h, "--archive", "ask")
+    assert h.state() == "archived" and h.windows() == ([], []), (h.state(), h.windows())
+    assert h.copied(AGY) and h.brain(AGY).exists(), "its conversation was not copied, or is gone"
+    assert "sent" not in json.loads((h.at / "inbox.json").read_text()), "the person was told that it stays"
+    assert not h.later() and not told(h), "it was looked at again"
+
+
+def merged_in_a_terminal(h):
+    """The person merged by hand, and the agy of the thread rests in its terminal: it is told to finish it, once, under the name that the
+    Inbox has for it, and the person has nothing to do. When it closes the thread, the merge is the yes, and its terminal goes"""
+    in_a_terminal(h, merged="OPEN")
     out = h.later()
-    assert not told(h) and "no program can write to" in out and h.windows() == ([TERMINAL], [TERMINAL]), (out, told(h))
+    assert not told(h), "not merged yet: " + out
+    h.pulls(laundry="MERGED")
+    out = h.later()
+    assert woke(h, out, session=AGY) and "no program can write" not in out and "/towpath-ship swap" not in out, (out, told(h))
+    words = told(h)[0][2]
+    assert "--archive ask" in words and "no card" in words and str(h.thread) in words, words
+    for out in (h.later(), another_ends(h)):
+        assert h.state() == "quiet" and h.windows() == ([TERMINAL], [TERMINAL]) and "swap" not in out, (h.state(), h.windows(), out)
+    assert to_whom(h) == [AGY] and not respawns(h), (told(h), respawns(h))
+    code, out = closes_itself(h, "--archive", "ask")
+    assert not code and h.state() == "archived" and h.windows() == ([], []), (h.state(), h.windows(), out)
 
 
-AGY_AGENTS = [agy_of_the_inbox, agy_of_the_inbox_at_work, agy_taken_out_again, agy_of_the_inbox_runs_it, agy_asked_for_a_permission, agy_of_two_threads, agy_of_the_inbox_not_stopped, agy_of_a_part, agy_of_a_part_at_work, agy_in_a_terminal, agy_in_a_busy_terminal, agy_holds_another, agents_of_both, agy_and_no_claude, merged_and_of_agy]
+def merged_in_a_busy_terminal(h):
+    """While it works, asks, has a helper at work or a command that runs on, nobody writes to it and the person hears nothing. Once it
+    rests, it is told"""
+    in_a_terminal(h)
+    for screen in (WORKS, ASKS, HELPS, RUNS_ON):
+        h.terminal(screen=screen)
+        out = h.later()
+        assert not told(h) and "swap" not in out, (screen, out, told(h))
+    h.terminal(screen=IDLE)
+    out = h.later()
+    assert woke(h, out, session=AGY), (out, told(h))
+
+
+def merged_in_a_stopped_terminal(h):
+    """Stopped, as after a long rest: the Inbox keeps words for such a one, so it gets them all the same, once, and its note stays"""
+    in_a_terminal(h)
+    (h.at / "tmux.json").write_text("{}")
+    out = h.later()
+    assert woke(h, out, session=AGY) and "no program can write" not in out and "/towpath-ship swap" not in out, (out, told(h))
+    h.later()
+    assert to_whom(h) == [AGY] and not respawns(h) and h.windows() == ([], [TERMINAL]), (told(h), respawns(h), h.windows())
+
+
+def merged_by_two_programs(h):
+    """Claude Code and an agy in a terminal both worked on the thread: only the one that wrote there last is told, and started"""
+    for last, want, starts in ((by_agy(), AGY, []), (AGENT, MINE, [["respawn", "11111111"]])):
+        (h.at / "claude.json").write_text("[]")
+        (h.at / "claude.calls").unlink(missing_ok=True)
+        forget(h)
+        in_a_terminal(h)
+        h.runs(MINE, status=None)
+        for author in (AGENT, by_agy(), last):
+            h.writes(author, "I go on with it.", {}, {})
+        out = h.later()
+        assert to_whom(h) == [want] and respawns(h) == starts, (last, told(h), respawns(h), out)
+
+
+def merged_beside_other_terminals(h):
+    """Of several terminals only the one that wrote in this thread last is told, by the conversation of this thread: not one that wrote
+    before it, not one of another thread, and not by another conversation that it had"""
+    in_a_terminal(h, past=[AGY_OTHER])
+    h.agy(AGY_OTHER, "other", "of another thread, by the same agy\n")
+    h.agy("bb000000-term", "swap", "it began the thread\n")
+    h.terminal("bb000000-term", name="agy-0000bbbb")
+    h.agy("cc000000-term", "other", "of another thread\n")
+    h.terminal("cc000000-term", name="agy-0000cccc")
+    h.inbox(messages=[{"id": "m0", "author": by_agy("bb000000-term"), "body": "I begin"}, *h.messages()])
+    out = h.later()
+    assert to_whom(h) == [AGY], (told(h), out)
+
+
+def merged_and_not_reached_in_a_terminal(h):
+    """When the Inbox does not take the words, that is said and nothing counts as done. The next run writes them"""
+    in_a_terminal(h)
+    h.inbox(broken="message")
+    out = h.later()
+    assert not told(h) and "could not be told" in out, out
+    h.inbox(broken=None)
+    out = h.later()
+    assert woke(h, out, session=AGY), (out, told(h))
+
+
+IN_A_TERMINAL = [closed_from_its_terminal, merged_in_a_terminal, merged_in_a_busy_terminal, merged_in_a_stopped_terminal, merged_by_two_programs, merged_beside_other_terminals, merged_and_not_reached_in_a_terminal]
+
+
+AGY_AGENTS = [agy_of_the_inbox, agy_of_the_inbox_at_work, agy_taken_out_again, agy_of_the_inbox_runs_it, agy_asked_for_a_permission, agy_of_two_threads, agy_of_the_inbox_not_stopped, agy_of_a_part, agy_of_a_part_at_work, agy_in_a_terminal, agy_in_a_busy_terminal, agy_holds_another, agents_of_both, agy_and_no_claude, merged_and_of_agy, *IN_A_TERMINAL]
 
 
 def of_a_part(h):
