@@ -19,6 +19,7 @@ A thread stands in files, so either program can go on with it. Type the command 
 | The sandbox | A command in it has no net and no login, and cannot write outside the project. The guides run what needs more outside of it |
 | The guards | One hook of agy before each command, words typed into a running one, tool of a server and helper, in place of the hooks of Claude Code. It runs the same programs. See [the guards](guards.md#in-agy). When that hook is gone or changed, or does not hold when it is asked (it has to deny a merge and allow a harmless command), agy is not started: the Inbox says why, no part is started, a part that rests gets no words, which wait while its lead hears why, and `towpath agents --ready antigravity` and `towpath check` say it. An `agy` that you start yourself in a terminal then runs with no guard |
 | Helpers | The type `towpath-worker`, as in Claude Code. Its guards come from the hook |
+| Your replies in the Inbox | They start a turn in an `agy` in a terminal too, once its conversation is handed to the Inbox, after each start of `agy`. `repo.py settings --thread`, which each guide runs when it opens a thread, does that. When it cannot, it says so |
 | Usage reports | Off in the agents that the Inbox or Towpath starts. For `agy` that you start yourself, no program can switch them off: do it once, in its settings |
 
 ## Large work
@@ -33,6 +34,8 @@ A part, or the lead of a [large work](large-work.md), can be `agy`. Say it in yo
 | A model and an effort | `opus` and `sonnet` are taken over where agy offers them, `max` as `xhigh`. Else agy keeps its own |
 
 `towpath agents` lists the agents of the parts of both programs, with `--json` for a program. `towpath agents --stop <id>` stops one of agy, and a word to the part starts it again.
+
+`towpath agents --settings antigravity` prints what an `agy` need not ask about in a thread: writing to the Inbox and reading from it, and `archive.py --waiting`. Whoever starts `agy` can give it that for one session, as the overview of a VM does: `agy --settings "$(towpath agents --settings antigravity)"`. It is written into no settings, and it does not hold in the mode `strict`, where agy asks about everything.
 
 ## The end of a thread
 

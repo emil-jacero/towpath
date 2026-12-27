@@ -28,6 +28,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -877,6 +878,23 @@ def gh_repo(folder, field):
     return run(["gh", "repo", "view", on_github(folder), "--json", field], folder)[1]
 
 
+def join_the_inbox():
+    """Lets the person's replies start a turn in an agy that runs in a terminal. Each start of agy needs this once. The result of
+    a message asks agy for it, but only when it sent that as a tool, and not with `plannotator inbox call`. So it is done here."""
+    of = os.environ.get
+    here = of("ANTIGRAVITY_CONVERSATION_ID")
+    if not here or not of("ANTIGRAVITY_LS_ADDRESS") or here != of("ANTIGRAVITY_ROOT_CONVERSATION_ID", here):   # no agy, or a helper of one
+        return
+    if of("PLANNOTATOR_ANTIGRAVITY_SESSION") or not shutil.which("plannotator"):   # Plannotator holds this one itself, or is not here
+        return
+    try:
+        if subprocess.run(["plannotator", "inbox", "antigravity"], capture_output=True, stdin=subprocess.DEVNULL, timeout=20).returncode == 0:
+            return
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    print("\nThe Inbox cannot wake this session yet. Run `plannotator inbox antigravity` outside the sandbox, or the person's replies do not start a turn here.")
+
+
 def main(words):
     named, drops, rest = {}, [], []
     words = list(words)
@@ -908,6 +926,8 @@ def main(words):
         if thread:
             note_session(folder, thread)
         show(folder, kind, thread)
+        if thread:
+            join_the_inbox()
     elif does == "override" and name is not None:
         override(".", name, kind, rest, drops)
     elif does == "allow" and name is not None and len(rest) in (1, 2) and not drops:

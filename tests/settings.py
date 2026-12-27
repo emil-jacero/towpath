@@ -294,6 +294,33 @@ def drafts(top):
     return wrong
 
 
+def joins(top):
+    """An agy in a terminal is made one that a reply in the Inbox wakes, as it opens its thread; nobody else is, and a failure is said"""
+    wrong, project = [], put(top / "joins", None)
+    thread, tools, seen = top / "joins/thread", top / "joins/bin", top / "joins/seen"
+    thread.mkdir()
+    (thread / "journal.md").write_text("# T\n\n**Next:** Idea\n")
+    tools.mkdir()
+    (tools / "plannotator").write_text(f'#!/bin/sh\necho "$*" >> "{seen}"\necho not for the reader\nexit "${{FAILS:-0}}"\n')
+    (tools / "plannotator").chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "ANTIGRAVITY", "PLANNOTATOR"))} | {"PATH": f"{tools}:{os.environ['PATH']}", "HOME": str(top / "joins")}
+    agy = {"ANTIGRAVITY_CONVERSATION_ID": "a-1", "ANTIGRAVITY_ROOT_CONVERSATION_ID": "a-1", "ANTIGRAVITY_LS_ADDRESS": "localhost:1"}
+    for name, more, words, runs in [
+        ("agy in a terminal", agy, ["--thread", str(thread)], True),
+        ("agy, and it fails", agy | {"FAILS": "1"}, ["--thread", str(thread)], True),
+        ("agy with no thread", agy, [], False),
+        ("a helper of agy", agy | {"ANTIGRAVITY_CONVERSATION_ID": "a-2"}, ["--thread", str(thread)], False),
+        ("agy that the Inbox holds", agy | {"PLANNOTATOR_ANTIGRAVITY_SESSION": "x"}, ["--thread", str(thread)], False),
+        ("Claude Code", {"CLAUDE_CODE_SESSION_ID": "c-1"}, ["--thread", str(thread)], False),
+    ]:
+        seen.unlink(missing_ok=True)
+        done = subprocess.run([PROGRAM, "settings", *words], cwd=project, env=env | more, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        did = seen.read_text().splitlines() if seen.exists() else []
+        if done.returncode or "not for the reader" in done.stdout or did != ["inbox antigravity"] * runs or ("cannot wake this session" in done.stdout) != ("FAILS" in more):
+            wrong.append(f"the Inbox and {name}: {did} {done.stdout[-300:]}{done.stderr}")
+    return wrong
+
+
 def reference(top):
     """Whether docs/configuration.md names each field, value and default of the program, and no other"""
     spec = importlib.util.spec_from_file_location("repo", PROGRAM)
@@ -377,6 +404,6 @@ def reference(top):
 
 with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor(8) as pool:
     top = Path(temp).resolve()
-    wrong = [w for job in [pool.submit(one, top, i, case) for i, case in enumerate(CASES)] + [pool.submit(places, top), pool.submit(reference, top), pool.submit(drafts, top)] for w in job.result()]
+    wrong = [w for job in [pool.submit(one, top, i, case) for i, case in enumerate(CASES)] + [pool.submit(places, top), pool.submit(reference, top), pool.submit(drafts, top), pool.submit(joins, top)] for w in job.result()]
 print("\n".join(wrong) or f"All right: {len(CASES)} files were read as they should, only the one on the main branch counts, and the reference names what the program knows")
 sys.exit(bool(wrong))

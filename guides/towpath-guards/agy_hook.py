@@ -90,11 +90,11 @@ def sessions_folder():
     return Path(os.environ.get("TOWPATH_SESSIONS") or Path.home() / ".towpath/sessions")
 
 
-def variables_file():
-    """Where the variables stand as a file. agy drops the person's own deny and ask rules for a command whose text sets a GIT_CONFIG
+def variables_file(count=None):
+    """Where the variables stand as a file, for as many as git has already, or for `count`. agy drops the person's own deny and ask rules for a command whose text sets a GIT_CONFIG
     variable (seen with agy 1.6.4), and keeps them for one that only reads a file first"""
     at = sessions_folder()
-    return at.with_name(f"{at.name}-git-env-{int(os.environ.get('GIT_CONFIG_COUNT') or 0)}.sh")
+    return at.with_name(f"{at.name}-git-env-{int(os.environ.get('GIT_CONFIG_COUNT') or 0) if count is None else count}.sh")
 
 
 def prefix():
