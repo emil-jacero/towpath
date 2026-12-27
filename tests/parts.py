@@ -3056,6 +3056,42 @@ def agy_leads():
     must("lead: the agy part would be taken for the lead", lead not in [first["env"].get("ANTIGRAVITY_CONVERSATION_ID"), first["env"].get("ANTIGRAVITY_ROOT_CONVERSATION_ID"), first["session"]], sorted(first["env"]))
 
 
+def agy_leads_from_a_terminal():
+    """A main agent that is agy in a terminal, which the Inbox knows by its conversation and nothing else: it leads one part of each program
+    to its result, hears each of them, and the watcher finds it when a part stands still"""
+    t = with_agy()
+    lead = "99999999-aaaa-4bbb-8ccc-dddddddddddd"
+    ids = {"ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_ROOT_CONVERSATION_ID", "ANTIGRAVITY_LS_ADDRESS"}
+    as_lead = t.more | {"ANTIGRAVITY_CONVERSATION_ID": lead, "ANTIGRAVITY_ROOT_CONVERSATION_ID": lead, "ANTIGRAVITY_LS_ADDRESS": "localhost:1"}
+    as_claude = dict(t.more)
+    t.session, t.more = None, {k: v for k, v in as_lead.items() if not k.startswith("PLANNOTATOR_LAUNCH")}   # no Inbox started this one
+    t.agent(lead, id=lead, session=lead, host="antigravity", thread={"id": "msg_1"}, state="working", run=None, blocked=None, last_seen_at=None)
+    t.ok("terminal: a part of Claude Code", "start", "3")
+    env = t.claude()["c1"]["env"]
+    must("terminal: the part of Claude Code would be taken for the lead", not ids & set(env), env)
+    first = first_prompt(t, 1)
+    must("terminal: the agy part would be taken for the lead", lead not in first["env"].values() and first["session"] != lead, sorted(first["env"]))
+    must("terminal: the lead is in the swarm under its conversation", t.inbox()["members"].get("Main") == lead, t.inbox()["members"])
+    # both write to it, and it writes to both
+    done = as_part(t, first, "tell", "main", "my result stands")
+    must("terminal: the agy part writes to the lead", done.returncode == 0 and (t.inbox()["said"][-1]["to"], t.inbox()["said"][-1]["text"]) == ("Main", "Part 1: my result stands"), (done.stderr, t.inbox()["said"]))
+    t.ok("terminal: the lead writes to the agy part", "tell", "1", "hold on, terminal")
+    need("terminal: the agy part gets it", lambda: [p for p in prompts(t, first["session"]) if "hold on, terminal" in p["text"]])
+    mine, t.session, t.more = t.more, "own-1", as_claude
+    t.ok("terminal: the part of Claude Code joins", "join", says=["You are Part 3 in the swarm"])
+    t.ok("terminal: and writes to the lead", "tell", "main", "my plan stands", says=["behind the ghost"])
+    must("terminal: to the lead", (t.inbox()["said"][-1]["to"], t.inbox()["said"][-1]["text"]) == ("Main", "Part 3: my plan stands"), t.inbox()["said"])
+    t.session, t.more = None, mine
+    t.ok("terminal: the lead writes to it", "tell", "3", "go on", says=["behind the ghost"])
+    t.ok("terminal: and keeps the list", "set", "3", "state=can start")
+    # a part stands still while the lead rests
+    need("terminal: the agy part rests", lambda: state_of(t, 1) == "idle")
+    t.agent(lead, state="idle")
+    towpath(t, "--stop", listed(t)["greetings-1"]["id"])
+    heard = need("terminal: the lead hears of a part that stands still", lambda: [x for x in t.inbox()["said"] if x["by"] == "towpath-watcher-msg_1" and "part 1" in json.dumps(x) and "it is stopped" in json.dumps(x)])
+    must("terminal: through the swarm, and not the person", heard[0]["how"] == "ghost" and heard[0]["to"] == "Main", heard)
+
+
 def agy_reports():
     """An agy part joins and reports to the main agent with no card. All else about that command asks the person"""
     t = with_agy()
@@ -3132,7 +3168,7 @@ def agy_rules():
     must("rules: of another program", done.returncode == 1 and not done.stdout and len(done.stderr.splitlines()) == 1, (done.returncode, done.stdout, done.stderr))
 
 
-AGY_JOBS = (agy_rules, agy_reports, agy_start, agy_words, agy_permission, agy_stop_wake, agy_watcher, agy_fails, agy_guard_goes, agy_change, agy_listed, agy_missing, agy_leads)
+AGY_JOBS = (agy_rules, agy_reports, agy_start, agy_words, agy_permission, agy_stop_wake, agy_watcher, agy_fails, agy_guard_goes, agy_change, agy_listed, agy_missing, agy_leads, agy_leads_from_a_terminal)
 
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPoolExecutor(8) as pool:
