@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Stops what git cannot check: a merge or a release on GitHub, a push that goes round git's own check (pre-push.py), and
+"""Stops what git cannot check: a merge or a release on GitHub or on a Forgejo, a push that goes round git's own check (pre-push.py), and
 the press that lets a thread go further than its repo, which is the person's.
 
 Claude Code calls it before a command runs (PreToolUse), only in a session in which a guide of Towpath was opened. The
 guide brings it in, and it notes that session in ~/.towpath/sessions. From then on the settings of Claude Code call it too
 (installer/settings), also in helpers and after a resume, and git asks pre-push.py before each push of the session.
-It reads the text of the command. So it catches the usual ways, and stops a call of GitHub whose act it cannot see.
+It reads the text of the command. So it catches the usual ways, and stops a call of GitHub or of a Forgejo whose act it
+cannot see. Any address with /api/v1/repos/ counts as one of a Forgejo.
 """
 import contextlib
 import json
@@ -18,6 +19,19 @@ import time
 BEFORE = {"sudo", "env", "command", "exec", "nohup", "time", "timeout", "nice", "stdbuf", "xargs", "if", "then", "else", "elif", "do", "while", "until", "!", "{"}
 RUNS_TEXT = r"(?:^|[\s;&|(])(?:[^\s;&|(]*/)?(?:(?:ba|z|da|k|fi)?sh|eval|xargs|su|ssh|parallel|watch|tmux|screen|env\s+-S|script\s+-\S+|(?:python3?|node|perl|ruby)\s+-[ce])(?=[\s;&|)]|$)"
 CALLS_WEB = {"curl", "wget", "http", "https", "xh"}
+ITEMS = {"http", "https", "xh"}   # they take `put` as well, and what they send stands there as name=value
+# What is left to the person on a Forgejo, by the program: its options that take a value, and then each group of words, the acts in it, and what they are
+FORGE = {
+    "forgejo.py": ({"-R", "--repo"}, [({"pr"}, {"merge"}, "a merge")]),
+    "fj": ({"-H", "--host", "-C", "--cwd", "-R", "--remote", "-r", "--repo", "--style"}, [
+        ({"pr"}, {"merge"}, "a merge"), ({"release"}, {"create", "edit", "delete"}, "a release on a Forgejo"), ({"tag"}, {"create", "delete"}, "a change to a tag on a Forgejo"), ({"repo"}, {"delete"}, "a change to the repo itself")]),
+    "tea": ({"-r", "--repo", "-R", "--remote", "-l", "--login", "-o", "--output"}, [
+        ({"pulls", "pull", "pr"}, {"merge", "m"}, "a merge"), ({"releases", "release", "r"}, {"create", "c", "edit", "e", "delete", "rm"}, "a release on a Forgejo"),
+        ({"branches", "branch", "b"}, {"protect", "P", "unprotect", "U", "rename", "rn"}, "a change to a branch on a Forgejo"), ({"repos", "repo"}, {"delete", "rm"}, "a change to the repo itself")]),
+}
+IN_A_REPO = {"releases": "a release on a Forgejo", "tags": "a change to a tag on a Forgejo", "tag_protections": "a change to a tag on a Forgejo",
+             **dict.fromkeys(("contents", "diffpatch", "branches", "branch_protections", "sync_fork"), "a change to a branch on a Forgejo")}
+ONE_OF = {"comments", "issues", "pulls", "reviews", "labels", "milestones", "assets"}   # after these stands a number, and no act
 ELSEWHERE = {"sudo", "doas", "su", "runuser", "pkexec", "ssh", "docker", "podman", "distrobox", "toolbox", "flatpak-spawn", "nsenter", "systemd-run", "chroot", "jj", "tmux", "screen", "at", "batch", "crontab"}
 FEEDS = r"\|\s*(?:{0})\b|(?:^|[\n;&|])\s*(?:{0})\b[^\n;&|]*<<".format("ssh|su|tmux|screen|at|batch|crontab")   # they take commands as text, and run them elsewhere
 
@@ -46,7 +60,7 @@ class Reader:
     def quoted(self, content, out):
         segment = re.split(r"[\n;&|]", "".join(out))[-1]
         word = re.split(r"\s", segment)[-1]
-        one = re.search(r"\bgh\b.*\bapi\b", segment) or (CALLS_WEB | ELSEWHERE) & {os.path.basename(w) for w in segment.split()}
+        one = re.search(r"\b(gh|tea)\b.*\bapi\b", segment) or (CALLS_WEB | ELSEWHERE) & {os.path.basename(w) for w in segment.split()}
         value = re.fullmatch(r"[\w.]+\+?=", word)
         if re.search(r"\s", content):
             if not (self.keep or one or value):
@@ -308,6 +322,71 @@ def wrong_with_web(words, whole):
     return wrong_with_query(text) if address.startswith("/graphql") else wrong_with_path(address, method[1] if method else "", text)
 
 
+def wrong_with_forge_path(path, method, text):
+    """A change over the interface of a Forgejo at this address, which begins with <owner>/<repo>"""
+    steps = path.split("?")[0].strip("/").split("/")
+    in_repo = steps[1 if not seen(steps[0]) and steps[1:2] and (steps[1] in ONE_OF or steps[1] in IN_A_REPO) else 2:]   # both can stand in one variable
+    if not in_repo:
+        return "a change to the repo itself" if method == "DELETE" or "default_branch" in text else None
+    if in_repo[0] in IN_A_REPO:
+        return IN_A_REPO[in_repo[0]]
+    if in_repo[0] == "pulls" and in_repo[2:3] == ["merge"]:
+        return "a merge"
+    if any(not seen(step) and before not in ONE_OF for before, step in zip(["", *in_repo], in_repo)):
+        return "a call of a Forgejo whose act cannot be seen"
+    return None
+
+
+def filled(word, whole):
+    """A word with its variables in place, as far as the command itself gives them a value. `${…}` has lost its name on the way here, so it stands for the first of them that holds such an address"""
+    held = dict(re.findall(r"(?:^|\s)(\w+)=(\S+)", whole))
+    word = re.sub(r"^\$_(?=/|$)", lambda m: next((v for v in held.values() if "/api/v1" in v), m[0]), word)
+    return re.sub(r"\$(\w+)", lambda m: held.get(m[1], m[0]), word)
+
+
+def wrong_with_forge_web(words, whole):
+    """A web call that changes something on a Forgejo. Kubernetes and Prometheus have addresses with /api/v1/ too, and none with /repos/ after it"""
+    text, names = " ".join(words), {os.path.basename(w) for w in words}
+    paths = [found[1] for w in words if (found := re.match(r"(?:(?:\w+://)?[^\s'\"{}]*/api/v1|\$\w+)/repos/(.+)", filled(w, whole)))]
+    if not paths:
+        return None
+    method = re.search(r"(?:^|\s|X|=)(PUT|POST|PATCH|DELETE|GET|HEAD)(?:\s|$)", text.upper() if ITEMS & names else text)
+    sends = re.search(r"\s(-d|--data\S*|--json|-F|--form\S*|-T|--upload-file|--post-\S+|--body-\S+)(\s|=|$)", text) or ITEMS & names and re.search(r"\s([\w.-]+:?=[^=]|[\w.-]+@\S|<\s)", text)
+    if (method and method[1] in ("GET", "HEAD")) or re.search(r"\s(-[a-zA-Z]*G|--get)(\s|$)", text) or not (method or sends or re.search(r"\s(-\w*X|--request|--method)", text)):
+        return None
+    return next(filter(None, (wrong_with_forge_path(path, method[1] if method else "", text) for path in paths)), None)
+
+
+def wrong_with_tea_api(words):
+    method, sends = "", False
+    for i, word in enumerate(words):
+        if named := re.fullmatch(r"(?:--method=?|-X)(.*)", word):
+            method = named[1] or "".join(words[i + 1:i + 2])
+        sends = sends or bool(re.match(r"-[fFd]|--([fF]ield|data)\b", word))
+    path = acts(words, {"-X", "--method", "-f", "--field", "-F", "--Field", "-d", "--data", "-H", "--header", "-r", "--repo", "-R", "--remote", "-l", "--login", "-o", "--output"})
+    if not path or method.upper() in ("GET", "HEAD") or not (method or sends):
+        return None
+    found = re.search(r"(?:^|/)repos/(.+)", path[0].replace("{owner}", "o").replace("{repo}", "r"))
+    return wrong_with_forge_path(found[1], method.upper(), " ".join(words)) if found else None if seen(path[0]) else "a call of a Forgejo whose act cannot be seen"
+
+
+def wrong_with_forge(words):
+    """What `forgejo.py`, `fj` and `tea` do on a Forgejo that is left to the person"""
+    for program, (valued, left) in FORGE.items():
+        rest, _ = after(words, program)
+        if rest is None or "--help" in rest:
+            continue
+        group, name = (acts(rest, valued) + ["", ""])[:2]
+        if program == "tea" and group == "api":
+            return wrong_with_tea_api(rest[rest.index("api") + 1:])
+        for groups, names, what in left:
+            if group in groups and (name in names or program != "tea" and name and not seen(name)):   # after `tea pr` a number can stand
+                return what if name in names else "a call of a Forgejo whose act cannot be seen"
+        if group in ("repo", "repos") and any(w.startswith("--default-branch") for w in rest):
+            return "a change to the repo itself"
+    return None
+
+
 def may_release(words, whole_command):
     """Whether this is a plain `gh release create` of what the main branch has, in a repo that leaves releases to the agent"""
     if not whole_command or words[:3] != ["gh", "release", "create"] or not all(seen(w) for w in words):
@@ -368,8 +447,9 @@ def wrong_with(text):
         found = wrong_with_gh(rest, before) if rest is not None else None
         if rest is None and re.search(r"(^|\s)\$\S+(\s+-\S+)*\s+pr(\s+-\S+)*\s+merge(\s|$)", " ".join(words)):
             found = "a merge"
+        found = found or wrong_with_forge(words)
         if not found and CALLS_WEB & names:
-            found = wrong_with_web(words, whole)
+            found = wrong_with_web(words, whole) or wrong_with_forge_web(words, whole)
         if found and not (found == "a release" and may_release(words, len(all_words) == 1)):
             return found
         rest, before = after(words, "git")

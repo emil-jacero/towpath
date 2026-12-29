@@ -573,7 +573,7 @@ def agy_noted_by_words(top):
 
 def agy_noted_by_a_program(top):
     """The first call of a program of towpath-guards notes the session, also a path in the project"""
-    for name, command in (("installed", f"{GUARDS}/repo.py settings --thread t"), ("python", "python3 .agents/skills/towpath-guards/archive.py --waiting")):
+    for name, command in (("installed", f"{GUARDS}/repo.py settings --thread t"), ("python", "python3 .agents/skills/towpath-guards/archive.py --waiting"), ("forge", f"{GUARDS}/forgejo.py pr view 12 --json state")):
         a = Agy(top, name)
         check(a.hook(command)["decision"] == "allow", "a program of Towpath is refused:", command)
         check(a.noted(), "not noted by", command)
