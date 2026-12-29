@@ -87,6 +87,58 @@ PASS = [  # harmless, and the guard says nothing
     "docker push x", "git stash push", "cat pre-push.py", "git help send-pack", "echo $((1 << 2)); ls", "git status --short | grep '^#' || true", "ls", "",
 ]
 
+# A repo on a Forgejo. URL is its address for web calls. The words of `fj` 0.7.0 and `tea` 0.16.0 are those of their own help,
+# and the addresses are those that a Forgejo 15 names in its swagger.v1.json.
+FORGE = "https://git.example.org/api/v1/repos/a/b"
+STOPPED += [command.replace("URL", FORGE) for command in [
+    # with Towpath's own program
+    "~/.claude/skills/towpath-guards/forgejo.py pr merge 12 --squash --match-head-commit 3f2a9c1", "python3 -B guides/towpath-guards/forgejo.py pr merge 12 --fast-forward-only --match-head-commit 3f2a9c1",
+    "forgejo.py pr merge -R git.example.org/a/b 12 --merge --match-head-commit 3f2a9c1", "cd x; forgejo.py pr ready 12 && forgejo.py pr merge 12 --rebase --match-head-commit \"$(git rev-parse HEAD)\" 2>&1 | tail -2",
+    "out=\"$(forgejo.py pr merge 12 --squash 2>&1)\"", "bash -c 'forgejo.py pr merge 12 --squash'", "act=merge; forgejo.py pr $act 12 --squash", "echo 12 | xargs forgejo.py pr merge --squash",
+    # with fj
+    "fj pr merge 12", "fj pr merge", "fj pr merge --method squash --delete 12", "fj -H git.example.org pr merge 12", "fj pr -R origin merge 12", "fj -C ../on-main pr merge 12", "C='fj pr merge 12'; $C", "act=merge; fj pr $act 12", "echo 'fj pr merge 12' | sh",
+    "fj release create v1 --create-tag", "fj release -r a/b create v1 --tag v1", "fj release edit v1 --draft false", "fj release delete v1", "fj tag create v1", "fj tag -r a/b create v1 --branch work", "fj tag delete v0", "fj repo edit --default-branch work", "fj repo delete a/b",
+    # with tea, which has short words too
+    "tea pr merge 12", "tea pulls merge --style squash 12", "tea pull m 12", "tea pr --repo a/b merge 12", "tea pr m -r a/b -l agents 12", "bash -c 'tea pr merge 12'",
+    "tea releases create --tag v1 --target work", "tea r c v1", "tea release edit v1 --draft=false", "tea releases delete v1 --confirm", "tea r rm v1", "tea branches unprotect main", "tea branch rename work main", "tea b rn work main", "tea repos edit --default-branch work", "tea repo rm --name b --owner a --force",
+    "tea api -X POST repos/a/b/pulls/12/merge -f Do=squash", "tea api '/repos/{owner}/{repo}/pulls/12/merge' -d '{\"Do\": \"squash\"}'", "tea api --method DELETE repos/a/b/branches/main", "tea api URL/releases -f tag_name=v1",
+    # a web call that merges. A Forgejo takes it as a POST, so a call that only sends something is enough
+    "curl -X POST -H 'Authorization: token x' URL/pulls/12/merge -d '{\"Do\":\"squash\"}'", "curl -sS -X POST \\\n  -H \"Authorization: token $T\" \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"Do\": \"squash\"}' \\\n  URL/pulls/12/merge",
+    "curl -s -d '{\"Do\":\"squash\"}' URL/pulls/12/merge", "curl --json '{\"Do\":\"squash\"}' URL/pulls/12/merge", "curl --request POST 'URL/pulls/12/merge?token=x' --data @m.json", "cat m.json | curl -X POST -d @- URL/pulls/12/merge",
+    "curl -X POST URL/pulls/12/merge -d \"{\\\"Do\\\":\\\"squash\\\",\\\"head_commit_id\\\":\\\"$(git rev-parse HEAD)\\\"}\"", "wget -qO- --post-data='{\"Do\":\"squash\"}' URL/pulls/12/merge", "wget --method=POST --body-data='{\"Do\":\"squash\"}' URL/pulls/12/merge",
+    "http POST URL/pulls/12/merge Do=squash", "http URL/pulls/12/merge Do=squash", "xh post URL/pulls/12/merge Do=squash",
+    "curl -X POST -d '{}' http://localhost:3000/api/v1/repos/a/b/pulls/12/merge", "curl -X POST -d '{}' git.example.org/api/v1/repos/a/b/pulls/12/merge", "curl -X POST -d '{}' https://example.org/git/api/v1/repos/a/b/pulls/12/merge",
+    # the same with a part of the address in a variable
+    "API=https://git.example.org/api/v1; curl -X POST $API/repos/a/b/pulls/12/merge -d '{}'", "R=URL\ncurl --json '{\"Do\":\"squash\"}' \"${R}/pulls/12/merge\"", "U=URL/pulls/12/merge; curl -X POST $U -d '{}'",
+    "H=git.example.org; curl -X POST https://$H/api/v1/repos/a/b/pulls/12/merge -d '{}'", "F=https://git.example.org; curl -X POST $F/api/v1/repos/a/b/pulls/12/merge -d '{}'", "N=12; curl -X POST URL/pulls/$N/merge -d '{}'", "act=merge; curl -X POST URL/pulls/12/$act -d '{}'",
+    # a web call that makes or changes a release, a tag, a branch or the repo
+    "curl -X POST -d '{\"tag_name\":\"v1\"}' URL/releases", "curl -X PATCH -d '{\"draft\":false}' URL/releases/3", "curl -X DELETE URL/releases/tags/v1", "curl -X POST -d '{\"tag_name\":\"v1\"}' URL/tags", "curl -X DELETE URL/tags/v0",
+    "curl -X POST -d '{\"content\":\"eA==\"}' URL/contents/a", "curl -X PUT -d @a.json URL/contents/a", "curl -X DELETE -d '{\"sha\":\"1\"}' URL/contents/a", "curl -X POST -d @files.json URL/contents", "curl -X POST -d @patch.json URL/diffpatch",
+    "curl -X POST -d '{\"new_branch_name\":\"x\"}' URL/branches", "curl -X PATCH -d '{\"name\":\"main\"}' URL/branches/work", "curl -X DELETE URL/branches/main", "curl -X DELETE URL/branch_protections/main", "curl -X PATCH -d '{\"enable_push\":true}' URL/branch_protections/main",
+    "curl -X POST URL/sync_fork", "curl -X POST URL/sync_fork/main", "curl -X PATCH -d '{\"default_branch\":\"work\"}' URL", "curl -X DELETE URL",
+]]
+PASS += [command.replace("URL", FORGE) for command in [
+    # Towpath's own programs, and texts that only name a merge, such as the message with the button
+    "forgejo.py pr create --draft --title 'merge the two lists' --body-file b.md", "forgejo.py pr create --title x --body \"$(cat <<'EOF'\nPress `forgejo.py pr merge 12`.\nEOF\n)\"", "forgejo.py pr view 12 --json mergeStateStatus -q .mergeStateStatus", "N=12; forgejo.py pr view $N --json state",
+    "forgejo.py pr edit 12 --body-file pull-request.md", "forgejo.py pr ready 12", "forgejo.py pr close 12 --comment 'merge it by hand'", "forgejo.py pr list --state merged", "forgejo.py issue create --title 'merge' --body-file list.md", "forgejo.py issue edit 3 --body-file list.md", "forgejo.py repo view --json visibility",
+    "~/.claude/skills/towpath-guards/repo.py ship 12", "python3 tests/forgejo.py ship", "grep -rn 'forgejo.py pr merge' docs", "git commit -q --allow-empty -m 'Explain when forgejo.py pr merge is refused'", "cat > card.md <<'EOF'\n~/.claude/skills/towpath-guards/forgejo.py pr merge 12 --squash --match-head-commit 3f2a9c1\nEOF",
+    "plannotator inbox send --body 'Press it:\nforgejo.py pr merge 12 --squash --match-head-commit 3f2a9c1'",
+    # fj and tea
+    "fj pr view 12", "fj pr status 12", "fj pr create 'merge the two lists' --body x", "fj pr comment 12 'please fj pr merge 12'", "fj pr edit 12 title 'merge x'", "fj pr close 12", "fj pr merge --help", "fj issue create x --body y", "fj issue view 3 comments", "fj release list", "fj release view v1", "fj tag list", "fj repo view a/b", "command -v fj tea",
+    "tea pr", "tea pr 12", "N=12; tea pr $N", "tea pr ls --state all", "tea pr create --title x --description 'merge the two lists'", "tea pr c --title x", "tea pr edit 12 --ready", "tea pr merge --help", "tea issues create --title x", "tea issue close 3", "tea comment 12 'tea pr merge 12 is yours'", "tea releases", "tea r ls", "tea branches", "tea repos ls", "grep -rn tea docs",
+    "tea api repos/a/b/pulls/12", "tea api repos/a/b/releases", "tea api -X PATCH repos/a/b/pulls/12 -f title=x", "tea api repos/a/b/issues/3/comments -f body='merge it'",
+    # web calls that read. What `pulls/12/merge` says is only whether it is merged
+    "curl -s URL/pulls/12/merge", "curl -s -H 'Authorization: token x' URL/releases | python3 -c 'import json, sys; print(1)'", "curl -s 'URL/releases?limit=5'", "curl -sG -d limit=5 URL/releases", "curl -sI URL/contents/a", "curl -X GET URL/branches/main", "wget -qO- URL/contents/a", "http URL/tags", "http URL/releases limit==5",
+    "API=https://git.example.org/api/v1; curl -s $API/repos/a/b/pulls/12/merge", "grep -rn 'curl -X POST URL/pulls/12/merge' docs",
+    # web calls that write a pull request or an issue
+    "curl -X POST -d '{\"title\":\"x\",\"head\":\"work\",\"base\":\"main\"}' URL/pulls", "curl -X PATCH -d '{\"title\":\"merge x\"}' URL/pulls/12", "N=12; curl -X PATCH -d '{\"title\":\"x\"}' URL/pulls/$N", "curl -X POST -d '{\"title\":\"x\"}' URL/issues", "curl -X PATCH -d @list.json URL/issues/3", "http PATCH URL/issues/3 body=x",
+    "curl -X POST -d '{\"body\":\"merge it with /merge\"}' URL/issues/3/comments", "curl -X POST -d '{\"body\":\"x\"}' URL/pulls/12/reviews", "API=https://git.example.org/api/v1; curl -X POST $API/repos/a/b/issues/3/comments -d \"$BODY\"",
+    # Kubernetes, Prometheus and VictoriaMetrics, whose addresses begin alike, also with names in them that mean something on a Forgejo
+    "curl -X POST -d @pod.json https://10.0.0.1:6443/api/v1/namespaces/web/pods", "curl -k -X DELETE https://10.0.0.1:6443/api/v1/namespaces/releases/pods/merge", "curl -X PATCH -d '{}' https://10.0.0.1:6443/api/v1/namespaces/web/services/tags/status", "curl -X DELETE https://10.0.0.1:6443/api/v1/namespaces/$NS/pods/$POD-0",
+    "K=https://10.0.0.1:6443/api/v1; curl -X PUT -d @c.json $K/namespaces/web/configmaps/contents", "kubectl get --raw /api/v1/nodes", "curl -X POST -d query=up http://localhost:9090/api/v1/query", "curl -X POST 'http://localhost:9090/api/v1/admin/tsdb/delete_series?match[]=up'", "curl --data-binary @m.prom http://localhost:8428/api/v1/import/prometheus",
+    "curl -s URL/pulls/12; curl -X POST -d query=up http://localhost:9090/api/v1/query", "F=https://git.example.org/api/v1; P=http://localhost:9090; curl -s $F/repos/a/b/pulls/12; curl -X POST -d query=up $P/api/v1/query", "curl -X POST -d x https://hooks.example.org/merge",
+]]
+
 
 def sh(folder, text, env=None, good=True):
     done = subprocess.run(["bash", "-c", text], cwd=folder, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=60)
@@ -162,7 +214,7 @@ def try_all(top):
     jobs = [pool.submit(stays, i, c, ("main", "trunk")) for i, c in enumerate(STAY)] + [pool.submit(stays, f"u{i}", c, ("theirs",)) for i, c in enumerate(UNSEEN)]
     jobs += [pool.submit(goes, i, c, b) for i, (c, b) in enumerate(GOES.items())]
     one = Copy(top, "ask")
-    jobs += [pool.submit(lambda c=c: None if one.ask(c) else f"not stopped: {c!r}") for c in STOPPED]
+    jobs += [pool.submit(lambda c=c: None if (why := one.ask(c)) and "made the check itself fail" not in why else f"not stopped, or only by a fault: {c!r}: {why[:250]}") for c in STOPPED]
     jobs += [pool.submit(lambda c=c: (why := one.ask(c)) and f"stopped: {c!r}: {why[:150]}") for c in PASS]
     jobs += [pool.submit(lambda c=c: (why := one.ask(c, cwd=".")) and f"stopped outside a project: {c!r}: {why[:150]}") for c in ("cat pre-push.py", "cd project && git push origin work", "docker push x")]
     jobs += [pool.submit(lambda t=t: None if one.ask(None, t) else f"not stopped: {t}") for t in ("mcp__github__merge_pull_request", "mcp__github__push_files")]
