@@ -67,7 +67,8 @@ These limits keep a change in one place from spreading. The first one answers th
 
 - **Only the forms know how Plannotator writes a question.** A guide says "ask", and never how. When Plannotator changes its format, one form changes. When Plannotator is off, the same question goes to the chat.
 - **The form of `autonomy` says what each step means.** A guide names a step only where the agent does something else at that very place, such as the command to type at `phases`. So a new step changes the form, and the places that `grep -rn autonomy guides` shows.
-- **Only the form for a pull request knows how GitHub is told about it.** A guide says when it is opened and what it shows.
+- **Only the form for a pull request knows how the server is told about it.** A guide says when it is opened and what it shows.
+- **Only `forgejo.py` knows how a [Forgejo](forgejo.md) is spoken to.** `repo.py` asks it whether a repo lies on one. It takes the words of `gh`, so the guides have no second set of commands.
 - **Only the form `openspec.md` knows how an OpenSpec change is written, shown and archived.** The guides say when, and no program of Towpath reads or writes one. That the list of a large work can stand in an OpenSpec store is another matter, and `parts.py` knows that.
 - **Who writes the tests has not seen the code, because it is not there yet.** The helper gets the thread folder with the plan, the project with the change, and the name of its piece. It hears nothing of how the builder wants to go about it. What the change says about the design it can read.
 - **One program reads the settings,** `repo.py`, for the guides and for the guards. So the two cannot understand the file differently.

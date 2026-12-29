@@ -17,11 +17,12 @@ Linux with systemd on an Intel or AMD processor, Docker that you may use without
 | Command | What it does | It ends with |
 | --- | --- | --- |
 | `./install.sh`, or `towpath install` | Makes everything as the file of versions says. A second run changes nothing, and a run that was cut off is finished by the next one | 0 done, 1 failed, 2 refused: something is missing, or no yes |
-| `towpath check` | One line for each part: wanted and found | 0 all as wanted, 1 something differs |
+| `towpath check` | One line for each part, and for each Forgejo with a login, which it asks: wanted and found | 0 all as wanted, 1 something differs |
 | `towpath check --short` | One line when a version or a switch has moved, else nothing. Each phase runs it when it opens a thread | always 0 |
 | `towpath check --newer` | One line when the main branch of Towpath has something newer than your clone, else nothing. It asks the server and changes nothing. `/towpath-setup` runs it | 0, or 1 when the server does not answer |
 | `towpath update` | Brings the clone to the branch main in its newest state, and installs that. Refuses when the clone has changes of its own | as `install` |
-| `towpath remove` | Takes away the guides, the guards with their entries in the settings, and the command. Restart sessions of Towpath that are still open: they stop at every command. Sessions of agy do not stop: they go on with no guard, so close them. The agents that Towpath started for parts with agy are stopped. Plannotator, your messages and your threads stay | as `install` |
+| `towpath login <host>`, `towpath logout <host>` | Takes the token for repos on [a Forgejo](forgejo.md), from a hidden question or a pipe, and tries it before it keeps it. Forgets it again | 0 done, 1 refused, and nothing has changed, 2 no host |
+| `towpath remove` | Takes away the guides, the guards with their entries in the settings, and the command. Git asks Towpath for no login any more, and the token stays where the Inbox reads it. Restart sessions of Towpath that are still open: they stop at every command. Sessions of agy do not stop: they go on with no guard, so close them. The agents that Towpath started for parts with agy are stopped. Plannotator, your messages and your threads stay | as `install` |
 
 Run `install` in a terminal, and `update` too when it brings a new Plannotator: they restart it, and refuse when its Run button starts them. An update of the guides alone also works from the button. `install`, `update` and `remove` take `--yes`, for a run without a terminal. The command uses the clone that you installed from, so keep it where it is. `./install.sh <folder>` copies only the guides into a folder, and their helper into `agents` beside it, and `./install.sh --remove <folder>` takes them out again.
 
@@ -39,6 +40,13 @@ Run `install` in a terminal, and `update` too when it brings a new Plannotator: 
 | `~/.claude/settings.json` | Three switches under `env`: `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`. The entries of [the guards](guards.md#how-a-session-is-known): a hook under `PreToolUse`, and the variables `GIT_CONFIG_…`. They act only in sessions of Towpath. Three rules under `permissions.allow`, such as `Skill(towpath-build)`: they let the agent open the guides of Build, Verify and Ship without a question, in every session. The source of Plannotator's plugin, fixed to the version |
 | `~/.plannotator/config.json` | Two of its windows count as seen, because they would ask GitHub and its makers for something: the question for a star, and the offer to connect other agents. You find that under Settings, Agents |
 | gh | `telemetry` is `disabled` |
+
+Only after `towpath login`:
+
+| Where | What |
+| --- | --- |
+| `~/.plannotator/config.json` | The token, under `forgejoTokens`. From then on only you can read the file |
+| Your settings of git, such as `~/.gitconfig` | Two entries for the address of this forge: an empty one, so that git asks nobody else for its login, and one that asks Towpath. `towpath logout` and `towpath remove` take out these two, and leave yours as they stand |
 
 Your messages stay in `~/.plannotator`. Before Plannotator changes its version they are copied, and the last two copies are kept.
 
@@ -102,6 +110,7 @@ These serve something that you see on the page, and only the third has a switch:
 | State of pull requests, pictures of authors | GitHub, or your own git host. GitLab gets the email addresses of the authors |
 | Whether your base branch is behind, in a review | Your git host |
 | Whether a git host that it does not know is a Forgejo | That host |
+| Pull requests and issues of a repo on a Forgejo, and whether it knows the login, by Towpath | That Forgejo |
 | Pictures inside a document that you open | The address in the document |
 | How much of your plan is used, every 15 minutes while the window is in front | It starts `claude` and `codex`, which ask their makers |
 

@@ -15,7 +15,7 @@ Small work is one thread with one agent. Work that is too large for one plan, or
 
 **Your list in the Inbox shows one row for the whole work.** The parts have no threads there. Everything stands in the main thread, and what the agents say to each other stands behind its ghost.
 
-The checklist at the bottom of the main thread shows each part. The list itself has a box for each part, ticked when it is out. A part that you give up loses its box, so GitHub and OpenSpec count the work as complete at the end.
+The checklist at the bottom of the main thread shows each part. The list itself has a box for each part, ticked when it is out. A part that you give up loses its box, so the server and OpenSpec count the work as complete at the end.
 
 **To change something on the way,** write it into the main thread. When it changes what several parts agreed on, each part that uses it is told, and a part that you had approved asks you again.
 
@@ -82,7 +82,7 @@ After the end the agents, the watcher and the worktrees are gone. The branches a
 
 `guides/towpath-guards/parts.py` does all of this for the agents. Called with nothing, it prints what it can do. To see how a work stands in a terminal: `parts.py --thread <main thread> look`.
 
-[`tests/parts.py`](../tests/parts.py) tries it with stand-ins for Plannotator, GitHub, a store and agy, in a few minutes. [The experiment](../research/experiments/ways-to-work/README.md) shows the four ways to hold parts together that were compared with real agents.
+[`tests/parts.py`](../tests/parts.py) tries it with stand-ins for Plannotator, GitHub, a store and agy, in a few minutes. [`tests/forgejo.py`](../tests/forgejo.py) brings a large work out on a real Forgejo, with its list in an issue there. [The experiment](../research/experiments/ways-to-work/README.md) shows the four ways to hold parts together that were compared with real agents.
 
 ## Works that began before
 

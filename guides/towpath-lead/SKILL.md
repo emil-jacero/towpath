@@ -59,7 +59,7 @@ The overview at the bottom of the thread is set by the program, so you send no m
 - something that they approved turns out wrong,
 - a part is blocked or stopped, and you cannot help it,
 - a word to a part was not sent, or a word of a part stands in this thread and not behind the ghost, because the swarm does not answer. `parts.py tell` prints the reason. Say it once, with what they can do about it,
-- GitHub or the store does not answer, or the issue or entry is older than the list. `parts.py` prints that. Say it once, and once more when it is up to date again,
+- the server of the issue, or the store, does not answer, or the issue or entry is older than the list. `parts.py` prints that. Say it once, and once more when it is up to date again,
 - the whole is ready.
 
 ## When all parts are ready
