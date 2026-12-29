@@ -11,14 +11,20 @@ What the person does, and what the forge holds in the end, goes over the forge's
 that is tried. Only branches are pushed. A merge by the program itself is a press of the person, so no guard is asked there.
 
 The forge has its own SSH server, under a name that no DNS knows. The checks that stop the forge run at the end, one by one.
+
+A large work has a workspace with several checkouts. Its Inbox and its Claude Code are the stand-ins of tests/parts.py, and the
+work of each part is done here, in the worktree that parts.py made for it.
 """
+import ast
 import base64
 import json
 import os
 import pty
 import re
+import shlex
 import shutil
 import signal
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -36,7 +42,7 @@ from container import CACHE, REPO, judge, until  # noqa: E402
 from ships import MERGE  # noqa: E402
 
 GUARDS = REPO / "guides/towpath-guards"
-FORGEJO, TOWPATH = GUARDS / "forgejo.py", GUARDS / "repo.py"
+FORGEJO, TOWPATH, PARTS, ARCHIVE = (GUARDS / name for name in ("forgejo.py", "repo.py", "parts.py", "archive.py"))
 VERSION = os.environ.get("FORGEJO", "15.0.15")
 HOST = "127.0.0.1:3000"
 AT = f"http://{HOST}"
@@ -63,6 +69,9 @@ USE_COMPAT_SSH_URI = false
 REQUIRE_SIGNIN_VIEW = true
 [actions]
 ENABLED = false
+[migrations]
+ALLOW_LOCALNETWORKS = true
+SKIP_TLS_VERIFY = true
 [log]
 LEVEL = Error
 """
@@ -107,7 +116,8 @@ def call(method, path, body=None, by="marta"):
 
 
 def env():
-    return {"PATH": os.environ["PATH"], "HOME": str(FORGE["folder"]), "USER": os.environ.get("USER", "git"), "FORGEJO_WORK_DIR": str(FORGE["folder"])}
+    return {"PATH": os.environ["PATH"], "HOME": str(FORGE["folder"]), "USER": os.environ.get("USER", "git"), "FORGEJO_WORK_DIR": str(FORGE["folder"]),
+            "SSL_CERT_FILE": str(FORGE["folder"] / "cert.pem")}   # it trusts the server that an import comes from. Its git does so by SKIP_TLS_VERIFY
 
 
 def up():
@@ -146,6 +156,7 @@ def start(forgejo, folder):
     def token(name, rights, as_="t"):
         return admin("generate-access-token", "--username", name, "--token-name", as_, "--scopes", rights, "--raw").split()[-1]
 
+    subprocess.run([forgejo, "cert", "--host", "127.0.0.1"], env=env(), cwd=folder, check=True, capture_output=True)   # it makes cert.pem and key.pem
     up()
     try:
         for name, rights, *more in (("marta", "all", "--admin"), ("agents", "write:repository,write:issue")):
@@ -161,9 +172,9 @@ def start(forgejo, folder):
 
 class Between:
     """A server before the forge, as the gateway of a house is one. `act` gets each question, and gives the answer to it: `send()` is
-    what the forge says, and None is no answer"""
+    what the forge says, and None is no answer. `tls`: it speaks https"""
 
-    def __init__(self, act=lambda ask, send: send()):
+    def __init__(self, act=lambda ask, send: send(), tls=False):
         self.act, self.asked, between = act, [], self
 
         class Door(BaseHTTPRequestHandler):
@@ -172,18 +183,22 @@ class Between:
                 between.asked.append(ask)
 
                 def send():
-                    question = urllib.request.Request(AT + self.path, body, {name: self.headers[name] for name in ("Authorization", "Content-Type") if self.headers[name]}, method=self.command)
+                    question = urllib.request.Request(AT + self.path, body, {name: self.headers[name] for name in ("Authorization", "Content-Type", "Content-Encoding") if self.headers[name]}, method=self.command)
                     try:
                         with urllib.request.urlopen(question, timeout=30) as said:
-                            return said.status, said.read()
+                            return said.status, said.read(), said.headers
                     except urllib.error.HTTPError as e:
-                        return e.code, e.read()
+                        return e.code, e.read(), e.headers
 
                 if got := between.act(ask, send):
-                    self.send_response(got[0])
-                    self.send_header("Content-Length", str(len(got[1])))
+                    code, text, *more = got
+                    self.send_response(code)
+                    for name in ("Content-Type", "WWW-Authenticate") if more else ():   # git asks for both
+                        if more[0][name]:
+                            self.send_header(name, more[0][name])
+                    self.send_header("Content-Length", str(len(text)))
                     self.end_headers()
-                    self.wfile.write(got[1])
+                    self.wfile.write(text)
 
             def log_message(self, *_):
                 pass
@@ -192,7 +207,11 @@ class Between:
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Door)
         self.host = f"127.0.0.1:{self.server.server_port}"
-        self.at = f"http://{self.host}"
+        self.at = f"{'https' if tls else 'http'}://{self.host}"
+        if tls:
+            signs = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            signs.load_cert_chain(FORGE["folder"] / "cert.pem", FORGE["folder"] / "key.pem")
+            self.server.socket = signs.wrap_socket(self.server.socket, server_side=True)
 
     def __enter__(self):
         Thread(target=self.server.serve_forever, daemon=True).start()
@@ -203,28 +222,82 @@ class Between:
         self.server.server_close()
 
 
-class Laundry:
+AWAY = '#!/bin/sh\necho "gh $*" >> "$HOME/called"\necho "error connecting to api.github.com" >&2\nexit 1\n'   # GitHub cannot be reached
+
+
+class Repo:
+    """A repo on the forge, and what the person and others do there on its page.
+
+    `settings`: its towpath.toml, or none, and then the person ships. `way`: how it merges. `of`: it is imported from that repo, with
+    its pull requests, as from another server"""
+
+    def __init__(self, name, settings=MERGE, way="squash", of=None):
+        self.name, self.repo = name, f"/repos/house/{name}"
+        if of:
+            def act(ask, send):
+                code, said, headers = send()
+                return code, said.replace(AT.encode(), door.at.encode()) if "/api/v1/" in ask else said, headers
+
+            with Between(act, tls=True) as door:   # Forgejo 17 imports over https only, also what the answers of the other server point to
+                call("POST", "/repos/migrate", {"clone_addr": f"{door.at}/house/{of.name}", "service": "forgejo", "auth_token": TOKEN["marta"], "repo_owner": "house", "repo_name": name, "private": True, "issues": True, "pull_requests": True})
+        else:
+            call("POST", "/orgs/house/repos", {"name": name, "private": True, "auto_init": True, "default_branch": "main"})
+        call("PUT", f"{self.repo}/collaborators/agents", {"permission": "write"})
+        call("PATCH", self.repo, {"default_merge_style": way})
+        if settings and not of:
+            self.by_marta("towpath.toml", settings)
+        call("POST", f"{self.repo}/branch_protections", {"rule_name": "main", "enable_push": True, "enable_push_whitelist": True, "push_whitelist_usernames": ["marta"], "enable_merge_whitelist": True, "merge_whitelist_usernames": ["agents"]})
+
+    def by_marta(self, file, text, **branch):
+        """The person makes a file on the main branch, on the page of the forge. `branch`: on that one, `new_branch`: on a new one"""
+        return call("POST", f"{self.repo}/contents/{file}", {"message": file, "content": base64.b64encode(text.encode()).decode(), "branch": "main"} | branch)
+
+    def open(self, title="WIP: " + TITLE, branch="night"):
+        """A pull request that is there already"""
+        return call("POST", f"{self.repo}/pulls", {"title": title, "body": TEXT, "head": branch, "base": "main"}, by="agents")["number"]
+
+    def merge(self, number):
+        """Merges it on the page. After each change of the main branch the forge looks at all open ones anew, and says so to a merge meanwhile"""
+        def goes():
+            try:
+                call("POST", f"{self.repo}/pulls/{number}/merge", {"Do": "squash"}, by="agents")
+            except RuntimeError as e:
+                if "try again later" not in str(e):
+                    raise
+                return False
+            return True
+
+        assert until(goes, 20), f"pull request {number} could not be merged"
+
+    def pull(self, number=1):
+        """What the forge holds of a pull request, its text with the ends of lines as they were written"""
+        pull = call("GET", f"{self.repo}/pulls/{number}")
+        return pull | {"body": pull["body"].replace("\r\n", "\n")}
+
+    def held(self, number=1):
+        """What nobody may have changed in a pull request"""
+        pull = self.pull(number)
+        return {name: pull[name] for name in ("title", "body", "draft", "state", "merged", "comments", "updated_at")}
+
+    def main(self):
+        return call("GET", f"{self.repo}/branches/main")["commit"]["id"]
+
+
+class Laundry(Repo):
     """A repo on the forge, and the home folder of a session of Claude Code that works in a clone of it, on the branch `night`.
 
     `login`: the login is there already, for Towpath and for git. Without it there is no clone either."""
 
     def __init__(self, name, login=True):
-        self.name, self.home, self.at, self.repo = name, TRY / name, TRY / name / name, f"/repos/house/{name}"
-        call("POST", "/orgs/house/repos", {"name": name, "private": True, "auto_init": True, "default_branch": "main"})
-        call("PUT", f"{self.repo}/collaborators/agents", {"permission": "write"})
-        call("PATCH", self.repo, {"default_merge_style": "squash"})
-        self.by_marta("towpath.toml", MERGE)
-        call("POST", f"{self.repo}/branch_protections", {"rule_name": "main", "enable_push": True, "enable_push_whitelist": True, "push_whitelist_usernames": ["marta"], "enable_merge_whitelist": True, "merge_whitelist_usernames": ["agents"]})
-        self.env = session(self.home, '#!/bin/sh\necho "gh $*" >> "$HOME/called"\necho "error connecting to api.github.com" >&2\nexit 1\n')
+        super().__init__(name)
+        self.home, self.at = TRY / name, TRY / name / name
+        self.env = session(self.home, AWAY)
         self.config = self.home / ".plannotator/config.json"
         self.thread = self.home / ".towpath/threads" / name / "night"
         self.thread.mkdir(parents=True)
         (self.thread / "journal.md").write_text(f"# Wash at night\n\n**Project:** {self.at} · **Pull request:** none · **Messages:** none\n**Next:** Build\n")
         if login:
-            self.config.parent.mkdir()
-            self.login(TOKEN["agents"])
-            (self.home / "for-git").write_text(f"http://agents:{TOKEN['agents']}@{HOST}\n")   # not from the program that is tried
-            self.do(f"git config --global credential.{AT}.helper 'store --file {self.home}/for-git'", cwd=self.home)
+            self.connect()
             self.do(f"git clone -q {AT}/house/{name}.git", cwd=self.home)
             self.do("git switch -q -c night")
             self.commit("one")
@@ -237,6 +310,13 @@ class Laundry:
         if not kind:
             called = self.home / "called"
             assert not called.exists(), "GitHub's program was called: " + called.read_text()
+
+    def connect(self, at=AT):
+        """The login is there, for Towpath and for git. None of it comes from the program that is tried"""
+        self.config.parent.mkdir()
+        self.login(TOKEN["agents"], at)
+        (self.home / "for-git").write_text(f"http://agents:{TOKEN['agents']}@{HOST}\n")
+        self.do(f"git config --global credential.{AT}.helper 'store --file {self.home}/for-git'", cwd=self.home)
 
     def login(self, token, at=AT):
         """What this computer holds as its login, not by the program that is tried. None is no login"""
@@ -282,40 +362,6 @@ class Laundry:
     def commit(self, name):
         (self.at / name).write_text(name)
         self.do(f"git add {name} && git commit -qm 'feat: {name}'")
-
-    def by_marta(self, file, text, **branch):
-        """The person makes a file on the main branch, on the page of the forge. `branch`: on that one, `new_branch`: on a new one"""
-        return call("POST", f"{self.repo}/contents/{file}", {"message": file, "content": base64.b64encode(text.encode()).decode(), "branch": "main"} | branch)
-
-    def open(self, title="WIP: " + TITLE, branch="night"):
-        """A pull request that is there already"""
-        return call("POST", f"{self.repo}/pulls", {"title": title, "body": TEXT, "head": branch, "base": "main"}, by="agents")["number"]
-
-    def merge(self, number):
-        """Merges it on the page. After each change of the main branch the forge looks at all open ones anew, and says so to a merge meanwhile"""
-        def goes():
-            try:
-                call("POST", f"{self.repo}/pulls/{number}/merge", {"Do": "squash"}, by="agents")
-            except RuntimeError as e:
-                if "try again later" not in str(e):
-                    raise
-                return False
-            return True
-
-        assert until(goes, 20), f"pull request {number} could not be merged"
-
-    def pull(self, number=1):
-        """What the forge holds of a pull request, its text with the ends of lines as they were written"""
-        pull = call("GET", f"{self.repo}/pulls/{number}")
-        return pull | {"body": pull["body"].replace("\r\n", "\n")}
-
-    def held(self, number=1):
-        """What nobody may have changed in a pull request"""
-        pull = self.pull(number)
-        return {name: pull[name] for name in ("title", "body", "draft", "state", "merged", "comments", "updated_at")}
-
-    def main(self):
-        return call("GET", f"{self.repo}/branches/main")["commit"]["id"]
 
     def head(self):
         return self.do("git rev-parse HEAD")
@@ -937,6 +983,354 @@ def not_its_own():
                 assert until(lambda: l.pull(1 if branch == "day" else 2)["head"]["ref"] != branch, 20), "the forge still names a branch that is gone"
 
 
+# ---- large work
+
+LIST = """The machines wash and dry at night, für alle in the house.
+
+## Parts
+
+- [ ] 1. washer: washes when nobody needs hot water
+  - State: designing · Needs: nothing
+- [ ] 2. dryer: dries what was washed
+  - Needs: 1
+- [ ] 3. hall: says "quiet, please"
+  - State: designing · Needs: nothing
+
+## What passes between the parts
+- 1 to 2: `washed` = the hour at which it is done
+"""
+
+
+def stand_in(name):
+    """A stand-in of tests/parts.py. That test runs when it is imported, so its text is read"""
+    lines = ast.parse((REPO / "tests/parts.py").read_text()).body
+    return next(ast.literal_eval(line.value) for line in lines if isinstance(line, ast.Assign) and getattr(line.targets[0], "id", "") == name)
+
+
+def workspace(home, place):
+    """The folder that holds the checkouts, with the list in an issue of `place`, and the main thread `night` of a large work in it"""
+    space, thread = home / "house", home / ".towpath/threads/house/night"
+    space.mkdir()
+    thread.mkdir(parents=True)
+    (space / "towpath.toml").write_text(f'[workspace]\nlist = "issue"\nplace = "{place}"\n')
+    (thread / "journal.md").write_text(f"# Wash and dry, für alle\n\n**Project:** {space} · **Pull request:** none · **Messages:** Plannotator Inbox, msg_1\n**Next:** Build\n\n## Idea\nx\n")
+    (home / "text.md").write_text(LIST)
+    for name, held in (("plannotator", "STAND_IN"), ("claude", "CLAUDE")):
+        (home / "bin" / name).write_text(stand_in(held))
+        (home / "bin" / name).chmod(0o755)
+    (home / "inbox.json").write_text('{"swarm": true}')   # the person has sent /swarm
+    return space, thread
+
+
+class House(Laundry):
+    """A workspace on the computer of a main agent. Its list stands in a repo on the forge that has no commit yet, with a name such as
+    .github. `door`: the forge is known under the address of that server"""
+
+    def __init__(self, name, door=None):
+        self.name, self.repo, self.home = f".{name}", f"/repos/house/.{name}", TRY / name
+        self.place = f"{door.host if door else HOST}/house/{self.name}"
+        call("POST", "/orgs/house/repos", {"name": self.name, "private": True})
+        call("PUT", f"{self.repo}/collaborators/agents", {"permission": "write"})
+        self.env = session(self.home, AWAY) | {"TOWPATH_WATCH": "0.5 30 5"}
+        self.config = self.home / ".plannotator/config.json"
+        self.at, self.thread = workspace(self.home, self.place)
+        self.connect(door.at if door else AT)
+        self.repos = {}   # by the number of their part
+
+    def __exit__(self, kind, *_):
+        lock = self.thread / "watch.lock"   # the watcher of a work that has not ended would write into the folder while that goes
+        pid = lock.read_text().split()[:1] if lock.exists() else []
+        if pid and (runs := Path("/proc") / pid[0] / "cmdline").exists() and str(self.thread) in runs.read_text().split("\0"):
+            os.kill(int(pid[0]), signal.SIGTERM)
+        super().__exit__(kind)
+
+    def parts(self, words, good=True):
+        """The main agent calls parts.py"""
+        return self.do(f"{PARTS} --thread night {words}", good=good)
+
+    def issue(self):
+        """The list as the forge holds it"""
+        issue = call("GET", f"{self.repo}/issues/1")
+        return issue | {"body": issue["body"].replace("\r\n", "\n").strip()}
+
+    def by_hand(self, old, new):
+        """The person changes the list on the page of the forge, which sends the ends of lines as a browser does"""
+        body = self.issue()["body"]
+        assert old in body, body
+        call("PATCH", f"{self.repo}/issues/1", {"body": body.replace(old, new).replace("\n", "\r\n")})
+
+    def begin(self, repos):
+        """The list is made after the person's yes, and each part gets a worktree. `repos`: by the name of its checkout"""
+        self.repos = dict(enumerate(repos.values(), 1))
+        self.do(f"{TOWPATH} settings --thread night")
+        for name, repo in repos.items():
+            self.do(f"git clone -q {AT}/house/{repo.name}.git {name}")
+        kept = LIST.split("\n## What")[0].splitlines()
+        (self.home / "text.md").write_text("\n".join(kept[:4 + 2 * len(repos)]) + "\n")
+        self.parts("make ~/text.md")
+        self.parts("make ~/text.md approved=msg_yes")
+
+    def ready(self, n, name, pull="{address}"):
+        """The agent of a part does its work, and the person says yes to it. `pull`: how the list names the pull request"""
+        repo = self.repos[n]
+        self.parts(f"start {n}")
+        tree = self.at / f".towpath/night/{n}/{name}"
+        self.do(f"CLAUDE_CODE_SESSION_ID=own-{n} {PARTS} --thread night join", cwd=tree)   # so its session is known as that of the part
+        there = [p["number"] for p in call("GET", f"{repo.repo}/pulls?state=open") if p["head"]["ref"] == f"night-{n}"]
+        if there:   # it was opened before the repo was imported
+            address = f"{AT}/house/{repo.name}/pulls/{there[0]}"
+        else:
+            (tree / name).write_text(f"of part {n}")
+            self.do(f"git add . && git commit -qm 'feat: {name}'", cwd=tree)
+            self.do(f"git push -q -u origin night-{n}", cwd=tree)
+            address = self.do(f"{FORGEJO} pr create --title 'feat: {name}' --body 'For all.'", cwd=tree).splitlines()[-1]
+        number = int(address.rpartition("/")[2])
+        self.do(f"{TOWPATH} note approved --thread night-{n} HEAD", cwd=tree)
+        self.parts(f"set {n} state='can start'")
+        self.parts(f"set {n} state=ready pull={pull.format(address=address, name=repo.name, number=number)}")
+        return number, self.do("git rev-parse HEAD", cwd=tree)
+
+    def went(self, n, number, version):
+        """Whether the pull request of a part is merged. When it is, then in this version, and by the agents' account"""
+        pull = self.repos[n].pull(number)
+        if pull["merged"]:
+            got = call("GET", f"{self.repos[n].repo}/git/refs/pull/{number}/head")[0]["object"]["sha"]
+            assert (got, pull["merged_by"]["login"]) == (version, "agents"), f"part {n} was merged in {got} by {pull['merged_by']['login']}, and not in {version}"
+        return pull["merged"]
+
+    def of_the_button(self, said):
+        """The command for the person's button, as it is printed"""
+        assert "Exactly this command:\n\n" in said, said
+        return said.split("Exactly this command:\n\n")[1].split("\n\n")[0]
+
+    def press(self, command, give="", good=True, cwd=None):
+        """A button of the Inbox holds nothing of the session, and stands in no repo"""
+        if FORGEJO.name + " pr merge" in command:
+            command, cwd = shlex.join(["env", "-i", f"HOME={self.home}", f"PATH={self.env['PATH']}", "bash", "-c", command]), self.home
+        return super().press(command, give, good, cwd)
+
+
+def issue():
+    """an issue is made, read, changed and closed with the words of gh, also in a repo without a commit and from any folder"""
+    with House("issue") as h:
+        text = '- [ ] 1. one = "für alle"\n  - State: designing\n\n## `More`\n- $HOME & <b>\n'
+        (h.home / "text").write_text(text)
+        where, body = f"-R {h.place}", '--body "$(cat ~/text)"'
+        said = h.do(f"{FORGEJO} issue create {where} --title 'Wash \"quiet\"' {body}")
+        assert said.splitlines()[-1] == f"{AT}/house/.issue/issues/1", said
+        got = h.issue()
+        assert (got["title"], got["body"], got["user"]["login"], got["state"]) == ('Wash "quiet"', text.strip(), "agents", "open"), got
+        got = json.loads(h.do(f"{FORGEJO} issue view 1 {where} --json number,title,body,state"))
+        assert got | {"body": got["body"].strip()} == {"number": 1, "title": 'Wash "quiet"', "body": text.strip(), "state": "OPEN"}, got
+        (h.home / "text").write_text(text := text.replace("- [ ]", "- [x]"))
+        h.do(f"{FORGEJO} issue edit 1 {where} {body}")
+        assert (h.issue()["title"], h.issue()["body"], h.issue()["state"]) == ('Wash "quiet"', text.strip(), "open"), h.issue()
+        h.do(f"git clone -q {AT}/house/.issue.git here")
+        for words, cwd in ((f"{AT}/house/.issue/issues/1", h.home), ("1", h.at / "here")):   # the whole address, and the remote of the folder
+            assert (got := h.do(f"{FORGEJO} issue view {words} --json body -q .body", cwd=cwd)).strip() == text.strip(), got
+        said = h.do(f"{FORGEJO} issue view 9 {where} --json body", good=False)
+        assert "9" in said and HOST in said, said
+        for words in ("issue", "issue delete 1", "issue edit 1 --add-label x", "issue close 1 --reason x"):
+            said = h.do(f"{FORGEJO} {words}", good=False)
+            assert all(known in said for known in ("issue create", "issue view", "issue edit", "issue close")), f"{words}: {said}"
+        h.login(TOKEN["no-issues"])
+        said = h.do(f"{FORGEJO} issue edit 1 {where} --body x", good=False)
+        assert "write:issue" in said and f"towpath login {HOST}" in said, said
+        h.login(TOKEN["agents"])
+        for _ in range(2):   # `end` of a large work can be called again
+            h.do(f"{FORGEJO} issue close 1 {where}")
+            assert (h.issue()["state"], h.issue()["body"]) == ("closed", text.strip()), h.issue()
+        assert json.loads(h.do(f"{FORGEJO} issue view 1 {where} --json state")) == {"state": "CLOSED"}
+
+
+def place():
+    """the settings of a workspace take a repo on a forge as the place of the list, with the host in front, and one at GitHub as before"""
+    home = TRY / "place"
+    env = session(home, AWAY)
+    space, _ = workspace(home, "x/y")
+    for place, good in (("git.house.example/house/.github", True), (f"{HOST}/house/list", True), ("house/list", True), ("house/.github", True), ("list", False), ("git.house.example/more/house/list", False), ("git.house.example/house/", False)):
+        (space / "towpath.toml").write_text(f'[workspace]\nlist = "issue"\nplace = "{place}"\n')
+        said = subprocess.run([TOWPATH, "settings"], cwd=space, env=env, capture_output=True, text=True, timeout=60)
+        lines = said.stdout.splitlines()
+        assert said.returncode == 0 and (f"workspace.list = {'issue' if good else 'file'}" in lines) and good == ("Not understood" not in said.stdout), f"{place}: {said.stdout}{said.stderr}"
+        assert not good or f"workspace.place = {place}" in lines, said.stdout
+
+
+def the_list():
+    """the list of a large work stands in an issue on the forge. What the person changes there counts, and while the forge is away the work goes on here"""
+    with Between() as door, House("the-list", door) as h:
+        made = lambda: call("GET", f"{h.repo}/issues?state=all")
+        want = LIST.replace("  - Needs: 1\n", "  - State: designing · Needs: 1\n").strip()
+        said = h.parts("make ~/text.md")
+        for words in ("Nothing is made yet", f"a new issue in {h.place}", '"Wash and dry, für alle"', "is private", want):
+            assert words in said, f"before the yes it does not say {words}: {said}"
+        h.login(None)
+        said = h.parts("make ~/text.md approved=msg_yes", good=False)
+        assert f"towpath login {door.host}" in said, said
+        (h.home / "called").unlink(missing_ok=True)   # a server that nobody knows here can be one of gh, so gh may be asked
+        assert made() == [], "an issue was made too early"
+        h.login(TOKEN["agents"], door.at)
+        said = h.parts("make ~/text.md approved=msg_yes")
+        assert f"{h.place}#1" in said and "3 parts" in said and not (h.thread / "parts.md").exists(), said
+        got = h.issue()
+        assert (got["title"], got["user"]["login"], got["body"]) == ("Wash and dry, für alle", "agents", want), got
+        h.parts("set 1 state='can start'")
+        assert h.issue()["body"] == (want := want.replace("State: designing · Needs: nothing", "State: can start · Needs: nothing", 1)), h.issue()["body"]
+
+        # the person
+        h.by_hand("- 1 to 2: ", "- 1 to 2, by Marta: ")
+        assert "changed the list by hand" in (said := h.parts("set 1 state=building", good=False)), said
+        assert "by Marta" in h.issue()["body"] and "building" not in h.issue()["body"], h.issue()["body"]
+        assert "- 1 to 2, by Marta: " in (said := h.parts("show")) and f"{h.place}#1" in said, said
+
+        # the forge is away
+        door.act = lambda *_: None
+        said = h.parts("set 1 state=building")
+        assert "Part 1: building" in said and door.host in said and "does not answer" in said and "OLDER THAN THE LIST" in said, said
+        assert json.loads((h.home / "steps.json").read_text())[0]["note"] == "building", "the person sees an old state"
+        assert "building" not in h.issue()["body"]
+        door.act = lambda ask, send: send()
+        said = h.parts("set 1 state=checking")
+        assert "OLDER" not in said and "State: checking · Needs: nothing" in h.issue()["body"] and "by Marta" in h.issue()["body"], (said, h.issue()["body"])
+
+        # only the first look fails, and the person was faster
+        h.by_hand("by Marta", "by Marta, at two")
+        fails = [1]
+        door.act = lambda ask, send: None if fails and not fails.clear() else send()
+        said = h.parts("set 1 state=ready", good=False)
+        assert not fails and "by hand" in said and "by Marta, at two" in h.issue()["body"], f"the words of the person are gone: {said}"
+        h.parts("show")
+
+        # a login that may not write there
+        h.login(TOKEN["no-issues"], door.at)
+        said = h.parts("set 1 state='stopped: x'")
+        assert "write:issue" in said and "stopped" not in h.issue()["body"], said
+        h.login(TOKEN["agents"], door.at)
+
+        for n in (1, 2, 3):
+            h.parts(f"set {n} state='dropped: too loud'")
+        assert re.findall(r"^- .*\d\. .*", h.issue()["body"], re.M)[:3] == [line.replace("[ ] ", "") for line in re.findall(r"^- \[ \].*", LIST, re.M)], h.issue()["body"]
+        said = h.parts("end")
+        assert f"{h.place}#1 is closed" in said and h.issue()["state"] == "closed" and len(made()) == 1, said
+
+
+def list_at_github():
+    """a list that stands at GitHub stays there: with a login for a forge or without one, gh is called with the same words"""
+    seen = []
+    for name in ("without", "with"):
+        home = TRY / f"list-{name}"
+        env = session(home, '#!/bin/sh\necho "gh $*" >> "$HOME/called"\nexec python3 "$HOME/hub" "$@"\n')
+        (home / "hub").write_text(stand_in("GH"))
+        workspace(home, "house/list")
+        if name == "with":
+            (home / ".plannotator").mkdir()
+            (home / ".plannotator/config.json").write_text(json.dumps({"forgejoTokens": {AT: TOKEN["agents"]}}))
+        done = subprocess.run(["bash", "-c", "set -e\n" + "".join(f"{PARTS} --thread night {words}\n" for words in (
+            "make ~/text.md", "make ~/text.md approved=msg_yes", "set 1 state='can start'", "show", *(f"set {n} state='dropped: x'" for n in (1, 2, 3)), "end"))], cwd=home, env=env, capture_output=True, text=True, timeout=120)
+        assert done.returncode == 0 and "house/list#7 is closed" in done.stdout, f"{name}: {done.stdout}{done.stderr}"
+        seen.append((home / "called").read_text())
+    assert seen[0] == seen[1], seen
+    assert "gh issue edit 7 --body " in seen[0] and "-R house/list" in seen[0], seen[0]
+
+
+def large_work():
+    """a large work from its list to its end: one part goes out by the agent, two by the person's button, one of them in an imported repo whose branch went on after the merge"""
+    with House("large-work") as h:
+        old = Repo("large-hall-before", settings=None)
+        old.by_marta("hall", "of part 3", new_branch="night-3")
+        assert old.open("feat: hall", "night-3") == 1
+        h.begin({"washer": Repo("large-washer"), "dryer": Repo("large-dryer", settings=None, way="merge"), "hall": Repo("large-hall", way="rebase", of=old)})
+        h.do("git branch -q --no-track night-3 origin/night-3", cwd=h.at / "hall")
+        one, two, three = h.ready(1, "washer"), h.ready(2, "dryer", "house/{name}#{number}"), h.ready(3, "hall")
+        assert f"State: ready · Needs: nothing · {AT}/house/large-washer/pulls/1" in h.issue()["body"], h.issue()["body"]
+        h.parts("check")
+        assert [(h.at / f".towpath/night/whole/{name}/{name}").read_text() for name in ("washer", "dryer", "hall")] == ["of part 1", "of part 2", "of part 3"]
+        out = lambda: [h.went(1, *one), h.went(2, *two), h.went(3, *three)]
+
+        said = h.parts("button")
+        assert "Part 1 is brought out by you" in said and out() == [False] * 3, said
+        said = h.parts("out approved=msg_yes")
+        assert "Part 1 is out" in said and "part 2 and 3" in said and out() == [True, False, False], (said, out())
+        command = h.of_the_button(said)
+        assert "gh pr" not in command and set(re.findall(r"-R (\S+) --([\w-]+) ", command)) == {(f"{HOST}/house/large-dryer", "merge"), (f"{HOST}/house/large-hall", "rebase")}, command
+        h.press(command)
+        assert out() == [True] * 3, out()
+        h.repos[3].by_marta("later", "x", branch="night-3")   # somebody goes on with the branch after the merge
+        assert until(lambda: h.repos[3].pull(three[0])["head"]["sha"] != three[1], 20), "the forge names the version that was merged, so this shows nothing"
+        said = h.parts("button")
+        assert "Part 2 is out" in said and "Part 3 is out" in said, said
+        assert "Every part is out already" in (said := h.parts("out approved=msg_yes")), said
+        for n, name in enumerate(("washer", "dryer", "hall"), 1):
+            assert base64.b64decode(call("GET", f"{h.repos[n].repo}/contents/{name}?ref=main")["content"]).decode() == f"of part {n}", f"the work of part {n} is not on the main branch"
+        assert re.findall(r"^- \[(.)\] \d\.", h.issue()["body"], re.M) == ["x"] * 3 and h.issue()["state"] == "open", h.issue()["body"]
+
+        # each thread is closed, the work ends, and then the main thread is closed too
+        (h.home / "msg_1.json").write_text(json.dumps({"extra": [{"id": "msg_2", "author": {"kind": "agent", "host": "claude-code", "session": "s1"}, "body": "All parts are out."}]}))
+        sessions = h.home / ".claude/projects/-house"
+        sessions.mkdir(parents=True)
+        threads = [h.home / f".towpath/threads/{name}/night-{n}" for n, name in enumerate(("washer", "dryer", "hall"), 1)]
+        for session_of, thread in (("own-1", threads[0]), ("own-2", threads[1]), ("own-3", threads[2]), ("s1", h.thread)):
+            (sessions / f"{session_of}.jsonl").write_text("x\n")
+            if thread == h.thread:
+                said = h.parts("end")
+                assert f"{h.place}#1 is closed" in said and h.issue()["state"] == "closed" and not (h.at / ".towpath").exists(), said
+            (thread / "journal.md").write_text((thread / "journal.md").read_text() + "\nThe thread is closed.\n")
+            said = h.do(f"CLAUDE_CODE_SESSION_ID={session_of} {ARCHIVE} --thread {thread}" + (" --messages msg_1 --archive yes" if thread == h.thread else ""))
+            assert "NOT COPIED" not in said, said
+        assert json.loads((h.home / "msg_1.json").read_text())["state"] == "archived", said
+
+
+def another_version():
+    """a part that was merged on the page in another version than the checked one is not taken for out, and nothing else goes out then"""
+    with House("another-version") as h:
+        h.begin({"washer": Repo("another-washer", settings=None), "dryer": Repo("another-dryer")})
+        (_, one), (number, two) = h.ready(1, "washer"), h.ready(2, "dryer")
+        h.parts("check")
+        h.repos[1].by_marta("late", "x", branch="night-1")
+        assert until(lambda: h.repos[1].pull()["head"]["sha"] != one, 20), "nothing came after the check, so this shows nothing"
+        late = h.repos[1].pull()["head"]["sha"]
+        h.repos[1].merge(1)
+        for words in ("button", "out approved=msg_yes"):
+            said = h.parts(words, good=False)
+            assert late[:12] in said and one[:12] in said, f"it does not say which version went out, and which one was checked: {words}: {said}"
+        assert not h.went(2, number, two) and re.findall(r"State: (\w+)", h.issue()["body"]) == ["ready", "ready"], h.issue()["body"]
+
+
+def imported():
+    """in a repo that was imported each pull request is read as before, an open one is merged by the agent, a draft by the button, and the thread is seen as merged"""
+    with Laundry("imported") as l:
+        for number, (branch, title) in enumerate((("gone", "feat: gone"), ("day", "WIP: feat: by day")), 1):
+            l.by_marta(branch, "x", new_branch=branch)
+            assert l.open(title, branch) == number
+        l.merge(1)
+        call("DELETE", f"{l.repo}/branches/gone")
+        assert l.open(TITLE) == 3
+        look = lambda: [json.loads(l.do(f"{FORGEJO} pr view {n} --json number,state,title,body,isDraft,baseRefName,headRefOid,mergeCommit{',headRefName,mergeStateStatus' if n > 1 else ''}")) for n in (1, 2, 3)]   # for a merged one these two say nothing
+        before = look()
+        assert [pull["state"] for pull in before] == ["MERGED", "OPEN", "OPEN"] and before[0]["mergeCommit"], before
+        new = Repo("imported-new", of=l)
+        l.do(f"git remote set-url origin {AT}/house/{new.name}.git && git fetch -q")
+        l.repo = new.repo
+        assert (got := look()) == before, [(a, b) for a, b in zip(before, got) if a != b]
+        l.do(YES)
+        l.do(f"{TOWPATH} ship 3")
+        assert l.pull(3)["merged"] and l.pull(3)["merged_by"]["login"] == "agents" and call("GET", f"{l.repo}/git/refs/pull/3/head")[0]["object"]["sha"] == l.head(), l.pull(3)
+        l.do("git fetch -q && git switch -q --no-track -c day origin/day")
+        l.do(f"{FORGEJO} pr ready 2")
+        l.press(f"{FORGEJO} pr merge 2 -R {HOST}/house/{new.name} --squash --match-head-commit {l.head()}", cwd=l.home)
+        assert l.pull(2)["merged"] and l.pull(2)["title"] == "feat: by day", l.pull(2)
+        for name, text in (("plannotator", INBOX), ("claude", "#!/bin/sh\necho []\n")):
+            (l.home / "bin" / name).write_text(text)
+            (l.home / "bin" / name).chmod(0o755)
+        for gone in (False, True):
+            if gone:
+                call("DELETE", f"{l.repo}/branches/night")
+                assert until(lambda: l.pull(3)["head"]["ref"] != "night", 20), "the forge still names the branch that is gone"
+            shutil.rmtree(l.home / ".towpath/merged", ignore_errors=True)
+            (l.thread / "journal.md").write_text(f"# Wash at night\n\n**Project:** {l.at} · **Branch:** night · **Pull request:** {AT}/house/{new.name}/pulls/3 · **Messages:** Plannotator Inbox, msg_1\n**Next:** Ship\n\n## Idea\nx\n")
+            assert "The thread night is merged" in (said := l.do(f"{ARCHIVE} --waiting")), f"{'the branch is gone' if gone else 'the branch is there'}: {said or 'nothing'}"
+
+
 # ---- the checks that stop the forge
 
 def stopped():
@@ -1008,9 +1402,37 @@ def restored():
         assert l.pull(2)["state"] == "closed"
 
 
-CHECKS = [refused, ways, lost, login, login_by_hand, git_uses_it, git_asks, settings, draft, text, ready, ship, whole, at_github,   # the long ones first
-          meanwhile, busy, no_answer, logins, rights_at_login, unknown_words, close, list_them, by_name, by_ssh, elsewhere, not_its_own]
-ALONE = [stopped, restored]
+def whole_stopped():
+    """while the forge is down no part goes out and none is taken for out, by the agent or the button. The list goes on here, and later all of it arrives"""
+    with House("whole-stopped") as h:
+        h.begin({"washer": Repo("stopped-washer"), "dryer": Repo("stopped-dryer", settings=None)})
+        h.parts("set 2 needs=nothing why='it can dry by itself'")
+        one, two = h.ready(1, "washer"), h.ready(2, "dryer")
+        h.parts("check")
+        command, before = h.of_the_button(h.parts("button")), h.issue()["body"]
+        down()
+        try:
+            for run in (lambda: h.parts("button", good=False), lambda: h.parts("out approved=msg_yes", good=False), lambda: h.press(command, good=False)):
+                said = run()
+                assert HOST in said and "does not answer" in said and re.search(AGAIN, said), f"it does not say who does not answer and what to do: {said}"
+                assert "is out" not in said and "Merged: " not in said, said
+            assert re.search("nothing was merged|not merged", said, re.I), said
+            said = h.parts("agree 1 2 'the drum is empty at five'")
+            assert "OLDER THAN THE LIST" in said and "does not answer" in said, said
+        finally:
+            up()
+        assert h.issue()["body"] == before and not h.went(1, *one) and not h.went(2, *two), "something changed"
+        said = h.parts("out approved=msg_yes")
+        assert "Part 1 is out" in said and h.of_the_button(said) == command, said
+        h.press(command)
+        assert "Part 2 is out" in (said := h.parts("button")), said
+        assert h.went(1, *one) and h.went(2, *two)
+        assert "- 1 to 2: the drum is empty at five" in h.issue()["body"] and re.findall(r"^- \[(.)\] \d\.", h.issue()["body"], re.M) == ["x", "x"], h.issue()["body"]
+
+
+CHECKS = [refused, large_work, ways, the_list, another_version, imported, lost, login, login_by_hand, git_uses_it, git_asks, settings, draft, text, ready, ship, whole, at_github,   # the long ones first
+          meanwhile, busy, no_answer, logins, rights_at_login, unknown_words, close, list_them, by_name, by_ssh, elsewhere, not_its_own, issue, place, list_at_github]
+ALONE = [stopped, restored, whole_stopped]
 
 
 def inside(forgejo, wanted):
