@@ -200,7 +200,7 @@ def run(words, folder, good=(0,), timeout=60, **more):
     except OSError as e:
         raise Stop(f"{words[0]} could not be started: {e.strerror}: {e.filename}") from e
     if done.returncode not in good:
-        raise Stop(f"{words[0]} {words[1]} failed: {(done.stderr or done.stdout).strip()}")
+        raise Stop(f"{os.path.basename(words[0])} {words[1]} failed: {(done.stderr or done.stdout).strip()}")
     return done.returncode, done.stdout.strip()
 
 
@@ -671,11 +671,16 @@ def may_tag(folder, commit, was, now):
         raise Stop("the tag is on work that the main branch does not have")
 
 
+def address_of(folder):
+    """The address of the remote, or an empty text"""
+    remote = the_remote(folder)
+    return run(["git", "config", "--get", f"remote.{remote}.url"], folder, good=(0, 1))[1] if remote else ""
+
+
 def forge_of(folder):
     """The repo of the remote as <host>/<owner>/<repo>, when it is on a Forgejo that this computer knows, else None"""
-    remote = the_remote(folder)
     try:
-        there = remote and forgejo.home(run(["git", "config", "--get", f"remote.{remote}.url"], folder, good=(0, 1))[1])
+        there = forgejo.home(address_of(folder))
     except forgejo.Wrong as e:
         raise Stop(str(e)) from e
     return "/".join(there) if there else None
@@ -685,8 +690,7 @@ def repo_of(folder):
     """The repo of the remote, as gh and forgejo.py take it. gh by itself could choose another one, such as the original of a fork"""
     if there := forge_of(folder):
         return there
-    remote = the_remote(folder)
-    address = git(folder, "config", "--get", f"remote.{remote}.url") if remote else ""
+    address = address_of(folder)
     found = re.search(r"(?:^|//|@)([^/@:]+)(?::\d+)?[:/]+([^/:]+/[^/]+?)(?:\.git)?/?$", address)
     if not found:
         raise Stop(f"{address or 'this repo'} is no address on GitHub")
@@ -702,9 +706,29 @@ def program(where):
         raise Stop(str(e)) from e
 
 
+def stranger(folder):
+    """What to do when nobody here knows the server of a repo. Empty when it is GitHub, a Forgejo with a login, or one that gh knows"""
+    address = address_of(folder)
+    there = forgejo.place(address)
+    if not there or forge_of(folder):
+        return ""
+    by_web = re.match(r"https?://", address)
+    host = there[0]
+    if {host} & forgejo.GITHUB or not by_web and forgejo.names_of(host) & forgejo.GITHUB:
+        return ""
+    try:
+        run(["gh", "auth", "token", "--hostname", host], folder)   # it asks nobody, and what it prints goes nowhere
+        return ""
+    except (Stop, subprocess.TimeoutExpired):
+        return f"No program here has a login for {host}. When that is a Forgejo, the person connects this computer to it once: `towpath login {host if by_web else '<the host of its page>'}`"
+
+
 def gh(folder, *words):
     where = repo_of(folder)
-    return run([*program(where), *words, "-R", where], folder)[1]
+    try:
+        return run([*program(where), *words, "-R", where], folder)[1]
+    except Stop as e:
+        raise Stop(f"{str(e).rstrip('.')}. {more}" if (more := stranger(folder)) else str(e)) from e
 
 
 def name_of_server(folder):
@@ -849,6 +873,8 @@ def show(folder, kind, thread=None, path=None):
     try:
         if in_git(folder) and (there := forge_of(folder)):
             print(f"This repo is on a Forgejo, {there.split('/')[0]}. Where a guide says `gh`, write {program(there)[0]}: it takes the same words")
+        elif in_git(folder) and (more := stranger(folder)):
+            print(more)
     except Stop as e:
         print(f"Whether this repo is on a Forgejo is not known: {e}")
     if waits:

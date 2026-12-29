@@ -291,6 +291,19 @@ class Laundry:
         """A pull request that is there already"""
         return call("POST", f"{self.repo}/pulls", {"title": title, "body": TEXT, "head": branch, "base": "main"}, by="agents")["number"]
 
+    def merge(self, number):
+        """Merges it on the page. After each change of the main branch the forge looks at all open ones anew, and says so to a merge meanwhile"""
+        def goes():
+            try:
+                call("POST", f"{self.repo}/pulls/{number}/merge", {"Do": "squash"}, by="agents")
+            except RuntimeError as e:
+                if "try again later" not in str(e):
+                    raise
+                return False
+            return True
+
+        assert until(goes, 20), f"pull request {number} could not be merged"
+
     def pull(self, number=1):
         """What the forge holds of a pull request, its text with the ends of lines as they were written"""
         pull = call("GET", f"{self.repo}/pulls/{number}")
@@ -639,6 +652,30 @@ def meanwhile():
                 assert (l.main(), l.pull()["merged"]) == (before, False), "merged all the same"
 
 
+def busy():
+    """while the forge looks at its pull requests anew, as after another merge, a merge waits for it, and not without end"""
+    with Laundry("busy") as l:
+        left = []
+
+        def act(ask, send):
+            if ask.endswith("/merge") and left:
+                left.pop()
+                return 405, b'{"message": "Please try again later"}'
+            return send()
+
+        with Between(act) as door:
+            l.through(door)
+            l.open(TITLE)
+            l.do(YES)
+            left[:], before = [1] * 1000, l.main()
+            for run in (lambda: l.do(SHIP, good=False), lambda: l.press(l.button(), good=False)):
+                assert re.search("not merged", said := run(), re.I) and re.search(AGAIN, said), said
+                assert (l.main(), l.pull()["merged"]) == (before, False)
+            left[:] = [1] * 3
+            l.do(SHIP)
+            assert l.pull()["merged"] and not left
+
+
 def lost():
     """when the answer to a merge is lost, it says whether the work is merged, and that nobody knows when that is so"""
     with Laundry("lost") as l, Between() as door:
@@ -779,8 +816,7 @@ def list_them():
         for number, branch in ((2, "merged"), (3, "closed")):
             l.by_marta(branch, "x", new_branch=branch)
             assert l.open(f"feat: {branch} one", branch) == number
-        assert until(lambda: l.pull(2)["mergeable"], 20)
-        call("POST", f"{l.repo}/pulls/2/merge", {"Do": "squash"}, by="agents")
+        l.merge(2)
         call("PATCH", f"{l.repo}/pulls/3", {"state": "closed"})
         about = {"1": (TITLE, "night"), "2": ("feat: merged one", "merged"), "3": ("feat: closed one", "closed")}
         for state, there, not_there in (("open", "1", "23"), ("merged", "2", "13"), ("closed", "3", "1"), ("all", "123", "")):   # gh counts a merged one among the closed ones too
@@ -888,8 +924,7 @@ def not_its_own():
         l.by_marta("day", "x", new_branch="day")
         for number, branch in ((1, "day"), (2, "night")):
             assert l.open(f"feat: {branch}", branch) == number
-            assert until(lambda: l.pull(number)["mergeable"], 20)
-            call("POST", f"{l.repo}/pulls/{number}/merge", {"Do": "squash"}, by="agents")
+            l.merge(number)
         for field in ("night", f"night, in the worktree {l.at}"):
             for number, its_own in ((1, False), (2, True)):
                 for form in (f"{AT}/house/{l.name}/pulls/{number}", f"{number}", f"house/{l.name}#{number}"):
@@ -974,7 +1009,7 @@ def restored():
 
 
 CHECKS = [refused, ways, lost, login, login_by_hand, git_uses_it, git_asks, settings, draft, text, ready, ship, whole, at_github,   # the long ones first
-          meanwhile, no_answer, logins, rights_at_login, unknown_words, close, list_them, by_name, by_ssh, elsewhere, not_its_own]
+          meanwhile, busy, no_answer, logins, rights_at_login, unknown_words, close, list_them, by_name, by_ssh, elsewhere, not_its_own]
 ALONE = [stopped, restored]
 
 

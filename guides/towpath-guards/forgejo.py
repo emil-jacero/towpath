@@ -6,22 +6,27 @@
   forgejo.py pr create [--draft] --title <text> --body <text> | --body-file <file> [--base <branch>] [--head <branch>]
   forgejo.py pr edit <n> [--title <text>] [--body <text> | --body-file <file>]
   forgejo.py pr ready <n>
+  forgejo.py pr close <n> [--comment <text>]
   forgejo.py pr merge <n> --squash | --merge | --rebase | --rebase-merge | --fast-forward-only --match-head-commit <commit>
   forgejo.py pr view <n> --json <field>,... [-q .<field>]
+  forgejo.py pr list [--state open | closed | merged | all] [--json <field>,...]
   forgejo.py repo view [<host>/<owner>/<repo>] --json <field>,... [-q .<field>]
 
 <n> is the number or the whole address. `-R <host>/<owner>/<repo>` names the repo, else the remote of this folder counts.
-A merge names the whole commit that was approved, and takes that version or nothing.
+Without -R, only the pull request of the branch that is checked out is edited, made ready or closed: a forge that was set back
+to a backup gives out its numbers again. A merge names the whole commit that was approved, and takes that version or nothing.
 
 A computer knows a Forgejo when it has a login for it. The login stands under `forgejoTokens` in Plannotator's config.json,
 because the Inbox reads it there too. It goes to that address only, and into no output.
 """
 import argparse
+import functools
 import getpass
 import http.client
 import json
 import os
 import re
+import secrets
 import shlex
 import subprocess
 import sys
@@ -30,13 +35,15 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 WAYS = ("squash", "merge", "rebase", "rebase-merge", "fast-forward-only")
 DRAFT = re.compile(r"^(\s*(\[wip\]|wip:))+\s*", re.I)   # a Forgejo knows a draft by its title
 TOKEN = re.compile(r"[!-~]+")
-PULL = ("number", "state", "title", "body", "url", "author", "isDraft", "headRefName", "headRefOid", "baseRefName", "mergeCommit", "commits", "mergeStateStatus", "statusCheckRollup")
+LISTED = ("number", "state", "title", "body", "url", "author", "isDraft", "headRefName", "baseRefName", "mergeCommit")
+PULL = (*LISTED, "headRefOid", "commits", "mergeStateStatus", "statusCheckRollup")
 REPO = ("viewerDefaultMergeMethod", "visibility")
+GITHUB = {"github.com", "ssh.github.com"}
 
 
 class Wrong(Exception):
@@ -44,15 +51,19 @@ class Wrong(Exception):
 
 
 class Refused(Wrong):
-    """The forge answered, and said no"""
+    """The forge answered, and said no. `lacks`: the right that the login would need"""
 
-    def __init__(self, code, why):
+    def __init__(self, code, why, lacks=None):
         super().__init__(why)
-        self.code = code
+        self.code, self.lacks = code, lacks
 
 
 class Silent(Wrong):
-    """The forge did not answer, so nobody knows"""
+    """The forge did not answer, so nobody knows. `why` is that alone, without the word about what to do"""
+
+    def __init__(self, why):
+        super().__init__(f"{why}. Try again later")
+        self.why = why
 
 
 # ---- which Forgejo this computer knows
@@ -100,12 +111,46 @@ def logins():
     return out
 
 
+def names_of(host):
+    """The names of a host for SSH: as it stands in an address, and as the person's own settings of ssh resolve it"""
+    try:
+        said = subprocess.run(["ssh", "-G", "--", host], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        said = ""
+    return {host, *re.findall(r"^hostname (\S+)$", said.lower(), re.M)}
+
+
+@functools.cache
 def home(address):
-    """The repo behind the address of a remote as (host, owner/repo), when it is on a Forgejo that this computer knows, else None"""
+    """The repo behind the address of a remote as (host, owner/repo), when it is on a Forgejo that this computer knows, else None.
+
+    An address for SSH can have another name than the forge. Then each forge is asked whether it has the repo and calls that address
+    its own. When one gives no answer, nobody can say, and that is an error: a guess would send the work to another server."""
     there = place(address)
-    if not there or there[0] in ("github.com", "ssh.github.com"):
+    if not there or there[0] in GITHUB or not (known := logins()):
         return None
-    return there if there[0] in logins() else None
+    host, repo = there
+    if host in known:
+        return there
+    if re.match(r"https?://", address) or (names := names_of(host)) & GITHUB:
+        return None
+    open_question = None
+    for name, (at, token) in known.items():
+        try:
+            found = ask(at, token, "GET", f"/repos/{quote(repo)}")
+        except Refused as e:
+            open_question = open_question or (None if e.code == 404 else e)
+            continue
+        except Silent as e:
+            open_question = open_question or e
+            continue
+        by_ssh = place(found.get("ssh_url") or "")
+        if names & {name.split(":")[0], by_ssh and by_ssh[0].split(":")[0]}:
+            return name, repo
+    if open_question:
+        why = f"nobody can say now whose address {host} is: "
+        raise Silent(why + open_question.why) if isinstance(open_question, Silent) else Wrong(why + str(open_question))
+    return None
 
 
 # ---- a question to it
@@ -144,7 +189,7 @@ def ask(at, token, method, path, body=None):
         if e.code == 401:
             raise Refused(401, f"{host} does not know the login of this computer. `towpath login {host}` takes a new one") from None
         if lacks := re.search(r"required scope\(s\): \[([^]]+)", said):
-            raise Refused(403, f"the login of this computer for {host} lacks the right {lacks[1]}. Make a token with write:repository and write:issue, and give it to `towpath login {host}`") from None
+            raise Refused(403, f"the login of this computer for {host} lacks the right {lacks[1]}. Make a token with write:repository and write:issue, and give it to `towpath login {host}`", lacks[1]) from None
         raise Refused(e.code, f"{host} refused it: {e.code} {said or e.reason}") from None
     except (OSError, http.client.HTTPException) as e:
         raise Silent(f"{host} does not answer: {clean(getattr(e, 'reason', None) or e or type(e).__name__)}") from None
@@ -157,12 +202,11 @@ def ask(at, token, method, path, body=None):
 class Forge:
     """One repo on a Forgejo"""
 
-    def __init__(self, where):
-        there = place(where)
-        if not there:
-            raise Wrong(f"{re.sub(r'//[^@/]*@', '//', where) or 'this folder'} names no repo on a server")
+    def __init__(self, there):
         self.host, self.repo = there
         known = logins().get(self.host)
+        if self.host in GITHUB:
+            raise Wrong(f"{self.repo} is on GitHub, and `gh` speaks to that")
         if not known:
             raise Wrong(f"this computer has no login for {self.host}. `towpath login {self.host}` takes one")
         self.at, self.token = known
@@ -177,12 +221,16 @@ class Forge:
                 raise Refused(404, f"{self.host} has no repo {self.repo}, or the login of this computer may not see it") from None
             raise
 
-    def all(self, path, within=None):
+    def all(self, path, within=None, **more):
         """All pages of a list. How long one is, the forge decides, so only an empty one is the end"""
         out, page = [], 1
-        while got := (part[within] if within else part) if (part := self.call("GET", f"{path}?limit=50&page={page}")) else None:
-            out, page = out + got, page + 1
-        return out
+        while True:
+            part = self.call("GET", f"{path}?{urlencode(more | {'limit': 50, 'page': page})}")
+            if within:
+                part = (part or {}).get(within)
+            if not part:
+                return out
+            out, page = out + part, page + 1
 
     def raw(self, n):
         try:
@@ -202,14 +250,10 @@ class Forge:
                 break
             time.sleep(0.25)
             p = self.raw(n)
-        head = p["head"]["sha"]
-        if not is_open and "headRefOid" in fields:   # a Forgejo names the newest commit of the branch, also one that came after the merge
+        out, head = plain(p), p["head"]["sha"]
+        if not is_open and set(fields) - set(LISTED):   # a Forgejo names the newest commit of the branch, also one that came after the merge
             head = next(ref["object"]["sha"] for ref in self.call("GET", f"/git/refs/pull/{p['number']}/head"))
-        out = {
-            "number": p["number"], "state": "MERGED" if p["merged"] else p["state"].upper(), "title": DRAFT.sub("", p["title"]) if p["draft"] else p["title"], "body": p["body"], "url": p["html_url"],
-            "author": {"login": p["user"]["login"], "is_bot": False}, "isDraft": p["draft"], "headRefName": p["head"]["ref"], "headRefOid": head, "baseRefName": p["base"]["ref"],
-            "mergeCommit": {"oid": p["merge_commit_sha"]} if p["merged"] else None,
-        }
+        out["headRefOid"] = head
         if {"statusCheckRollup", "mergeStateStatus"} & set(fields):
             checks = [{"name": c["context"], "state": c["status"].upper()} for c in self.all(f"/commits/{head}/status", "statuses")]
             out["statusCheckRollup"] = checks
@@ -224,7 +268,7 @@ class Forge:
         try:
             pull = look()
         except Silent as e:
-            raise Silent(f"{e}. Nothing was merged") from None
+            raise Silent(f"{e.why}. Nothing was merged") from None
         if pull["state"] == "MERGED" and pull["headRefOid"] == commit:
             return f"Pull request {n} was merged already, in the version {commit}, as {pull['mergeCommit']['oid']}"
         why = f"it is {pull['state'].lower()}" if pull["state"] != "OPEN" else "it is still a draft" if pull["isDraft"] else \
@@ -233,21 +277,36 @@ class Forge:
             "it does not fit onto the main branch as that is now" if pull["mergeStateStatus"] == "DIRTY" else None
         if why:
             raise Wrong(f"Not merged: {why}")
-        try:
-            self.call("POST", f"/pulls/{n}/merge", {"Do": way, "head_commit_id": commit})
-        except Refused as e:
-            raise Refused(e.code, f"Not merged: {e}") from None
-        except Silent as e:   # it can have done it all the same
-            lost = e
-        else:
-            lost = None
+        lost, tries = None, 20
+        while tries:
+            try:
+                self.call("POST", f"/pulls/{n}/merge", {"Do": way, "head_commit_id": commit})
+                tries = 0
+            except Refused as e:
+                tries -= 1
+                if "try again later" not in str(e) or not tries:   # it says that after another merge, while it looks at all open ones anew
+                    raise Refused(e.code, f"Not merged: {e}") from None
+                time.sleep(0.5)
+            except Silent as e:   # it can have done it all the same
+                lost, tries = e, 0
         try:
             pull = look()
         except Wrong as e:
-            raise Silent(f"{lost or e}. Whether pull request {n} was merged is not known. Look at {pull['url']}") from None
+            raise Silent(f"{getattr(lost or e, 'why', e)}. Whether pull request {n} was merged is not known. Look at {pull['url']}") from None
         if pull["state"] != "MERGED":
             raise Wrong(f"Not merged: {lost or f'{self.host} took the merge, and has not done it'}")
         return f"Merged: pull request {n} in the version {pull['headRefOid']}, as {pull['mergeCommit']['oid']}"
+
+
+def plain(p):
+    """What a Forgejo says about a pull request, with the names that gh has"""
+    branch = p["head"]["ref"]
+    if branch.startswith("refs/pull/"):   # the branch is gone, and its name stands here
+        branch = p["head"]["label"]
+    return {
+        "number": p["number"], "state": "MERGED" if p["merged"] else p["state"].upper(), "title": DRAFT.sub("", p["title"]) if p["draft"] else p["title"], "body": p["body"], "url": p["html_url"],
+        "author": {"login": p["user"]["login"], "is_bot": False}, "isDraft": p["draft"], "headRefName": branch, "baseRefName": p["base"]["ref"], "mergeCommit": {"oid": p["merge_commit_sha"]} if p["merged"] else None,
+    }
 
 
 def failed(checks):
@@ -255,6 +314,24 @@ def failed(checks):
 
 
 # ---- the login
+
+# A change to something that is not there. A Forgejo looks at the rights first, so its answer tells them, and nothing is written.
+RIGHTS = {"write:repository": ("PATCH", "/repos/{0}/{0}"), "write:issue": ("PATCH", "/repos/{0}/{0}/issues/1")}
+
+
+def has(at, token, right):
+    """Whether a token has a right"""
+    host, (method, path) = urlsplit(at).netloc, RIGHTS[right]
+    try:
+        ask(at, token, method, path.format(f"nobody-{secrets.token_hex(8)}"), {})
+    except Refused as e:
+        if e.code == 401:
+            raise Wrong(f"{host} does not know this token. Nothing has changed") from None
+        return not e.lacks
+    except Silent as e:
+        raise Silent(f"{e.why}. Nothing has changed") from None
+    return True
+
 
 def new_login(host):
     way, _, name = host.rpartition("://")
@@ -269,12 +346,8 @@ def new_login(host):
     token = given.strip()
     if not TOKEN.fullmatch(token):
         raise Wrong(f"{'that is no token' if token else 'no token came'}. Nothing has changed")
-    try:
-        ask(at, token, "GET", "/version")
-    except Refused as e:
-        raise Wrong(f"{name} does not take this token. Nothing has changed" if e.code == 401 else f"{e}. Nothing has changed") from None
-    except Silent as e:
-        raise Silent(f"{e}. Nothing has changed") from None
+    if lacks := [right for right in RIGHTS if not has(at, token, right)]:
+        raise Wrong(f"this token lacks {' and '.join(lacks)}. Nothing has changed.\nThe rights of a token for Towpath: {' and '.join(RIGHTS)}")
     keep(held | {"forgejoTokens": held.get("forgejoTokens", {}) | {at: token}})
     tell_git(at)
     print(f"{name} knows this login. git, Towpath and the Inbox use it from now on")
@@ -335,12 +408,15 @@ def typed(words):
                 p.add_argument("-R", "--repo")
         return out
 
-    auth, pr, repo = group("auth", ["login", "git-credential"]), group("pr", ["create", "edit", "ready", "merge", "view"]), group("repo", ["view"])
+    auth, pr, repo = group("auth", ["login", "git-credential"]), group("pr", ["create", "edit", "ready", "close", "merge", "view", "list"]), group("repo", ["view"])
     auth["login"].add_argument("--hostname", required=True)
     auth["git-credential"].add_argument("word")
     for act, p in pr.items():
-        if act != "create":
+        if act not in ("create", "list"):
             p.add_argument("n")
+    pr["close"].add_argument("--comment")
+    pr["list"].add_argument("--state", choices=("open", "closed", "merged", "all"), default="open")
+    pr["list"].add_argument("--json")
     text(pr["create"]), text(pr["edit"]), fields(pr["view"]), fields(repo["view"])
     pr["create"].add_argument("--draft", action="store_true")
     pr["create"].add_argument("--base")
@@ -358,15 +434,43 @@ def git(*words):
 
 
 def here():
-    """The repo of this folder"""
+    """The repo of this folder as (host, owner/repo), or None"""
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
     sys.dont_write_bytecode = True
     import repo
     try:
         remote = repo.the_remote(".")
-    except repo.Stop as e:
-        raise Wrong(str(e)) from None
-    return git("config", "--get", f"remote.{remote}.url") if remote else ""
+    except repo.Stop:   # no git repo
+        return None
+    address = git("config", "--get", f"remote.{remote}.url") if remote else ""
+    return home(address) or place(address)
+
+
+def which(o):
+    """The repo and the number that are meant. `-R` and a whole address name the repo, else it is the one of this folder"""
+    n, of = getattr(o, "n", None), None
+    if n is not None:
+        found = re.fullmatch(r"(?:(https?://.+)/pulls/)?#?(\d+)/?", n)
+        if not found:
+            raise Wrong(f"{n} is no number and no address of a pull request on a Forgejo")
+        of, n = found.groups()
+    named = o.repo or getattr(o, "where", None) or of
+    there = place(named) if named else here()
+    if not there:
+        raise Wrong(f"{re.sub(r'//[^@/]*@', '//', named)} names no repo as <host>/<owner>/<repo>" if named else "this folder has no repo with a server. Name one with -R <host>/<owner>/<repo>")
+    return Forge(there), n
+
+
+def of_this_branch(forge, n, pull):
+    """Refuses a pull request of another branch than the one checked out here. A number, and an address with it, can belong to another one since it was written down"""
+    try:
+        if here() != (forge.host, forge.repo):
+            return
+    except Silent:   # the forge answers, so this is about another one
+        return
+    ours, theirs = git("branch", "--show-current"), plain(pull)["headRefName"]
+    if ours != theirs:
+        raise Wrong(f"pull request {n} is of the branch {theirs}, and this folder stands on {ours or 'no branch'}. Look whether it is yours. When it is meant all the same, name the repo with -R {forge.host}/{forge.repo}")
 
 
 def new_text(o):
@@ -399,14 +503,11 @@ def main(words):
     o = typed(words)
     if o.group == "auth":
         return new_login(o.hostname) if o.act == "login" else for_git(o.word)
-    where = o.repo or getattr(o, "where", None)
-    n = getattr(o, "n", None)
-    if n is not None:
-        found = re.fullmatch(r"(?:(https?://.+)/pulls/)?#?(\d+)/?", n)
-        if not found:
-            raise Wrong(f"{n} is no number and no address of a pull request")
-        n, where = found[2], where or found[1]
-    forge = Forge(where or here())
+    forge, n = which(o)
+    if o.act in ("edit", "ready", "close"):
+        pull = forge.raw(n)
+        if not o.repo:
+            of_this_branch(forge, n, pull)
     if o.group == "repo":
         def get(_):
             r = forge.call("GET")
@@ -431,16 +532,35 @@ def main(words):
         new = new_text(o)
         if not new:
             raise Wrong("say with --title, --body or --body-file what changes")
-        if "title" in new and forge.raw(n)["draft"]:
+        if "title" in new and pull["draft"]:
             new["title"] = "WIP: " + DRAFT.sub("", new["title"])
         print(forge.call("PATCH", f"/pulls/{n}", new)["html_url"])
     elif o.act == "ready":
-        pull = forge.raw(n)
         if pull["draft"]:
             pull = forge.call("PATCH", f"/pulls/{n}", {"title": DRAFT.sub("", pull["title"])})
         if pull["draft"]:
             raise Wrong(f"{forge.host} still calls it a draft, by its title: {pull['title']}")
         print(pull["html_url"])
+    elif o.act == "close":
+        if pull["merged"]:
+            raise Wrong(f"pull request {n} is merged already")
+        if pull["state"] == "open":
+            if o.comment:
+                forge.call("POST", f"/issues/{n}/comments", {"body": o.comment})
+            forge.call("PATCH", f"/pulls/{n}", {"state": "closed"})
+        print(pull["html_url"])
+    elif o.act == "list":
+        found = [plain(p) for p in forge.all("/pulls", state="closed" if o.state == "merged" else o.state) if o.state != "merged" or p["merged"]]
+        if o.json:
+            unknown = set(names := o.json.split(",")) - set(LISTED)
+            if unknown:
+                raise Wrong(f"a list has no field {', '.join(sorted(unknown))}. There is: {', '.join(LISTED)}")
+            print(json.dumps([{name: p[name] for name in names} for p in found]))
+        else:
+            for p in found:
+                print(p["number"], p["title"], p["headRefName"], "DRAFT" if p["isDraft"] and p["state"] == "OPEN" else p["state"], sep="\t")
+            if not found:
+                print(f"{forge.repo} has none", file=sys.stderr)
     elif o.act == "merge":
         if not re.fullmatch(r"[0-9a-f]{40}([0-9a-f]{24})?", o.match_head_commit):
             raise Wrong(f"--match-head-commit takes the whole commit, and not {o.match_head_commit}")

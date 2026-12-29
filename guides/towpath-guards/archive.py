@@ -45,6 +45,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent
+import forgejo
 import repo
 from repo import Stop
 
@@ -827,18 +828,18 @@ def towpath_threads():
 
 
 def pulls_of(head):
-    """The pull requests that the head of a journal names, as `gh` takes them. None when that is not certain: the field may
+    """The pull requests that the head of a journal names, as `gh` and forgejo.py take them. None when that is not certain: the field may
     hold nothing but pull requests and a few words about them, else one of those words can speak of one that still waits"""
-    ref = r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+|[\w.-]+/[\w.-]+#\d+|"
+    ref = r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+|https?://[\w.-]+(?::\d+)?/[\w.-]+/[\w.-]+/pulls/\d+|[\w.-]+/[\w.-]+#\d+|"
     ref += r"(?:^|(?<=[,;&+])|(?<=[,;&+] )|(?<=\band ))#?\d+\b(?![\w./-])"   # a number of the project's own repo
     if len(re.findall(r"\*\*Pull request[^*\n]*:\*\*", head)) != 1:
         return None
     named = re.search(r"\*\*Pull request[^*\n]*:\*\*(.*?)(?= · \*\*|$)((?:\n(?!\*\*|[ \t]*$).*)*)", head, re.M)
-    if not named or re.search(r"#\d|/pull/\d", named[2]):   # one more on a line below
+    if not named or re.search(r"#\d|/pulls?/\d", named[2]):   # one more on a line below
         return None
     words = named[1]
     for inside in re.findall(r"\([^()]*\)", words):   # "(draft, base x-2)" is left out, "(and 12)" is not
-        if not re.search(r"#\d|/pull/|(?<![\w.-])\d+(?![\w.-])", inside):
+        if not re.search(r"#\d|/pulls?/|(?<![\w.-])\d+(?![\w.-])", inside):
             words = words.replace(inside, "")
     words = words.strip()
     rest = re.sub(ref, "", words)
@@ -846,16 +847,32 @@ def pulls_of(head):
     return None if rest else re.findall(ref, words)
 
 
+def on_forge(where, number, folder):
+    """The repo of a pull request as <host>/<owner>/<repo>, when it is on a Forgejo that this computer knows, else None"""
+    if "://" in number:
+        return "/".join(forgejo.home(number.rpartition("/pulls/")[0]) or ()) or None
+    home = repo.forge_of(folder) if repo.in_git(folder) else None
+    return home and (f"{home.split('/')[0]}/{where}" if where else home)   # a short name counts where the project lies
+
+
 def is_merged(head):
-    """Whether every pull request that the head of a journal names is merged. When that is not known, it is not"""
+    """Whether every pull request that the head of a journal names is merged. When that is not known, it is not.
+
+    On a Forgejo it has to be of the branch of the thread too: one that was set back to a backup gives out its numbers again"""
     pulls = pulls_of(head)
     project = re.search(r"\*\*Project:\*\* (/[^·,\n]*)", head)
     folder = Path(project[1].strip()) if project else Path.home()
-    for pull in pulls:
+    branch = re.search(r"\*\*Branch:\*\* `?([^\s`,·]+)", head)
+    for pull in pulls or []:
         where, _, number = pull.rpartition("#")
+        there = folder if folder.is_dir() else Path.home()
         try:
-            state = repo.run(["gh", "pr", "view", number, "--json", "state", "-q", ".state", *(["-R", where] if where else [])], folder if folder.is_dir() else Path.home())[1]
-        except (Stop, subprocess.TimeoutExpired):
+            if forge := on_forge(where, number, there):
+                said = json.loads(repo.run([*repo.program(forge), "pr", "view", number, "--json", "state,headRefName", "-R", forge], there)[1])
+                state = said["state"] if branch and said["headRefName"] == branch[1] else None
+            else:
+                state = repo.run(["gh", "pr", "view", number, "--json", "state", "-q", ".state", *(["-R", where] if where else [])], there)[1]
+        except (Stop, forgejo.Wrong, subprocess.TimeoutExpired):
             return False
         if state != "MERGED":
             return False
