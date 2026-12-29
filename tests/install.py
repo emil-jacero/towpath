@@ -1154,6 +1154,43 @@ def logout():
         assert of_git(home) == git_before and held(home) == (others, rest), f"not as before: {of_git(home)}"
 
 
+def login_odd_homes():
+    """The login goes the same way where git's settings lie elsewhere, where the person cut off git's helpers for this address themself, and where the profile of the shell reads what comes in"""
+    def cut_off(home, forge):
+        """Their own empty entry stands before theirs, as the one of Towpath does"""
+        (home.at / ".gitconfig").write_bytes(OWN.encode("latin-1") + f'[credential "{forge.at}"]\n\thelper =\n\thelper = store --file={home.at}/by-hand\n[pull]\n\trebase = true\n'.encode())
+        (home.at / "by-hand").write_text(f"{forge.at.replace('//', f'//marta:{PASSWORD}@')}\n")
+        (home.at / ".git-credentials").write_text(f"{forge.at.replace('//', '//marta:not-this-one@')}\n")
+        return home.at / ".gitconfig"
+
+    def elsewhere(home, forge):
+        file = home.at / ".config/git/config"
+        file.parent.mkdir(parents=True)
+        return (home.at / ".gitconfig").rename(file)
+
+    def reads(home, forge):
+        (home.at / ".profile").write_text("cat > /dev/null\n")
+        return home.at / ".gitconfig"
+
+    def one(make):
+        name = make.__name__
+        with Forge() as forge:
+            home, token = housed(f"login-{name}", forge), forge.token()
+            home.env["SHELL"] = "/bin/sh"
+            file = make(home, forge)
+            before = file.read_bytes()
+            assert forge.read_by(home) == "marta", f"{name}: the person's own git does not work here, so this shows nothing"
+            code, said = home.run(TOWPATH, "login", forge.host, give=token + "\n")
+            assert code == 0 and forge.read_by(home) == "agents", f"{name}: {said}"
+            code, said = home.run(TOWPATH, "logout", forge.host)
+            assert code == 0 and file.read_bytes() == before and forge.read_by(home) == "marta", f"{name}: not as before: {file.read_bytes()}: {said}"
+            code, said = home.run(TOWPATH, "login", forge.host, "a-token")
+            assert code != 0 and "a-token" not in said, f"{name}: a token among the words: {said}"
+
+    with ThreadPoolExecutor(3) as pool:
+        list(pool.map(one, (cut_off, elsewhere, reads)))
+
+
 def login_and_remove():
     """After `towpath remove` no setting of git names a program that is gone, also for a login that was taken out by hand. git goes as the person again"""
     with Forge() as forge, Forge() as other:
@@ -1255,7 +1292,7 @@ def untouched():
 
 CHECKS = [empty, older, newer, refused, moved_and_removed, updated, cut_off,
           with_agy, without_agy, agy_later, agy_guard_gone, agy_own_entries, agy_own_inbox_entry, agy_unreadable,
-          login, login_typed, login_refused, logout, login_and_remove, login_in_use]
+          login, login_typed, login_refused, logout, login_odd_homes, login_and_remove, login_in_use]
 
 if __name__ == "__main__":
     wanted = sys.argv[1:]

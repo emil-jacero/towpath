@@ -2,6 +2,8 @@
 """`gh` for a repo on a Forgejo: the words of GitHub's program that Towpath uses, with its names for the fields.
 
   forgejo.py auth login --hostname <host>            takes a token from a hidden question, or from its input
+  forgejo.py auth logout --hostname <host>           forgets it. `--only-git`: git asks for no login here any more, and all of them stay
+  forgejo.py auth status                             a line for each login: ok, differs or ?, its host, and why
   forgejo.py auth git-credential get                 git asks for the login here
   forgejo.py pr create [--draft] --title <text> --body <text> | --body-file <file> [--base <branch>] [--head <branch>]
   forgejo.py pr edit <n> [--title <text>] [--body <text> | --body-file <file>]
@@ -23,6 +25,7 @@ to a backup gives out its numbers again. A merge names the whole commit that was
 A computer knows a Forgejo when it has a login for it. The login stands under `forgejoTokens` in Plannotator's config.json,
 because the Inbox reads it there too. It goes to that address only, and into no output.
 """
+import contextlib
 import functools
 import json
 import os
@@ -325,69 +328,186 @@ def failed(checks):
 
 # A change to something that is not there. A Forgejo looks at the rights first, so its answer tells them, and nothing is written.
 RIGHTS = {"write:repository": ("PATCH", "/repos/{0}/{0}"), "write:issue": ("PATCH", "/repos/{0}/{0}/issues/1")}
+# With these an agent could make repos, change its own account, or worse
+TOO_MANY = {"write:organization": ("PATCH", "/orgs/{0}"), "write:user": ("DELETE", "/user/following/{0}"), "write:package": ("DELETE", "/packages/{0}/generic/x/1"), "write:admin": ("DELETE", "/admin/users/{0}")}
+ASKS = r"forgejo\.py'? auth git-credential$"   # how git's settings name this program
 
 
-def has(at, token, right):
-    """Whether a token has a right"""
+def has(at, token, method, path):
+    """Whether a token has the right to such a change"""
     import secrets
-    host, (method, path) = urlsplit(at).netloc, RIGHTS[right]
     try:
         ask(at, token, method, path.format(f"nobody-{secrets.token_hex(8)}"), {})
     except Refused as e:
-        if e.code == 401:
-            raise Wrong(f"{host} does not know this token. Nothing has changed") from None
+        if e.code != 404 and not e.lacks:
+            raise
         return not e.lacks
-    except Silent as e:
-        raise Silent(f"{e.why}. Nothing has changed") from None
-    return True
+    raise Wrong(f"{urlsplit(at).netloc} does not answer as a Forgejo does")
 
 
-def new_login(host):
+def may(at, token):
+    """The rights that Towpath needs and this token lacks, and those that it has and Towpath does not need"""
+    try:
+        found = ask(at, token, "GET", "/version")
+    except Refused as e:
+        if e.code != 404:
+            raise
+        found = None
+    if not isinstance(found, dict) or "version" not in found:   # any server can say that something is not there
+        raise Wrong(f"{urlsplit(at).netloc} does not answer as a Forgejo does")
+    more = []
+    for right, change in TOO_MANY.items():
+        with contextlib.suppress(Refused):   # such as an account that may not do it with any token
+            more += [right] if has(at, token, *change) else []
+    return [right for right, change in RIGHTS.items() if not has(at, token, *change)], more
+
+
+def bare(address):
+    """The host in an address, also when it is only that"""
+    return address.rpartition("://")[2].strip("/").lower().removesuffix(":443")
+
+
+def host_of(text):
+    """(https or http, host) of what somebody typed as a host"""
+    way, name = text.rpartition("://")[0], bare(text)
+    if way not in ("", "https", "http") or not re.fullmatch(r"[\w.-]+(:\d+)?", name):
+        raise Wrong(f"{text} is no host, such as git.example.org")
+    return way or ("http" if near(name) else "https"), name
+
+
+def new_login(text):
     import getpass
-    way, _, name = host.rpartition("://")
-    name = name.strip("/").lower()
-    if not re.fullmatch(r"[\w.-]+(:\d+)?", name) or way not in ("", "https", "http"):
-        raise Wrong(f"{host} is no host, such as git.example.org")
-    at = f"{way or ('http' if near(name) else 'https')}://{name}"
-    if at.startswith("http:") and not near(name):
+    way, name = host_of(text)
+    if name in GITHUB:
+        raise Wrong(f"{name} is GitHub, and gh has the login for that: gh auth login")
+    if way == "http" and not near(name):
         raise Wrong(f"a login does not go over plain http. Take https://{name}")
-    held = config()   # before the question, so that nobody types for nothing
+    config()   # before the question, so that nobody types for nothing
     given = getpass.getpass(f"The token of the agents' account on {name} (it does not show): ") if sys.stdin.isatty() else sys.stdin.read()
-    token = given.strip()
+    at, token = f"{way}://{name}", given.strip()
     if not TOKEN.fullmatch(token):
         raise Wrong(f"{'that is no token' if token else 'no token came'}. Nothing has changed")
-    if lacks := [right for right in RIGHTS if not has(at, token, right)]:
-        raise Wrong(f"this token lacks {' and '.join(lacks)}. Nothing has changed.\nThe rights of a token for Towpath: {' and '.join(RIGHTS)}")
-    keep(held | {"forgejoTokens": held.get("forgejoTokens", {}) | {at: token}})
-    tell_git(at)
-    print(f"{name} knows this login. git, Towpath and the Inbox use it from now on")
-
-
-def keep(held):
-    """Writes Plannotator's file, for this user alone. A link stays a link"""
-    import tempfile
-    to = file().resolve()
-    to.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    number, part = tempfile.mkstemp(dir=to.parent, prefix=".config-")   # nobody else can read that one
     try:
-        with open(number, "w") as out:
-            out.write(json.dumps(held, indent=2, ensure_ascii=False) + "\n")
+        lacks, more = may(at, token)
+    except Silent as e:
+        raise Silent(f"{e.why}. Nothing has changed") from None
+    except Wrong as e:
+        raise Wrong(f"{f'{name} does not know this token' if getattr(e, 'code', None) == 401 else e}. Nothing has changed") from None
+    if lacks:
+        raise Wrong(f"this token lacks {' and '.join(lacks)}. Nothing has changed.\nThe rights of a token for Towpath: {' and '.join(RIGHTS)}")
+    keep(lambda known: {address: old for address, old in known.items() if address == at or bare(address) != name} | {at: token})
+    try:
+        tell_git(at, token)
+    except Wrong as e:
+        raise Wrong(f"Towpath and the Inbox use this login from now on, and git does not: {e}") from None
+    print(f"{name} knows this login. git, Towpath and the Inbox use it from now on. It has the rights {' and '.join(RIGHTS)}")
+    if more:
+        print(f"It also has {' and '.join(more)}. That is more than Towpath needs, and each agent can use it. Better make a token with the two rights alone, and call this again")
+
+
+def forget(text):
+    """Takes out the login of one host, wherever it stands. It asks no forge, so it also works for one that is gone"""
+    name = host_of(text)[1]
+    held = any(bare(address) == name for address in config().get("forgejoTokens", {}))
+    if held:
+        keep(lambda known: {address: token for address, token in known.items() if bare(address) != name})
+    if not forget_git(name) and not held:
+        return print(f"this computer has no login for {name}. Nothing has changed")
+    print(f"this computer has no login for {name} any more, and git goes there as before")
+    if held:
+        print("The token itself works until it is deleted there, in the settings of the agents' account")
+
+
+def status():
+    """One line for each login. Says whether all is well"""
+    marks = []
+    for host, (at, token) in logins().items():
+        try:
+            lacks = may(at, token)[0]
+            mark, why = ("differs", f"it lacks {' and '.join(lacks)}") if lacks else ("ok", "the forge knows it, and git uses it") if git_uses(at, token) else ("differs", "git does not use it")
+        except Silent as e:
+            mark, why = "?", e.why
+        except Wrong as e:
+            mark, why = "differs", "the forge does not know it" if getattr(e, "code", None) == 401 else str(e)
+        print(mark, host, why + (f". To put it right: towpath login {host}" if mark == "differs" else ""), sep="\t")
+        marks.append(mark)
+    return set(marks) <= {"ok"}
+
+
+@contextlib.contextmanager
+def in_place_of(to, mode):
+    """A file to fill, which then takes the place of `to` in one step. Until then nobody else can read it"""
+    import tempfile
+    part = None
+    try:
+        to.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        number, part = tempfile.mkstemp(dir=to.parent, prefix=f".{to.name}-")
+        os.close(number)
+        yield Path(part)
+        os.chmod(part, mode)
         os.replace(part, to)
-    except BaseException:
-        os.unlink(part)
+    except BaseException as e:
+        if part:
+            Path(part).unlink(missing_ok=True)
+        if isinstance(e, OSError):
+            raise Wrong(f"{to} cannot be written: {e.strerror}") from None
         raise
 
 
-def tell_git(at):
-    """git asks this program for the login of this address, and none that it would ask else"""
-    name, want = f"credential.{at}.helper", ["", f"!{shlex.quote(os.path.abspath(__file__))} auth git-credential"]
-    git = lambda *words: subprocess.run(["git", "config", "--global", *words], capture_output=True, text=True)
-    if git("--get-all", name).stdout.split("\n")[:-1] == want:
+def keep(change):
+    """Writes the logins anew into Plannotator's file, for this user alone. A link stays a link"""
+    held = config()   # as it is now: Plannotator writes there too, also while somebody types a token
+    known = change(held.get("forgejoTokens", {}))
+    held = held | {"forgejoTokens": known} if known else {name: value for name, value in held.items() if name != "forgejoTokens"}
+    with in_place_of(file().resolve(), 0o600) as part:
+        part.write_text(json.dumps(held, indent=2, ensure_ascii=False) + "\n")
+
+
+def git_config(*words):
+    done = subprocess.run(["git", "config", *words], capture_output=True, text=True)
+    if done.returncode not in (0, 1):   # 1: there is none
+        raise Wrong(f"git's settings could not be read or changed: {done.stderr.strip()}")
+    return done.stdout
+
+
+def git_uses(at, token):
+    """Whether git goes to this address with this login. git itself says it, and it asks nobody for that"""
+    way, host = at.split("://")
+    alone = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "GCM_INTERACTIVE": "never"}
+    try:
+        said = subprocess.run(["git", "credential", "fill"], input=f"protocol={way}\nhost={host}\n\n", capture_output=True, text=True, env=os.environ | alone, cwd="/", timeout=30).stdout
+    except subprocess.TimeoutExpired:
+        return False
+    return f"password={token}" in said.splitlines()
+
+
+def tell_git(at, token):
+    """git asks this program for the login of this address, and none that it would ask else. The empty entry makes it forget those"""
+    if git_uses(at, token):
         return
-    for words in (["--replace-all", name, want[0]], ["--add", name, want[1]]):
-        done = git(*words)
-        if done.returncode:
-            raise Wrong(f"the login is kept, but git could not be told: {done.stderr.strip()}")
+    forget_git(bare(at))
+    for value in ("", f"!{shlex.quote(os.path.abspath(__file__))} auth git-credential"):
+        git_config("--global", "--add", f"credential.{at}.helper", value)
+    if not git_uses(at, token):
+        raise Wrong("something else in its settings comes first. To see them: git config --show-origin --get-regexp '^credential'")
+
+
+def forget_git(host=None):
+    """Takes out what `tell_git` put there, for one host or for all, and gives back the hosts. What the person has there stays as it stands"""
+    import secrets
+    found, hosts = git_config("--global", "--show-origin", "-z", "--get-regexp", r"^credential\..+\.helper$", ASKS).split("\0"), []
+    for path, name in dict.fromkeys((path, entry.partition("\n")[0]) for path, entry in zip(found[::2], found[1::2])):
+        of = bare(name.removeprefix("credential.").removesuffix(".helper"))
+        if host in (None, of):
+            hosts.append(of)
+            to, mark = Path(path.removeprefix("file:")).resolve(), f"towpath-{secrets.token_hex(8)}"
+            with in_place_of(to, to.stat().st_mode & 0o777) as part:
+                part.write_bytes(to.read_bytes())
+                git_config("--file", str(part), "--replace-all", name, mark, ASKS)
+                # The empty entry before ours. git can take out all empty ones or none, and one of them may be the person's
+                part.write_bytes(re.sub(rb"(?m)^[ \t]*helper[ \t]*=[ \t]*\n(?=.*%s)" % mark.encode(), b"", part.read_bytes()))
+                git_config("--file", str(part), "--unset-all", name, mark)
+    return hosts
 
 
 def for_git(word):
@@ -420,9 +540,12 @@ def typed(words):
                 p.add_argument("-R", "--repo")
         return out
 
-    auth, repo = group("auth", ["login", "git-credential"]), group("repo", ["view"])
+    auth, repo = group("auth", ["login", "logout", "status", "git-credential"]), group("repo", ["view"])
     pr, issue = group("pr", ["create", "edit", "ready", "close", "merge", "view", "list"]), group("issue", ["create", "edit", "close", "view"])
     auth["login"].add_argument("--hostname", required=True)
+    of = auth["logout"].add_mutually_exclusive_group(required=True)
+    of.add_argument("--hostname")
+    of.add_argument("--only-git", action="store_true")
     auth["git-credential"].add_argument("word")
     for act, p in [*pr.items(), *issue.items()]:
         if act not in ("create", "list"):
@@ -515,6 +638,19 @@ def print_fields(names, known, get, only):
     print(value if isinstance(value, str) else json.dumps(value))
 
 
+def on_login(o):
+    if o.act == "login":
+        new_login(o.hostname)
+    elif o.act == "status":
+        sys.exit(not status())
+    elif o.act == "git-credential":
+        for_git(o.word)
+    elif o.hostname is not None:
+        forget(o.hostname)
+    elif hosts := forget_git():
+        print(f"git asks Towpath no more for its login on {' and '.join(hosts)}. The login itself stays in {file()}, because the Inbox uses it")
+
+
 def on_issue(forge, n, o):
     if o.act == "view":
         found = forge.raw(n, "issues")
@@ -534,7 +670,7 @@ def on_issue(forge, n, o):
 def main(words):
     o = typed(words)
     if o.group == "auth":
-        return new_login(o.hostname) if o.act == "login" else for_git(o.word)
+        return on_login(o)
     forge, n = which(o)
     if o.group == "issue":
         return on_issue(forge, n, o)
