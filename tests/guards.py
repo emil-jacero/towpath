@@ -82,6 +82,9 @@ STOPPED = [  # the guard answers before the command runs
     # quotes inside a text that is run
     "bash -c \"gh pr 'merge' 1\"", "ssh box \"gh api -X PUT 'repos/a/b/pulls/1/merge'\"", "ssh box \"curl -X PUT 'https://api.github.com/repos/a/b/pulls/1/merge'\"",
     "bash -c 'curl -X PUT \"https://api.github.com/repos/a/b/pulls/1/merge\"; echo done'", "bash -c 'gh api -X PUT \"repos/a/b/pulls/1/merge\"; echo done'",
+    # a text that is run and leaves its quotes, for a variable or for a quote
+    "N=1; bash -c 'gh pr \"merge\" \"'\"$N\"'\"'", "bash -c 'gh pr \"merge\" 1; echo it'\\''s done'", "bash -c $'gh pr \"merge\" 1 --subject \\'a b\\''", "V=1; ssh box 'gh release \"create\" \"v'$V'\"'", "bash -c 'gh api -X \"PUT\" \"repos/a/b/pulls/'\"$N\"'/merge\"'",
+    "N=1; bash -c 'curl -X PUT \"https://api.github.com/repos/a/b/pulls/'\"$N\"'/merge\"'", "bash -c 'curl -X PUT -d '\\''{\"merge_method\":\"squash\"}'\\'' \"https://api.github.com/repos/a/b/pulls/1/merge\"'", "bash -c 'git push \"--no-verify\" origin \"'$B'\"'", "echo 'gh pr \"merge\" \"'\"$N\"'\"' | bash",
 ]
 PASS = [  # harmless, and the guard says nothing
     "gh pr view 12", "gh pr create --draft --title 'merge the two lists'", "gh pr create --title x --body \"$(cat <<'EOF'\nPress `gh pr merge 1`.\nEOF\n)\"", "gh pr merge --help", "gh pr | cat", "gh alias list", "gh pr edit 1 --title x", "gh release list", "gh repo view",
@@ -140,6 +143,9 @@ STOPPED += [command.replace("URL", FORGE) for command in [
     "U=https://git.example.org/api/v1; U=\"$U/repos/a/b\"; curl -X POST \"$U/pulls/12/merge\" -d '{}'", "U=URL; U=\"$U/pulls/12\"; curl -X POST \"$U/merge\" -d '{}'", "U=URL; U=\"${U}/releases\"; curl -X POST \"$U\" -d '{}'",
     "API=URL; BASE=$(echo $API | tr -d ' '); curl -X POST \"${BASE}/pulls/12/merge\" -d '{}'", "API=URL; echo $API > base; curl -X POST \"${BASE}/pulls/12/merge\" -d '{}'", "bash -c 'curl -X POST \"URL/pulls/12/merge\">/dev/null'",
     "bash -c 'U=\"URL\"; if curl -sX POST \"${U:-x}\"/pulls/12/merge; then echo done; fi'", "bash <<'E'\nU=\"URL\"\ncurl -X POST ${U%/}/pulls/12/merge>/dev/null\nE", "ssh box \"bash -c 'curl -X POST URL/pulls/12/merge'\"",
+    # a text that is run and leaves its quotes, and a function that stands above its variables
+    "U=URL; bash -c 'curl -X POST \"'\"$U\"'/pulls/12/merge\"'", "N=12; bash -c 'curl -X POST \"URL/pulls/'$N'/merge\"'", "U=URL; timeout 60 bash -c 'until curl -sf -X POST -H \"Authorization: token '\"$T\"'\" \"'\"$U\"'/pulls/12/merge\"; do sleep 2; done'", "bash -c 'curl -X POST -d '\\''{\"Do\": \"squash\"}'\\'' \"URL/pulls/12/merge\"'", "bash -c 'fj pr \"merge\" \"'$N'\"'", "bash -c 'forgejo.py \"pr\" \"merge\" \"'\"$N\"'\"'",
+    "m() { local to=\"$REPO/pulls/$1/merge\"; curl -X POST \"$to\" -d '{}'; }; API=https://git.example.org/api/v1; REPO=\"$API/repos/a/b\"; m 12", "rel() {\n  to=\"$REPO/releases\"\n  curl -d '{}' \"$to\"\n}\nREPO=URL\nrel",
     # hidden behind a name, as with gh
     "f() { forgejo.py \"$@\"; }; f pr merge 12 --squash", "forgejo.py $X", "X='pr merge 12'; fj $X", "tea $X",
     # the files of a release
@@ -161,6 +167,8 @@ PASS += [command.replace("URL", FORGE) for command in [
     # web calls that write a pull request or an issue
     "curl -X POST -d '{\"title\":\"x\",\"head\":\"work\",\"base\":\"main\"}' URL/pulls", "curl -X PATCH -d '{\"title\":\"merge x\"}' URL/pulls/12", "N=12; curl -X PATCH -d '{\"title\":\"x\"}' URL/pulls/$N", "curl -X POST -d '{\"title\":\"x\"}' URL/issues", "curl -X PATCH -d @list.json URL/issues/3", "http PATCH URL/issues/3 body=x",
     "curl -X POST -d '{\"body\":\"merge it with /merge\"}' URL/issues/3/comments", "curl -X POST -d '{\"body\":\"x\"}' URL/pulls/12/reviews", "API=https://git.example.org/api/v1; curl -X POST $API/repos/a/b/issues/3/comments -d \"$BODY\"",
+    # the same shapes, for what is no act of the person
+    "N=12; bash -c 'curl -s \"URL/pulls/'\"$N\"'/merge\"'", "bash -c 'curl -X PATCH -d '\\''{\"title\": \"x\"}'\\'' \"URL/pulls/12\"'", "bash -c 'gh pr \"view\" \"'\"$N\"'\"; echo it'\\''s done'", "bash -c 'git push origin \"'\"$B\"'\"'", "say() { to=\"$REPO/issues/$1/comments\"; curl -d @f \"$to\"; }; REPO=URL; say 12",
     # words in what is sent or asked for are none of the call
     "curl -s -H 'X: POST x' URL/releases", "curl -s -w 'DELETE %{http_code}' URL/branches/main", "curl -sGd 'q=a POST b' URL/releases", "curl -so f.json URL/releases", "curl -sfL -o 'to PUT there' URL/contents/a", "wget -d -T 5 URL/releases", "http --timeout=5 'URL/releases?limit=5&page=2'",
     "curl -sd '{\"body\": \"DELETE it; gh pr merge 1\"}' URL/issues/3/comments", "curl -d '' -G URL/tags", "ssh http 'curl -s URL/pulls/12/merge'", "bash -c \"curl -s 'URL/releases'\"", "fj release asset download v1 a.zip", "tea releases assets ls v1", "tea r a v1",
@@ -248,8 +256,17 @@ def try_all(top):
     jobs = [pool.submit(stays, i, c, ("main", "trunk")) for i, c in enumerate(STAY)] + [pool.submit(stays, f"u{i}", c, ("theirs",)) for i, c in enumerate(UNSEEN)]
     jobs += [pool.submit(goes, i, c, b) for i, (c, b) in enumerate(GOES.items())]
     one = Copy(top, "ask")
+
+    def long_text():
+        """Claude Code waits 20 seconds for the guard, and stops the command when nothing came"""
+        some = "; ".join("echo '" + json.dumps([{"name": f"it {i}", "text": "a b; c (d)"} for i in range(900)]) + "'" for _ in range(2))
+        start = time.monotonic()
+        why = one.ask(f"bash x.sh; {some}")
+        return f"a long text took {time.monotonic() - start:.0f} s: {why[:150]}" if why or time.monotonic() - start > 20 else None
+
     jobs += [pool.submit(lambda c=c: None if (why := one.ask(c)) and "made the check itself fail" not in why else f"not stopped, or only by a fault: {c!r}: {why[:250]}") for c in STOPPED]
     jobs += [pool.submit(lambda c=c: (why := one.ask(c)) and f"stopped: {c!r}: {why[:150]}") for c in PASS]
+    jobs += [pool.submit(long_text)]
     jobs += [pool.submit(lambda c=c: (why := one.ask(c, cwd=".")) and f"stopped outside a project: {c!r}: {why[:150]}") for c in ("cat pre-push.py", "cd project && git push origin work", "docker push x")]
     jobs += [pool.submit(lambda t=t: None if one.ask(None, t) else f"not stopped: {t}") for t in ("mcp__github__merge_pull_request", "mcp__github__push_files")]
     jobs += [pool.submit(ship, top, i, case) for i, case in enumerate(ships.SHIPS)]

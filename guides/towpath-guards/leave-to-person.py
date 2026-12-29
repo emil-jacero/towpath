@@ -46,6 +46,25 @@ class Unclear(Exception):
 
 # ---- the text as the shell sees it
 
+class Written(list):
+    """What a reader has written up to now, in pieces. `begin`: the piece in which the command begins that it is writing"""
+    begin = 0
+
+    def append(self, piece):
+        if re.search(r"[\n;&|]", piece):
+            self.begin = len(self)
+        super().append(piece)
+
+    def command(self):
+        """That command, and of a very long one its two ends: this is asked at every quote"""
+        long = len(self) - self.begin > 2000
+        return re.split(r"[\n;&|]", "".join([*self[self.begin:self.begin + 1000], " ", *self[-1000:]] if long else self[self.begin:]))[-1]
+
+    def last(self):
+        """The last letter, or an empty text"""
+        return next((piece for piece in reversed(self) if piece), "")[-1:]
+
+
 class Reader:
     """Takes comments, quotes and texts out of a piece of shell, and leaves the words that can be a command.
 
@@ -62,16 +81,13 @@ class Reader:
         self.parts += Reader(text, self.keep).parts
 
     def quoted(self, content, out):
-        segment = re.split(r"[\n;&|]", "".join(out))[-1]
+        segment = out.command()
         word = re.split(r"\s", segment)[-1]
-        names = {os.path.basename(w) for w in segment.split()}
+        names = {w.rpartition("/")[2] for w in set(segment.split())}
         one = re.search(r"\b(gh|tea)\b.*\bapi\b", segment) or (CALLS_WEB | ELSEWHERE) & names
         value = re.fullmatch(r"[\w.]+\+?=", word)
         if CALLS_WEB & names and not ELSEWHERE & names and not re.search(RUNS_TEXT, segment):   # one argument of a web call. The words in it are none of the command
             return re.sub(r"[\s;&|()]+", ",", content)
-        if self.keep and re.search(r"\s", content):   # something may run it, so it is read as shell too, with its own quotes and variables
-            with contextlib.suppress(Unclear):
-                self.parts += pieces(content)
         if re.search(r"\s", content):
             if not (self.keep or one or value):
                 return "_"
@@ -154,15 +170,27 @@ class Reader:
         self.waiting = []
         return i
 
+    def word(self, texts):
+        """A whole word, put together from its texts: '…'"$N"'…' is one. Something may run it, so it is read as shell too"""
+        content = "".join(texts)
+        texts.clear()
+        if self.keep and re.search(r"\s", content) and len(content) < 50000:   # a longer one would take too long
+            with contextlib.suppress(Unclear):
+                self.parts += pieces(content)
+
     def read(self, i, end):
-        s, out, depth = self.s, [], 0
-        alone = lambda text, i: not text and "".join(out)[-1:] in ("", *" \t\n;&|(") and s[i:i + 1] in ("", *" \t\n;&|)")   # an empty argument, and not a part of a word
+        s, out, depth, texts = self.s, Written(), 0, []
+        alone = lambda text, i: not text and out.last() in ("", *" \t\n;&|(") and s[i:i + 1] in ("", *" \t\n;&|)")   # an empty argument, and not a part of a word
         while i < len(s):
             c = s[i]
+            if c in " \t\n;&|()<>":
+                self.word(texts)
             if c == end and not depth:
+                self.word(texts)
                 return "".join(out), i + 1
             if c == "\\":
                 out.append("" if s[i + 1:i + 2] == "\n" else re.sub(r"\s", "_", s[i + 1:i + 2]))
+                texts.append(s[i + 1:i + 2].strip("\n"))
                 i += 2
             elif c == "'" or s.startswith("$'", i):
                 if c == "'":
@@ -172,18 +200,23 @@ class Reader:
                     text, i = s[i + 1:j], j + 1
                 else:
                     text, i = self.until(i + 2, "'")
+                    text = re.sub(r"\\(['\"\\])", r"\1", text)
+                texts.append(text)
                 out.append("_" if alone(text, i) else self.quoted(text, out))
             elif c == '"':
                 text, i = self.double(i + 1)
+                texts.append(text)
                 out.append("_" if alone(text, i) else self.quoted(text, out))
             elif c == "$":
                 text, i = self.dollar(i)
+                texts.append(text)
                 out.append(text)
             elif c == "`":
                 text, i = self.until(i + 1, "`")
                 self.inner(re.sub(r"\\([\\$`])", r"\1", text))
+                texts.append("$_")
                 out.append("$_")
-            elif c == "#" and (not out or not "".join(out[-1:]) or out[-1][-1:] in " \t\n;&|()"):
+            elif c == "#" and (not out or not out[-1] or out[-1][-1:] in " \t\n;&|()"):
                 stop = s.find("\n", i)
                 i = len(s) if stop < 0 else stop
             elif s.startswith("<<", i) and not s.startswith("<<<", i):
@@ -206,17 +239,22 @@ class Reader:
             else:
                 depth += (c == "(") - (c == ")")
                 out.append(c)
+                if c not in " \t;&|()":
+                    texts.append(c)
                 i += 1
         if end or self.waiting:
             raise Unclear
+        self.word(texts)
         return "".join(out), i
 
 
 def pieces(text):
-    """A piece of shell, and each command that stands inside another one. A quoted text counts as shell when something here runs texts"""
+    """A piece of shell, and each command that stands inside another one. A quoted text counts as shell when something here runs texts.
+
+    Then the piece itself stays as it is too, with its quotes off as far as they hold one word. A better reading comes beside a plain one, never in its place"""
     parts = Reader(text, False).parts
     if re.search(RUNS_TEXT, "\n".join(parts), re.M) or re.search(FEEDS, text):
-        parts = Reader(text, True).parts
+        parts = [re.sub(r"(?<![^\s=;&|(])(['\"])([^\s'\"]+)\1(?![^\s;&|)<>])", r"\2", part) for part in Reader(text, True).parts]
     return parts
 
 
@@ -396,6 +434,8 @@ def values(whole):
     held = {}
     for name, value in re.findall(r"(?:^|\s)(\w+)=(\S+)", whole):
         held[name] = with_values(value, held)[:2000]
+    for name, value in held.items():   # and of others that come further down, as in a function that stands above its variables
+        held[name] = with_values(value, {other: more for other, more in held.items() if other != name})[:2000]
     return held
 
 
