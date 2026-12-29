@@ -1100,8 +1100,9 @@ class House(Laundry):
 
     def of_the_button(self, said):
         """The command for the person's button, as it is printed"""
-        assert "Exactly this command:\n\n" in said, said
-        return said.split("Exactly this command:\n\n")[1].split("\n\n")[0]
+        found = re.search(r"exactly this command:\n\n(.+?)(\n\n|$)", said, re.I | re.S)
+        assert found, said
+        return found[1]
 
     def press(self, command, give="", good=True, cwd=None):
         """A button of the Inbox holds nothing of the session, and stands in no repo"""
@@ -1296,6 +1297,31 @@ def another_version():
         assert not h.went(2, number, two) and re.findall(r"State: (\w+)", h.issue()["body"]) == ["ready", "ready"], h.issue()["body"]
 
 
+def in_a_store():
+    """a list that is an entry in a store gets a draft pull request in the repo of the store on the forge, and goes out there at the end, by the agent or by the button"""
+    for name, settings in (("by-agent", MERGE), ("by-button", None)):
+        with House(f"store-{name}") as h:
+            store = Repo(f"designs-{name}", settings=settings)
+            store.by_marta("openspec/config.yaml", "x")
+            h.do(f"git clone -q {AT}/house/{store.name}.git store", cwd=h.home)
+            (h.home / "bin/openspec").write_text(stand_in("OPENSPEC"))
+            (h.home / "bin/openspec").chmod(0o755)
+            (h.at / "towpath.toml").write_text('[workspace]\nlist = "store"\nplace = "designs"\n')
+            said = h.parts("make ~/text.md")
+            assert f"in a draft pull request to {HOST}/house/{store.name}. That repo is private" in said, said
+            h.parts("make ~/text.md approved=msg_yes")
+            assert (store.pull()["draft"], store.pull()["head"]["ref"], store.pull()["user"]["login"]) == (True, "night", "agents"), store.pull()
+            for n in (1, 2, 3):
+                h.parts(f"set {n} state='dropped: too loud'")
+            said, head = h.parts("end approved=msg_yes"), store.pull()["head"]["sha"]
+            assert not store.pull()["draft"] and store.pull()["merged"] == (name == "by-agent"), said
+            if name == "by-button":
+                h.press(h.of_the_button(said))
+            assert store.pull()["merged"] and call("GET", f"{store.repo}/git/refs/pull/1/head")[0]["object"]["sha"] == head, said
+            entry = base64.b64decode(call("GET", f"{store.repo}/contents/openspec/changes/night/tasks.md?ref=main")["content"]).decode()
+            assert entry.count("State: dropped: too loud") == 3, entry
+
+
 def imported():
     """in a repo that was imported each pull request is read as before, an open one is merged by the agent, a draft by the button, and the thread is seen as merged"""
     with Laundry("imported") as l:
@@ -1430,7 +1456,7 @@ def whole_stopped():
         assert "- 1 to 2: the drum is empty at five" in h.issue()["body"] and re.findall(r"^- \[(.)\] \d\.", h.issue()["body"], re.M) == ["x", "x"], h.issue()["body"]
 
 
-CHECKS = [refused, large_work, ways, the_list, another_version, imported, lost, login, login_by_hand, git_uses_it, git_asks, settings, draft, text, ready, ship, whole, at_github,   # the long ones first
+CHECKS = [refused, large_work, in_a_store, ways, the_list, another_version, imported, lost, login, login_by_hand, git_uses_it, git_asks, settings, draft, text, ready, ship, whole, at_github,   # the long ones first
           meanwhile, busy, no_answer, logins, rights_at_login, unknown_words, close, list_them, by_name, by_ssh, elsewhere, not_its_own, issue, place, list_at_github]
 ALONE = [stopped, restored, whole_stopped]
 

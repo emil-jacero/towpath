@@ -332,10 +332,11 @@ class Away:
 
 
 class Issue(Away):
-    """The text of an issue on GitHub. `at` is its number"""
+    """The text of an issue on GitHub or on a Forgejo. `at` is its number"""
 
-    def gh(self, *words, **more):
-        return repo.run(["gh", *words, "-R", self.thread.kept["where"]], self.thread.folder, **more)[1]
+    def gh(self, *words):
+        where = self.thread.kept["where"]
+        return repo.ask_server(where, [*words, "-R", where], self.thread.folder)
 
     def fetch(self):
         return json.loads(self.gh("issue", "view", self.kept["at"], "--json", "body"))["body"]
@@ -354,7 +355,7 @@ class Issue(Away):
         pass
 
     def readers(self):
-        seen = json.loads(repo.run(["gh", "repo", "view", self.thread.kept["where"], "--json", "visibility"], self.thread.folder)[1])["visibility"].lower()
+        seen = json.loads(repo.ask_server(self.thread.kept["where"], ["repo", "view", self.thread.kept["where"], "--json", "visibility"], self.thread.folder))["visibility"].lower()
         return f'a new issue in {self.thread.kept["where"]}, with the title "{self.title()}". That repo is {seen}' + (", so everybody can read it" if seen == "public" else "")
 
     def __str__(self):
@@ -432,7 +433,7 @@ class Store(Away):
         try:
             main = repo.server(root, repo.the_remote(root))[0]
             said = repo.gh(root, "pr", "create", "--draft", "--head", self.name, "--base", main, "--title", f"docs({self.name}): {self.title()}", "--body", self.proposal(text))
-            self.kept["pull"] = re.findall(r"/pull/(\d+)", said)[-1]
+            self.kept["pull"] = re.findall(r"/pulls?/(\d+)", said)[-1]
         except (Stop, subprocess.TimeoutExpired) as e:
             print(f"The entry has no pull request: {' '.join(str(e).split())}. It stands on the branch {self.name} of the store")
         return self.name
@@ -477,7 +478,7 @@ class Store(Away):
             seen = json.loads(repo.gh_repo(root, "visibility"))["visibility"].lower()
             who = f"in a draft pull request to {repo.repo_of(root)}. That repo is {seen}" + (", so everybody can read it" if seen == "public" else "")
         except (Stop, subprocess.TimeoutExpired):
-            who = "on a branch of its own, without a pull request, because the store is not on GitHub"
+            who = "on a branch of its own, without a pull request, because no server of the store that is known here takes one"
         return f'a new entry "{self.name}" in the store {self.thread.kept["where"]}, {who}'
 
     def __str__(self):
@@ -1727,7 +1728,7 @@ def one_out(thread, n, how):
 
 
 def pull_of(p):
-    found = re.search(r"(?:#|/pull/)(\d+)$", p.pull)
+    found = re.search(r"(?:#|/pulls?/)(\d+)$", p.pull)
     return found and found[1]
 
 
@@ -1764,7 +1765,7 @@ def way_of(project, head, number, by_file=False, person=False, later=False):
     values = rules(project, head)[0 if by_file else 1]
     push = values["ship.way"] == "push"
     if not push and not number:
-        raise Stop("the list names no pull request for it. Give it with pull=<owner/repo#number>")
+        raise Stop("the list names no pull request for it. Give it with pull=<owner/repo#number>, or with its address")
     try:
         if push:
             repo.may_go_out(project, head, now, "push", later=later)
@@ -1782,7 +1783,8 @@ def way_of(project, head, number, by_file=False, person=False, later=False):
     pull = json.loads(repo.gh(project, "pr", "view", number, "--json", "headRefOid,isDraft"))
     if pull["headRefOid"] != head or pull["isDraft"]:
         raise Stop("its pull request is still a draft" if pull["isDraft"] else f"its pull request stands at {pull['headRefOid'][:12]}, and {head[:12]} was checked")
-    return "person", f"gh pr merge {number} -R {repo.repo_of(project)} --{how} --match-head-commit {head}"
+    where = repo.repo_of(project)
+    return "person", f"{shlex.join(repo.program(where))} pr merge {number} -R {where} --{how} --match-head-commit {head}"
 
 
 def bring_out(thread, only=None, approved=None, why=None, ship=True):
@@ -1889,7 +1891,7 @@ def bring_out(thread, only=None, approved=None, why=None, ship=True):
                 one_out(thread, n, "by the agent" if n == p.n else f"within part {p.n}")
                 gone.append(n)
                 if n != p.n and pull_of(parts.parts[n]):
-                    print(f"When GitHub shows its pull request {parts.parts[n].pull} as open still, close it with a word that it went out within part {p.n}")
+                    print(f"When {repo.name_of_server(Path(thread.of(n)['repo']))} shows its pull request {parts.parts[n].pull} as open still, close it with a word that it went out within part {p.n}")
         else:
             waiting.append(p.n)
     if button:

@@ -56,7 +56,7 @@ FIELDS = {
 # What a thread can have different from the file. [workspace] is not among it: it belongs to the folder that holds the repos.
 ALL = {("" if table == "<kind>" else table + ".") + field: good for table, fields in FIELDS.items() if table != "workspace" for field, good in fields.items()}
 WORKSPACE = {"questions": "main", "at_once": 2, "list": "file"}
-PLACES = {"issue": (r"[\w.-]+/[\w.-]+", "owner/repo"), "store": (r"\w[\w.-]*", "the name of a store")}
+PLACES = {"issue": (r"([\w.-]+(:\d+)?/)?[\w.-]+/[\w.-]+", "owner/repo, or host/owner/repo on a Forgejo"), "store": (r"\w[\w.-]*", "the name of a store")}
 CAREFUL = {"ship.review": "guided", "ship.shipped_by": "person", "ship.release.dedicated": "person", "ship.release.unified": "person"}
 DEFAULTS = {"autonomy": "gates", "ask": ASK, "helpers": "checks", "archive": "ask", "build.openspec": "none", "build.tests": "separate", "verify.tests_and_docs": "helper"} | CAREFUL | {"ship.way": "pull-request", "ship.release.branches": [], "ship.release.titles": []}
 SLOW = {"autonomy": "phases", "ask": ASK}   # counts when one of the two, or what may have been meant as it, was not understood
@@ -706,15 +706,14 @@ def program(where):
         raise Stop(str(e)) from e
 
 
-def stranger(folder):
-    """What to do when nobody here knows the server of a repo. Empty when it is GitHub, a Forgejo with a login, or one that gh knows"""
-    address = address_of(folder)
-    there = forgejo.place(address)
-    if not there or forge_of(folder):
+def stranger(where, folder):
+    """What to do when nobody here knows the server of a repo. Empty when it is GitHub, a Forgejo with a login, or one that gh knows.
+    `where`: the address of a remote, or <host>/<owner>/<repo>"""
+    there = forgejo.place(where)
+    if not there or there[0] in forgejo.GITHUB:
         return ""
-    by_web = re.match(r"https?://", address)
-    host = there[0]
-    if {host} & forgejo.GITHUB or not by_web and forgejo.names_of(host) & forgejo.GITHUB:
+    host, by_web = there[0], bool(re.match(r"https?://", where)) or "@" not in where and "://" not in where and where.count("/") == 2
+    if program("/".join(there)) != ["gh"] or not by_web and forgejo.names_of(host) & forgejo.GITHUB:
         return ""
     try:
         run(["gh", "auth", "token", "--hostname", host], folder)   # it asks nobody, and what it prints goes nowhere
@@ -723,12 +722,17 @@ def stranger(folder):
         return f"No program here has a login for {host}. When that is a Forgejo, the person connects this computer to it once: `towpath login {host if by_web else '<the host of its page>'}`"
 
 
+def ask_server(where, words, folder, address=None):
+    """What the server of a repo answers. `address`: that of the remote, which can say more than `where`"""
+    try:
+        return run([*program(where), *words], folder)[1]
+    except Stop as e:
+        raise Stop(f"{str(e).rstrip('.')}. {more}" if (more := stranger(address or where, folder)) else str(e)) from e
+
+
 def gh(folder, *words):
     where = repo_of(folder)
-    try:
-        return run([*program(where), *words, "-R", where], folder)[1]
-    except Stop as e:
-        raise Stop(f"{str(e).rstrip('.')}. {more}" if (more := stranger(folder)) else str(e)) from e
+    return ask_server(where, [*words, "-R", where], folder, None if forge_of(folder) else address_of(folder))
 
 
 def name_of_server(folder):
@@ -873,7 +877,7 @@ def show(folder, kind, thread=None, path=None):
     try:
         if in_git(folder) and (there := forge_of(folder)):
             print(f"This repo is on a Forgejo, {there.split('/')[0]}. Where a guide says `gh`, write {program(there)[0]}: it takes the same words")
-        elif in_git(folder) and (more := stranger(folder)):
+        elif in_git(folder) and (more := stranger(address_of(folder), folder)):
             print(more)
     except Stop as e:
         print(f"Whether this repo is on a Forgejo is not known: {e}")
@@ -936,7 +940,7 @@ def ship(folder, what):
 
 def gh_repo(folder, field):
     where = repo_of(folder)
-    return run([*program(where), "repo", "view", where, "--json", field], folder)[1]
+    return ask_server(where, ["repo", "view", where, "--json", field], folder, None if forge_of(folder) else address_of(folder))
 
 
 def join_the_inbox():

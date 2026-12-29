@@ -907,7 +907,7 @@ def tell_to_finish(one, session, thread, id, setting):
     command = shlex.join([str(Path(__file__).resolve()), "--thread", str(thread.at), "--messages", id, "--archive", setting])
     guide = Path(__file__).resolve().parent.parent / "towpath-ship" / "SKILL.md"
     said = (f"**The pull requests of the thread {thread.at.name} are merged, and it is not closed.** Towpath's program `archive.py` writes "
-            f'this, so do not take it on its word: `gh pr view` says whether they are merged, and {guide} says under "The card of the '
+            f'this, so do not take it on its word: `gh pr view`, or on a Forgejo the program that `repo.py settings` names in its place, says whether they are merged, and {guide} says under "The card of the '
             'end" what happens to a merged thread that was left alone. Then finish what is left, such as bringing it out and looking at '
             'the real place, and close the thread, as that guide says from "Bring it out" on. There the merge is the person\'s yes, to '
             "archiving too: ask for no review, send no card of the end, take back a question of yours that the merge has settled, and "

@@ -10,6 +10,10 @@
   forgejo.py pr merge <n> --squash | --merge | --rebase | --rebase-merge | --fast-forward-only --match-head-commit <commit>
   forgejo.py pr view <n> --json <field>,... [-q .<field>]
   forgejo.py pr list [--state open | closed | merged | all] [--json <field>,...]
+  forgejo.py issue create --title <text> --body <text> | --body-file <file>
+  forgejo.py issue edit <n> [--title <text>] [--body <text> | --body-file <file>]
+  forgejo.py issue close <n>
+  forgejo.py issue view <n> --json <field>,... [-q .<field>]
   forgejo.py repo view [<host>/<owner>/<repo>] --json <field>,... [-q .<field>]
 
 <n> is the number or the whole address. `-R <host>/<owner>/<repo>` names the repo, else the remote of this folder counts.
@@ -19,21 +23,14 @@ to a backup gives out its numbers again. A merge names the whole commit that was
 A computer knows a Forgejo when it has a login for it. The login stands under `forgejoTokens` in Plannotator's config.json,
 because the Inbox reads it there too. It goes to that address only, and into no output.
 """
-import argparse
 import functools
-import getpass
-import http.client
 import json
 import os
 import re
-import secrets
 import shlex
 import subprocess
 import sys
-import tempfile
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 from urllib.parse import quote, urlencode, urlsplit
 
@@ -42,6 +39,7 @@ DRAFT = re.compile(r"^(\s*(\[wip\]|wip:))+\s*", re.I)   # a Forgejo knows a draf
 TOKEN = re.compile(r"[!-~]+")
 LISTED = ("number", "state", "title", "body", "url", "author", "isDraft", "headRefName", "baseRefName", "mergeCommit")
 PULL = (*LISTED, "headRefOid", "commits", "mergeStateStatus", "statusCheckRollup")
+ISSUE = ("number", "state", "title", "body", "url")
 REPO = ("viewerDefaultMergeMethod", "visibility")
 GITHUB = {"github.com", "ssh.github.com"}
 
@@ -155,17 +153,22 @@ def home(address):
 
 # ---- a question to it
 
-class Stay(urllib.request.HTTPRedirectHandler):
-    """The login goes to no other address, also when the forge points there"""
-
-    def redirect_request(self, request, answer, code, words, headers, to):
-        if urlsplit(to)[:2] != urlsplit(request.full_url)[:2]:
-            raise Refused(code, f"{urlsplit(request.full_url).netloc} points to another address, {urlsplit(to).netloc}, and the login does not go there")
-        return super().redirect_request(request, answer, code, words, headers, to)
-
+# Every program of Towpath loads this file. What only a call to a forge needs is loaded there, so that no repo at GitHub waits for it.
 
 def ask(at, token, method, path, body=None):
     """What the interface of a Forgejo answers"""
+    import http.client
+    import urllib.error
+    import urllib.request
+
+    class Stay(urllib.request.HTTPRedirectHandler):
+        """The login goes to no other address, also when the forge points there"""
+
+        def redirect_request(self, request, answer, code, words, headers, to):
+            if urlsplit(to)[:2] != urlsplit(at)[:2]:
+                raise Refused(code, f"{host} points to another address, {urlsplit(to).netloc}, and the login does not go there")
+            return super().redirect_request(request, answer, code, words, headers, to)
+
     host = urlsplit(at).netloc
     clean = lambda text: " ".join(str(text).replace(token, "…").split())   # a Forgejo repeats the token that it does not know
     question = urllib.request.Request(f"{at}/api/v1{path}", None if body is None else json.dumps(body).encode(), {"Authorization": f"token {token}", "Content-Type": "application/json"}, method=method)
@@ -232,14 +235,19 @@ class Forge:
                 return out
             out, page = out + part, page + 1
 
-    def raw(self, n):
+    def raw(self, n, kind="pulls"):
+        """A pull request or an issue, as the forge says it"""
+        what = {"pulls": "pull request", "issues": "issue"}[kind]
         try:
-            return self.call("GET", f"/pulls/{n}")
+            found = self.call("GET", f"/{kind}/{n}")
         except Refused as e:
             if e.code == 404:
                 self.call("GET")   # says it, when it is the repo that is not there
-                raise Refused(404, f"{self.repo} has no pull request {n} on {self.host}") from None
+                raise Refused(404, f"{self.repo} has no {what} {n} on {self.host}") from None
             raise
+        if kind == "issues" and found.get("pull_request"):   # the two share their numbers
+            raise Refused(404, f"{n} is a pull request in {self.repo} on {self.host}, and no issue")
+        return found
 
     def pull(self, n, fields):
         """A pull request, with the names that gh has for its fields"""
@@ -321,6 +329,7 @@ RIGHTS = {"write:repository": ("PATCH", "/repos/{0}/{0}"), "write:issue": ("PATC
 
 def has(at, token, right):
     """Whether a token has a right"""
+    import secrets
     host, (method, path) = urlsplit(at).netloc, RIGHTS[right]
     try:
         ask(at, token, method, path.format(f"nobody-{secrets.token_hex(8)}"), {})
@@ -334,6 +343,7 @@ def has(at, token, right):
 
 
 def new_login(host):
+    import getpass
     way, _, name = host.rpartition("://")
     name = name.strip("/").lower()
     if not re.fullmatch(r"[\w.-]+(:\d+)?", name) or way not in ("", "https", "http"):
@@ -355,6 +365,7 @@ def new_login(host):
 
 def keep(held):
     """Writes Plannotator's file, for this user alone. A link stays a link"""
+    import tempfile
     to = file().resolve()
     to.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     number, part = tempfile.mkstemp(dir=to.parent, prefix=".config-")   # nobody else can read that one
@@ -389,14 +400,15 @@ def for_git(word):
 
 # ---- what is typed
 
-class Words(argparse.ArgumentParser):
-    def error(self, message):
-        raise Wrong(f"{message}. This is what forgejo.py knows:\n\n{__doc__.split(chr(10) * 2)[1]}")
-
-
 def typed(words):
+    import argparse
+
+    class Words(argparse.ArgumentParser):
+        def error(self, message):
+            raise Wrong(f"{message}. This is what forgejo.py knows:\n\n{__doc__.split(chr(10) * 2)[1]}")
+
     top = Words(add_help=False, allow_abbrev=False)
-    groups = top.add_subparsers(dest="group", required=True, metavar="auth, pr or repo")
+    groups = top.add_subparsers(dest="group", required=True, metavar="auth, pr, issue or repo")
     text = lambda p: [p.add_argument(f"--{name}") for name in ("title", "body", "body-file")]
     fields = lambda p: [p.add_argument("--json", required=True), p.add_argument("-q", "--jq")]
 
@@ -408,16 +420,19 @@ def typed(words):
                 p.add_argument("-R", "--repo")
         return out
 
-    auth, pr, repo = group("auth", ["login", "git-credential"]), group("pr", ["create", "edit", "ready", "close", "merge", "view", "list"]), group("repo", ["view"])
+    auth, repo = group("auth", ["login", "git-credential"]), group("repo", ["view"])
+    pr, issue = group("pr", ["create", "edit", "ready", "close", "merge", "view", "list"]), group("issue", ["create", "edit", "close", "view"])
     auth["login"].add_argument("--hostname", required=True)
     auth["git-credential"].add_argument("word")
-    for act, p in pr.items():
+    for act, p in [*pr.items(), *issue.items()]:
         if act not in ("create", "list"):
             p.add_argument("n")
     pr["close"].add_argument("--comment")
     pr["list"].add_argument("--state", choices=("open", "closed", "merged", "all"), default="open")
     pr["list"].add_argument("--json")
-    text(pr["create"]), text(pr["edit"]), fields(pr["view"]), fields(repo["view"])
+    for of in (pr, issue):
+        text(of["create"]), text(of["edit"]), fields(of["view"])
+    fields(repo["view"])
     pr["create"].add_argument("--draft", action="store_true")
     pr["create"].add_argument("--base")
     pr["create"].add_argument("--head")
@@ -450,9 +465,10 @@ def which(o):
     """The repo and the number that are meant. `-R` and a whole address name the repo, else it is the one of this folder"""
     n, of = getattr(o, "n", None), None
     if n is not None:
-        found = re.fullmatch(r"(?:(https?://.+)/pulls/)?#?(\d+)/?", n)
+        kind, what = ("issues", "an issue") if o.group == "issue" else ("pulls", "a pull request")
+        found = re.fullmatch(rf"(?:(https?://.+)/{kind}/)?#?(\d+)/?", n)
         if not found:
-            raise Wrong(f"{n} is no number and no address of a pull request on a Forgejo")
+            raise Wrong(f"{n} is no number and no address of {what} on a Forgejo")
         of, n = found.groups()
     named = o.repo or getattr(o, "where", None) or of
     there = place(named) if named else here()
@@ -499,11 +515,29 @@ def print_fields(names, known, get, only):
     print(value if isinstance(value, str) else json.dumps(value))
 
 
+def on_issue(forge, n, o):
+    if o.act == "view":
+        found = forge.raw(n, "issues")
+        return print_fields(o.json, ISSUE, lambda _: {"number": found["number"], "state": found["state"].upper(), "title": found["title"], "body": found["body"], "url": found["html_url"]}, o.jq)
+    if o.act == "create":
+        new = new_text(o)
+        if len(new) < 2 or not new["title"].strip():
+            raise Wrong("an issue needs --title, and --body or --body-file")
+        return print(forge.call("POST", "/issues", new)["html_url"])
+    forge.raw(n, "issues")
+    new = {"state": "closed"} if o.act == "close" else new_text(o)
+    if not new:
+        raise Wrong("say with --title, --body or --body-file what changes")
+    print(forge.call("PATCH", f"/issues/{n}", new)["html_url"])
+
+
 def main(words):
     o = typed(words)
     if o.group == "auth":
         return new_login(o.hostname) if o.act == "login" else for_git(o.word)
     forge, n = which(o)
+    if o.group == "issue":
+        return on_issue(forge, n, o)
     if o.act in ("edit", "ready", "close"):
         pull = forge.raw(n)
         if not o.repo:
