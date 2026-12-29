@@ -598,8 +598,12 @@ def updated():
         code, said = home.press(home.bin / "towpath", "update", "--yes")
         assert code == 2 and "Run it in a terminal" in said and "Nothing was changed" in said and versions()[0] == was, said
         assert git("rev-parse", "HEAD", at=clone).strip() == older, "refused, and the clone was changed"
+        kept, secret = home.at / ".plannotator/config.json", os.urandom(20).hex()
+        kept.write_text(json.dumps(read(kept) | {"forgejoTokens": {"https://git.example.org": secret}}))
         code, said = home.run("towpath", "update", "--yes")
         assert code == 0 and versions() == (WANT, [("user", WANT)]), said
+        copies = list((home.at / ".local/share/plannotator-container/messages").glob("*/config.json"))
+        assert copies and holding(home, secret) == {".plannotator/config.json"}, f"a login stands in more than one file: {holding(home, secret)}"
         code, said = home.run("towpath", "update")
         assert code == 0 and "is the newest" in said and "Everything is as Towpath" in said and newer() == (0, ""), said
 

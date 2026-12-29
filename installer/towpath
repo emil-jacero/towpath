@@ -93,6 +93,12 @@ say_plannotator() {
 }
 copies() { [ -d "$data/inbox" ] && [ -n "$(version_now)" ] && [ "$(version_now)" != "$plannotator" ]; }
 
+# A login for a Forgejo stands in one file, and in no copy of it. A link in the copy leads to that file, and holds none itself.
+no_logins() {
+  copied=$box/messages/part/config.json
+  [ -L "$box/messages/part" ] || [ -L "$copied" ] || [ -z "$(setting "$copied" get forgejoTokens 2> /dev/null)" ] || setting "$copied" set 'forgejoTokens={}'
+}
+
 # Fetches the program and the commands into $box, checked. Changes nothing that is in use.
 fetch() {
   [ "$(git ls-remote "https://github.com/$repo" "refs/tags/v$plannotator" | cut -f1)" = "$plannotator_commit" ] ||
@@ -170,7 +176,7 @@ do_plannotator() {
     copy=$box/messages/$(date +%F-%H%M%S)-$(version_now)
     step "Your messages are copied to $copy"
     mkdir -p "$box/messages"
-    cp -a --reflink=auto "$data" "$box/messages/part" && mv "$box/messages/part" "$copy" || fail "Your messages could not be copied. Nothing was changed."
+    cp -a --reflink=auto "$data" "$box/messages/part" && no_logins && mv "$box/messages/part" "$copy" || fail "Your messages could not be copied. Nothing was changed."
   fi
 
   step "Plannotator $plannotator takes over"
@@ -199,7 +205,7 @@ do_plannotator() {
   former=${former:-$box/before/plannotator}
   if [ -n "$(inbox_pid)" ] && [ -x "$former" ]; then "$former" inbox stop > /dev/null 2>&1 9>&-; fi
   if [ -n "$copy" ]; then  # once more, now that nothing writes there
-    cp -a --reflink=auto "$data" "$box/messages/part" && mv "$copy" "$copy-first" && mv "$box/messages/part" "$copy" && rm -rf "${copy:?}-first"
+    cp -a --reflink=auto "$data" "$box/messages/part" && no_logins && mv "$copy" "$copy-first" && mv "$box/messages/part" "$copy" && rm -rf "${copy:?}-first"
   fi
   put_program
   exec 9>&-
