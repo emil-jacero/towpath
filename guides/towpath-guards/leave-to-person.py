@@ -99,7 +99,8 @@ class Reader:
                 j += 1
             if "$(" in s[i + 2:j] or "`" in s[i + 2:j]:
                 self.inner(s[i + 2:j - 1])
-            return "$_", j
+            named = re.match(r"\w+(?=[}%#:/])", s[i + 2:j])
+            return f"${named[0]}" if named and not re.match(r"\w", s[j:j + 1]) else "$_", j   # a letter right behind it would become a part of the name
         return "$", i + 1
 
     def double(self, i, end='"'):
@@ -212,7 +213,7 @@ def commands(text):
     try:
         parts = Reader(text, False).parts
         if re.search(RUNS_TEXT, "\n".join(parts), re.M) or re.search(FEEDS, text):
-            parts = [re.sub(r"(?<!\S)(['\"])([^\s'\"]+)\1(?!\S)", r"\2", part) for part in Reader(text, True).parts]   # a quoted word inside such a text
+            parts = [re.sub(r"(?<![^\s=;&|(])(['\"])([^\s'\"]+)\1(?![^\s;&|)])", r"\2", part) for part in Reader(text, True).parts]   # a quoted word inside such a text
     except (Unclear, RecursionError):
         parts = [re.sub(r"['\"\\`]", " ", text.replace("\\\n", ""))]
     return [words for part in parts for segment in re.split(r"[\n;&|()]", part) if (words := segment.split())]
@@ -380,10 +381,12 @@ def wrong_with_forge_path(path, method, text):
 
 
 def filled(word, whole):
-    """A word with its variables in place, as far as the command itself gives them a value. `${…}` has lost its name on the way here, so it stands for the first of them that holds such an address"""
+    """A word with its variables in place, as far as the command itself gives them a value. `$_` is one that has lost its name on the way here, so it stands for the first of them that holds such an address"""
     held = dict(re.findall(r"(?:^|\s)(\w+)=(\S+)", whole))
     word = re.sub(r"^\$_(?=/|$)", lambda m: next((v for v in held.values() if "/api/v1" in v), m[0]), word)
-    return re.sub(r"\$(\w+)", lambda m: held.get(m[1], m[0]), word)
+    for _ in range(3):   # one can be made of others
+        word = re.sub(r"\$(\w+)", lambda m: held.get(m[1], m[0]), word)
+    return word
 
 
 def wrong_with_forge_web(words, whole):

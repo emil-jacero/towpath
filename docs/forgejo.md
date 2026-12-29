@@ -1,6 +1,6 @@
 # A repo on a Forgejo
 
-Towpath works in a repo on a [Forgejo](https://forgejo.org) as it does at GitHub: pull requests, the merge of exactly the version that was approved, the list of a [large work](large-work.md) in an issue, and [the guards](guards.md). In a repo at GitHub nothing is different. This document says how a computer gets to know a forge, and what is different there.
+Towpath works in a repo on a [Forgejo](https://forgejo.org) as it does at GitHub: pull requests, the merge of exactly the version that was approved, the list of a [large work](large-work.md) in an issue, and [the guards](guards.md). In a repo at GitHub Towpath goes on calling `gh`, with the same words. This document says how a computer gets to know a forge, and what is different there.
 
 ## Connect a forge
 
@@ -9,7 +9,7 @@ On the forge, once:
 1. **Make an account for the agents,** or use the one that is there. All agents on all computers share it, and it stands behind everything that Towpath does there. Give it the right to write in the repos, and no more: it is no owner and no administrator.
 2. **Protect the main branch,** so that only a pull request changes it. The guards of Towpath stop slips, and what must hold in any case has to stand at the forge.
 
-**The forge does not see who merges.** Your button uses the account of the agents, so that account may merge, and between an agent and a merge of its own stands [the guard](guards.md) alone, as at GitHub. To have the forge hold that too, let the protection ask for one approval, and take approvals back when something new is pushed ("Dismiss stale approvals"). Then no version is merged before another account, such as your own, said yes to it on the page of the pull request, and the button comes after that.
+**The forge does not see who merges.** Your button uses the account of the agents, so that account may merge, and between an agent and a merge of its own stands [the guard](guards.md) alone, as at GitHub. It reads the text of commands, and only in a session in which a guide of Towpath was opened. A merge from a script, or by a function around `curl`, [goes past it](guards.md#what-they-do-not-reach), and every agent on the computer can use the login. To have the forge hold that too, let the protection ask for one approval, and take approvals back when something new is pushed ("Dismiss stale approvals"). Then no version is merged before another account, such as your own, said yes to it on the page of the pull request, and the button comes after that.
 
 Then for each computer:
 
@@ -40,7 +40,7 @@ From then on git, Towpath and the Inbox use this login. `towpath check` has a li
 | The place of a list, in `towpath.toml` | `house/laundry` | `git.example.org/house/laundry`, as in [the settings](configuration.md) |
 | A release | A tag, and a page with `gh release create` | A tag. The page is made by hand |
 
-**When the forge is set back to a backup,** it gives out its numbers a second time, and pull request 12 can then be another one. So Towpath changes a pull request only from the branch that it belongs to, and takes a thread for merged only when the branch is its own. A merge asks for the approved commit, so it never takes the wrong one. An issue that holds a list is not compared: look at it once after such a day.
+**When the forge is set back to a backup,** it gives out its numbers a second time, and pull request 12 can then be another one. So Towpath changes a pull request only from the branch that it belongs to, and takes a thread for merged only when the branch is its own. A merge asks for the approved commit, so it never takes the wrong one. An issue that holds a list is not compared. So look at it after such a day, before a main agent works on: else Towpath can close the issue of somebody else, or write over the list of another work.
 
 ## When something does not work
 

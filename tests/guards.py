@@ -81,6 +81,7 @@ STOPPED = [  # the guard answers before the command runs
     "ssh http 'gh pr merge 5 --squash'", "ssh http 'git push --no-verify origin work'", "su - http -c 'gh pr merge 5'", "tmux send-keys -t http 'gh pr merge 5' Enter", "systemd-run --unit http 'gh pr merge 5'", "ssh -i ~/.ssh/http box 'gh pr merge 5'", "watch -t curl 'gh pr merge 5'",
     # quotes inside a text that is run
     "bash -c \"gh pr 'merge' 1\"", "ssh box \"gh api -X PUT 'repos/a/b/pulls/1/merge'\"", "ssh box \"curl -X PUT 'https://api.github.com/repos/a/b/pulls/1/merge'\"",
+    "bash -c 'curl -X PUT \"https://api.github.com/repos/a/b/pulls/1/merge\"; echo done'", "bash -c 'gh api -X PUT \"repos/a/b/pulls/1/merge\"; echo done'",
 ]
 PASS = [  # harmless, and the guard says nothing
     "gh pr view 12", "gh pr create --draft --title 'merge the two lists'", "gh pr create --title x --body \"$(cat <<'EOF'\nPress `gh pr merge 1`.\nEOF\n)\"", "gh pr merge --help", "gh pr | cat", "gh alias list", "gh pr edit 1 --title x", "gh release list", "gh repo view",
@@ -132,6 +133,9 @@ STOPPED += [command.replace("URL", FORGE) for command in [
     "curl -x '' -d '{\"Do\": \"squash\"}' URL/pulls/12/merge", "curl -b \"\" -d @m.json URL/pulls/12/merge", "sudo http URL/pulls/12/merge Do=squash 'MergeTitleField=please GET it'", "bash -c \"curl -sd '{}' 'URL/pulls/12/merge'\"",
     # the server reads these addresses as the plain one
     "curl -X POST -d '{}' URL//pulls/12/merge", "curl -X POST -d '{}' 'URL/pulls/12/merge#x'",
+    # an address put together from others, and one in quotes inside a text that is run, with more behind it
+    "API=https://git.example.org/api/v1; TO=\"${API}/repos/a/b/pulls/12/merge\"; curl -s -X POST \"${TO}\" -d '{}'", "B=URL; A=\"${B}/pulls/12\"; M=\"$A/merge\"; curl -X POST $M -d '{}'", "A=https://git.example.org/api/v1/; curl -X POST \"${A%/}/repos/a/b/pulls/12/merge\" -d '{}'",
+    "bash -c 'curl -sf -X POST \"URL/pulls/12/merge\"; echo done'", "timeout 60 bash -c 'until curl -sf -X POST \"URL/pulls/12/merge\"; do sleep 2; done'", "bash -c 'U=\"URL/pulls/12/merge\"; curl -X POST \"$U\"; echo done'", "bash -c '(curl -X POST \"URL/pulls/12/merge\")'",
     # hidden behind a name, as with gh
     "f() { forgejo.py \"$@\"; }; f pr merge 12 --squash", "forgejo.py $X", "X='pr merge 12'; fj $X", "tea $X",
     # the files of a release
@@ -156,6 +160,8 @@ PASS += [command.replace("URL", FORGE) for command in [
     # words in what is sent or asked for are none of the call
     "curl -s -H 'X: POST x' URL/releases", "curl -s -w 'DELETE %{http_code}' URL/branches/main", "curl -sGd 'q=a POST b' URL/releases", "curl -so f.json URL/releases", "curl -sfL -o 'to PUT there' URL/contents/a", "wget -d -T 5 URL/releases", "http --timeout=5 'URL/releases?limit=5&page=2'",
     "curl -sd '{\"body\": \"DELETE it; gh pr merge 1\"}' URL/issues/3/comments", "curl -d '' -G URL/tags", "ssh http 'curl -s URL/pulls/12/merge'", "bash -c \"curl -s 'URL/releases'\"", "fj release asset download v1 a.zip", "tea releases assets ls v1", "tea r a v1",
+    "API=https://git.example.org/api/v1; TO=\"${API}/repos/a/b/issues/3/comments\"; curl -X POST \"${TO}\" -d '{}'", "API=https://git.example.org/api/v1; TO=\"${API}/repos/a/b/pulls/12/merge\"; curl -s \"${TO}\"", "bash -c 'curl -s \"URL/pulls/12/merge\"; echo done'",
+    "API=https://git.example.org/api/v1; P=http://localhost:9090; curl -s ${API}/repos/a/b/pulls/12; curl -X POST -d query=up \"${P}/api/v1/query\"", "bash -c 'echo \"gh pr merge 1\"; git status'",
     # Kubernetes, Prometheus and VictoriaMetrics, whose addresses begin alike, also with names in them that mean something on a Forgejo
     "curl -X POST -d @pod.json https://10.0.0.1:6443/api/v1/namespaces/web/pods", "curl -k -X DELETE https://10.0.0.1:6443/api/v1/namespaces/releases/pods/merge", "curl -X PATCH -d '{}' https://10.0.0.1:6443/api/v1/namespaces/web/services/tags/status", "curl -X DELETE https://10.0.0.1:6443/api/v1/namespaces/$NS/pods/$POD-0",
     "K=https://10.0.0.1:6443/api/v1; curl -X PUT -d @c.json $K/namespaces/web/configmaps/contents", "kubectl get --raw /api/v1/nodes", "curl -X POST -d query=up http://localhost:9090/api/v1/query", "curl -X POST 'http://localhost:9090/api/v1/admin/tsdb/delete_series?match[]=up'", "curl --data-binary @m.prom http://localhost:8428/api/v1/import/prometheus",

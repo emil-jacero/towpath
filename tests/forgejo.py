@@ -1256,6 +1256,8 @@ def elsewhere():
                 assert "towpath login" not in (said := l.do(f"{TOWPATH} settings --thread night")), f"{address}: {said}"
                 (l.home / "bin/gh").write_text(AWAY)
                 called.unlink(missing_ok=True)
+        l.do(f"git remote set-url origin ../{repo}.git")   # a folder, and no server
+        assert "login" not in (said := l.do(f"{TOWPATH} settings --thread night")), said
         assert set(door.asked) <= {f"GET /api/v1{l.repo}"}, door.asked
         held = l.config.read_text()
         l.config.write_text("{")   # a damaged file stops no repo at GitHub

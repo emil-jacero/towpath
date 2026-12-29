@@ -76,7 +76,7 @@ def near(host):
 
 def place(address):
     """(host, owner/repo) of a remote, or of what follows -R. None when it names no repo on a server"""
-    found = re.search(r"^(?:(\w+)://)?(?:[^@/]*@)?([^/:]+)(?::(\d+)(?=/))?[:/]+([^/:]+/[^/:]+?)(?:\.git)?/?$", address)
+    found = re.search(r"^(?:(\w+)://)?(?:[^@/]*@)?([^/:.][^/:]*)(?::(\d+)(?=/))?[:/]+([^/:]+/[^/:]+?)(?:\.git)?/?$", address)
     if not found:
         return None
     way, host, port, repo = found.groups()
