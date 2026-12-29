@@ -92,7 +92,7 @@ It needs git 2.54. Where git does not ask, `leave-to-person.py` stops every push
 
 ## How it was tried
 
-[`tests/guards.py`](../tests/guards.py) lets commands really run, each on a copy of a throwaway project with a server beside it. It also tries a project with hooks of its own, other sessions, a button, and each part broken on purpose. [`tests/forgejo.py`](../tests/forgejo.py) has them on while whole threads run against a real Forgejo. [`tests/ships.py`](../tests/ships.py) holds the ways to ship that it tries, each with its settings, and [`tests/settings.py`](../tests/settings.py) tries how the settings are read, and [`tests/threads.py`](../tests/threads.py) how a thread differs from them. They need git, jq and Python, and take less than a minute.
+[`tests/guards.py`](../tests/guards.py) lets commands really run, each on a copy of a throwaway project with a server beside it. It also tries a project with hooks of its own, other sessions, a button, and each part broken on purpose. [`tests/ships.py`](../tests/ships.py) holds the ways to ship that it tries, each with its settings, and [`tests/settings.py`](../tests/settings.py) tries how the settings are read, and [`tests/threads.py`](../tests/threads.py) how a thread differs from them. They need git, jq and Python, and take a minute or two. [`tests/forgejo.py`](../tests/forgejo.py) has the guards on while whole threads run against a real Forgejo. It takes several minutes, and Docker for its first run.
 
 **Before 2026-12-22 one program read the commands and looked for pushes in them.** Of 14 ordinary spellings, 12 got past it, such as `git push origin 2>&1 | tail -3` on the main branch. Three sessions then tried about 1,300 commands against such a reader and found several hundred ways. The same commands against the programs of today:
 
@@ -113,7 +113,7 @@ agy has one hook before a tool, in `~/.gemini/config/hooks.json`. [`agy-hook`](.
 - **The keeper in a helper that is not of the type `towpath-worker`, or after a resume.** What is on the disk is saved before a helper starts.
 - **The keeper, when a command names its folder in a variable,** such as `cd "$P" && git reset --hard`.
 - **An act hidden in a script file or in another language,** when it is not a push. Also a robot of the project that merges when it sees a label or a comment, and a release that starts by itself, such as `gh workflow run` or `npm publish`. Nor an alias of git that holds `--no-verify` already, or a merge by another program, such as `hub` or `glab`.
-- **A tool of an MCP server for a Forgejo** that writes a file or makes a release. One that merges is stopped on every server.
+- **A tool of an MCP server for a Forgejo** that writes a file or makes a release. One that merges is stopped on every server when its name says so, and `pull_request_write` of Gitea's own server does not.
 - **A session that may not read `~/.towpath/sessions`,** because its sandbox hides the home folder. Git finds no note there, and does not ask.
 - **What the person allowed a thread, against intent.** The record is an ordinary file in their home folder, and a program that writes it by another way than a command, or that cuts itself loose from its session and makes a terminal of its own, is not seen.
 - **In the copies:** files that git is told to ignore, projects without git, and folders outside the project in which the session stands.

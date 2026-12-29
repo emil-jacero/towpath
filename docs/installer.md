@@ -21,7 +21,7 @@ Linux with systemd on an Intel or AMD processor, Docker that you may use without
 | `towpath check --short` | One line when a version or a switch has moved, else nothing. Each phase runs it when it opens a thread | always 0 |
 | `towpath check --newer` | One line when the main branch of Towpath has something newer than your clone, else nothing. It asks the server and changes nothing. `/towpath-setup` runs it | 0, or 1 when the server does not answer |
 | `towpath update` | Brings the clone to the branch main in its newest state, and installs that. Refuses when the clone has changes of its own | as `install` |
-| `towpath login <host>`, `towpath logout <host>` | Takes the token for repos on [a Forgejo](forgejo.md), from a hidden question or a pipe, and tries it before it keeps it. Forgets it again | 0 done, 1 refused, and nothing has changed, 2 no host |
+| `towpath login <host>`, `towpath logout <host>` | Takes the token for repos on [a Forgejo](forgejo.md), from a hidden question or a pipe, and tries it before it keeps it. Forgets it again | 0 done, 1 refused, and it says what has changed: nothing, or only that git does not use the login yet, 2 no host |
 | `towpath remove` | Takes away the guides, the guards with their entries in the settings, and the command. Git asks Towpath for no login any more, and the token stays where the Inbox reads it. Restart sessions of Towpath that are still open: they stop at every command. Sessions of agy do not stop: they go on with no guard, so close them. The agents that Towpath started for parts with agy are stopped. Plannotator, your messages and your threads stay | as `install` |
 
 Run `install` in a terminal, and `update` too when it brings a new Plannotator: they restart it, and refuse when its Run button starts them. An update of the guides alone also works from the button. `install`, `update` and `remove` take `--yes`, for a run without a terminal. The command uses the clone that you installed from, so keep it where it is. `./install.sh <folder>` copies only the guides into a folder, and their helper into `agents` beside it, and `./install.sh --remove <folder>` takes them out again.
@@ -48,7 +48,7 @@ Only after `towpath login`:
 | `~/.plannotator/config.json` | The token, under `forgejoTokens`. From then on only you can read the file |
 | Your settings of git, such as `~/.gitconfig` | Two entries for the address of this forge: an empty one, so that git asks nobody else for its login, and one that asks Towpath. `towpath logout` and `towpath remove` take out these two, and leave yours as they stand |
 
-Your messages stay in `~/.plannotator`. Before Plannotator changes its version they are copied, and the last two copies are kept.
+Your messages stay in `~/.plannotator`. Before Plannotator changes its version they are copied, and the last two copies are kept. A token for a Forgejo is not in them.
 
 **The price of `DISABLE_TELEMETRY`:** Claude Code then also loses the features that it switches on from outside. These are `/ship`, `/steward`, `/import`, the large cloud review, and others in [its documentation](https://code.claude.com/docs/en/env-vars).
 
@@ -128,6 +128,7 @@ python3 tests/install.py                         # the installer, in throwaway h
 ```
 
 3. Look whether Plannotator calls a program that the way out does not know. The list stands in `installer/plannotator`, at `has=`.
+4. Look whether it still reads the login for [a Forgejo](forgejo.md) under `forgejoTokens`.
 
 ## The way back
 

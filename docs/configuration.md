@@ -213,7 +213,7 @@ It holds for software. With `helpers = "none"`, the agent that you talk with doe
 
 - In a pattern, `*` stands for any text. The case of the letters does not matter.
 - With both lists empty, no release is recognised. A tag and a release on GitHub are, in any case.
-- With `dedicated = "agent"`, a release needs no review. The agent merges it only when GitHub calls it ready to merge and all of its commits are from the release tool.
+- With `dedicated = "agent"`, a release needs no review. The agent merges it only when GitHub calls it ready to merge and all of its commits are from the release tool. On a Forgejo it always goes to the person.
 - The agent makes a release on GitHub with one plain `gh release create <tag>`. Changing or deleting one stays with the person. On a Forgejo there is only the tag.
 - A tag from the agent has to be new, and on work that the default branch has. For tags and releases on GitHub, `[default.ship.release]` counts.
 
