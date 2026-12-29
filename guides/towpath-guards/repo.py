@@ -724,8 +724,9 @@ def stranger(where, folder):
 
 def ask_server(where, words, folder, address=None):
     """What the server of a repo answers. `address`: that of the remote, which can say more than `where`"""
+    speaks = program(where)
     try:
-        return run([*program(where), *words], folder)[1]
+        return run([*speaks, *words], folder, timeout=60 if speaks == ["gh"] else 180)[1]   # forgejo.py gives up by itself, and says what it knows then
     except Stop as e:
         raise Stop(f"{str(e).rstrip('.')}. {more}" if (more := stranger(address or where, folder)) else str(e)) from e
 

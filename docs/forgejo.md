@@ -9,7 +9,7 @@ On the forge, once:
 1. **Make an account for the agents,** or use the one that is there. All agents on all computers share it, and it stands behind everything that Towpath does there. Give it the right to write in the repos, and no more: it is no owner and no administrator.
 2. **Protect the main branch,** so that only a pull request changes it. The guards of Towpath stop slips, and what must hold in any case has to stand at the forge.
 
-**The forge does not see who merges.** Your button uses the account of the agents, so that account may merge, and between an agent and a merge of its own stands [the guard](guards.md) alone, as at GitHub. To have the forge hold that too, let the protection ask for one approval: then nothing is merged before another account, such as your own, said yes on the page of the pull request, and the button comes after that.
+**The forge does not see who merges.** Your button uses the account of the agents, so that account may merge, and between an agent and a merge of its own stands [the guard](guards.md) alone, as at GitHub. To have the forge hold that too, let the protection ask for one approval, and take approvals back when something new is pushed ("Dismiss stale approvals"). Then no version is merged before another account, such as your own, said yes to it on the page of the pull request, and the button comes after that.
 
 Then for each computer:
 
@@ -21,7 +21,7 @@ towpath login git.example.org                       # asks for the token, and do
 make-a-token | towpath login git.example.org        # or it comes by a pipe
 ```
 
-It tries the token first. When the forge does not know it, or a right is missing, it says so, and the login from before stays. When the token may do more than Towpath needs, it takes it and names what is too much: with `write:organization`, for example, an agent could make repos. It also says when the account may change the settings of a repo there. That is so for your own account, and you are probably logged in as yourself when you make the token.
+It tries the token first. When the forge does not know it, or a right is missing, it says so, and the login from before stays. When the token may do more than Towpath needs, it takes it and names what is too much: with `write:organization`, for example, an agent could make repos. It also warns when it sees that the account may change the settings of a repo there. That is so for your own account, and you are probably logged in as yourself when you make the token.
 
 From then on git, Towpath and the Inbox use this login. `towpath check` has a line for it, and `towpath logout git.example.org` takes it away again. Git then goes there as before. The token itself works until you delete it on the forge.
 
@@ -94,5 +94,5 @@ flowchart LR
 - **The state of a pull request in the Inbox** was not seen. Plannotator 0.29.56 can show it for a Forgejo, by its source.
 - **Forgejo 19** is not out yet.
 - **A Forgejo under a path,** such as `example.org/git/`, is not known. Plannotator does not know it either.
-- **A tool of an MCP server for a Forgejo** is stopped only when its name says that it merges. One that writes a file or makes a release is not, nor one that merges under another name, such as `pull_request_write` of Gitea's own server. For GitHub all are.
+- **A tool of an MCP server for a Forgejo** is stopped only when `merge_pull_request` stands in its name. One that writes a file or makes a release is not, nor one that merges under another name, such as `pull_request_write` of Gitea's own server. For GitHub all are.
 - **A pull request of a release tool** goes to the person, also with `dedicated = "agent"`. No such tool was tried on a forge.

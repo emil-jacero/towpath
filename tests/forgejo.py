@@ -594,6 +594,8 @@ def lost_when_made():
             said = l.do(f"{FORGEJO} {words} --title '{TITLE}' --body x", good=False)
             assert len(call("GET", f"{l.repo}/{path}?state=all&type=issues")) == 1, "it was not made, so this shows nothing"
             assert door.host in said and "not known" in said, f"{words}: {said}"
+        door.act = lambda ask, send: (201, b"null") if ask.startswith("POST") else send()
+        assert "not known" in (said := l.do(f"{FORGEJO} issue create --title x --body x", good=False)), said
 
 
 def ship():
@@ -852,6 +854,28 @@ def went_on():
         assert l.pull()["merged"] and l.main() == l.head(), "the main branch does not stand on the version that was approved"
 
 
+def lost_and_unready():
+    """when the answer to a merge is lost and it does not fit any more, that is said soon, and `repo.py` waits for it"""
+    with Laundry("lost-and-unready") as l, Between() as door:
+        l.through(door)
+        l.open(TITLE)
+        l.do(YES)
+
+        def act(ask, send):
+            if ask.endswith("/merge"):
+                l.by_marta("one", "of marta")   # the same file
+                assert until(lambda: not l.pull()["mergeable"], 20)
+                return 504, b""
+            return send()
+
+        door.act = act
+        for run in (lambda: l.do(SHIP, good=False), lambda: l.press(l.button(), good=False)):
+            began = time.time()
+            said = run()
+            assert "not merged" in said.lower() and time.time() - began < 45, f"{time.time() - began:.0f} s: {said}"
+            door.act = lambda ask, send: (504, b"") if ask.endswith("/merge") else send()
+
+
 def renamed():
     """in a repo that got another name on the forge nothing is made or merged, and it says that the address has to change"""
     with Laundry("renamed") as l:
@@ -1012,6 +1036,17 @@ def own_account():
             said = l.press(f"{INSTALLER} login {HOST} 2>&1", give=TOKEN[name] + "\n", cwd=l.home)
             assert l.logins() == {AT: TOKEN[name]}, f"{name}: the token was not taken: {said}"
             assert ("may change the settings" in said and "house/" in said) == own, f"{name}: {said}"
+        with Between() as door:
+            def act(ask, send):
+                if "/repos/search" not in ask:
+                    return send()
+                page = int(re.search(r"[?&]page=(\d+)", ask)[1]) if "page=" in ask else 1
+                return None if silent else (200, json.dumps({"data": [{"full_name": f"house/n{page}", "permissions": {"admin": page == 3}}]}).encode())
+
+            door.act = act
+            for silent in (False, True):
+                said = l.press(f"{FORGEJO} auth login --hostname {door.host}", give=TOKEN["hers"] + "\n", cwd=l.home)
+                assert ("house/n3" in said) == (not silent), f"only a warning hangs on it: {said}"
 
 
 def by_towpath():
@@ -1063,7 +1098,8 @@ def led_away():
         for code in (301, 302, 307, 308):
             door.act = lambda ask, send: (code, b"", {"Location": other.at + ask.partition(" ")[2]})
             for words in ("pr view 1 --json state", f"pr edit 1 --title x -R {door.host}/house/{l.name}", f"pr merge 1 --squash --match-head-commit {head}", f"auth login --hostname {door.host}"):
-                l.press(f"{FORGEJO} {words}", TOKEN["agents"] + "\n", good=False)
+                said = l.press(f"{FORGEJO} {words}", TOKEN["agents"] + "\n", good=False)
+                assert other.host in said and "another name" not in said, f"{code}, {words}: {said}"
         assert door.logins and not other.logins, f"the login went to another address: {other.asked}"
         assert l.logins() == {door.at: TOKEN["agents"]} and l.pull()["title"] == TITLE and not l.pull()["merged"]
 
@@ -1602,14 +1638,14 @@ def in_a_store():
             held = json.loads(kept.read_text())
             assert held["away"]["pull"] == "1", held["away"]
             kept.write_text(json.dumps(held | {"away": held["away"] | {"pull": str(other)}}))
+            call("PATCH", f"{store.repo}/pulls/1", {"state": "closed"})   # and its own one is not there
             said = h.parts("end approved=msg_yes", good=None)
-            assert "IS NOT CLOSED" in said and "day" in said, said
+            assert "IS NOT CLOSED" in said and "day" in said and "pr create" in said, said
             assert (store.pull(other)["draft"], store.pull(other)["merged"], store.pull()["draft"]) == (True, False, True), "it changed the pull request of another thread"
             call("PATCH", f"{store.repo}/pulls/{other}", {"title": "by day"})
             store.merge(other)
             assert "is merged" not in (said := h.parts("end", good=None)), f"it takes itself for merged by another one: {said}"
-            held = json.loads(kept.read_text())
-            kept.write_text(json.dumps(held | {"away": held["away"] | {"pull": "1"}}))
+            call("PATCH", f"{store.repo}/pulls/1", {"state": "open"})   # the program finds it by its branch
             said, head = h.parts("end approved=msg_yes"), store.pull()["head"]["sha"]
             assert not store.pull()["draft"] and store.pull()["merged"] == (name == "by-agent"), said
             if name == "by-button":
@@ -1754,7 +1790,7 @@ def whole_stopped():
 
 
 CHECKS = [refused, large_work, in_a_store, ways, the_list, another_version, imported, lost, login, login_by_hand, git_uses_it, over_https, git_asks, settings, draft, text, ready, ready_or_not, ship, whole, at_github,   # the long ones first
-          meanwhile, busy, many_checks, release, of_the_other_kind, twice, went_on, renamed, lost_when_made, own_account, no_answer, logins, rights_at_login, too_many, by_towpath, led_away, unknown_words, close, list_them, by_name, by_ssh, elsewhere, not_its_own, issue, place, list_at_github]
+          meanwhile, busy, many_checks, release, of_the_other_kind, twice, went_on, lost_and_unready, renamed, lost_when_made, own_account, no_answer, logins, rights_at_login, too_many, by_towpath, led_away, unknown_words, close, list_them, by_name, by_ssh, elsewhere, not_its_own, issue, place, list_at_github]
 ALONE = [stopped, restored, whole_stopped]
 
 

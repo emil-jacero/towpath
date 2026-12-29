@@ -63,10 +63,10 @@ class Reader:
     def quoted(self, content, out):
         segment = re.split(r"[\n;&|]", "".join(out))[-1]
         word = re.split(r"\s", segment)[-1]
-        one = re.search(r"\b(gh|tea)\b.*\bapi\b", segment) or (CALLS_WEB | ELSEWHERE) & {os.path.basename(w) for w in segment.split()}
+        names = {os.path.basename(w) for w in segment.split()}
+        one = re.search(r"\b(gh|tea)\b.*\bapi\b", segment) or (CALLS_WEB | ELSEWHERE) & names
         value = re.fullmatch(r"[\w.]+\+?=", word)
-        web = re.search(r"(?:^|[\s/])(?:%s)\s(.*)" % "|".join(CALLS_WEB), segment, re.S)
-        if web and not re.search(RUNS_TEXT, web[1]):   # one argument of a web call. The words in it are none of the command
+        if CALLS_WEB & names and not ELSEWHERE & names and not re.search(RUNS_TEXT, segment):   # one argument of a web call. The words in it are none of the command
             return re.sub(r"[\s;&|()]+", ",", content)
         if re.search(r"\s", content):
             if not (self.keep or one or value):
@@ -151,6 +151,7 @@ class Reader:
 
     def read(self, i, end):
         s, out, depth = self.s, [], 0
+        alone = lambda text, i: not text and "".join(out)[-1:] in ("", *" \t\n;&|(") and s[i:i + 1] in ("", *" \t\n;&|)")   # an empty argument, and not a part of a word
         while i < len(s):
             c = s[i]
             if c == end and not depth:
@@ -166,10 +167,10 @@ class Reader:
                     text, i = s[i + 1:j], j + 1
                 else:
                     text, i = self.until(i + 2, "'")
-                out.append(self.quoted(text, out))
+                out.append("_" if alone(text, i) else self.quoted(text, out))
             elif c == '"':
                 text, i = self.double(i + 1)
-                out.append(self.quoted(text, out))
+                out.append("_" if alone(text, i) else self.quoted(text, out))
             elif c == "$":
                 text, i = self.dollar(i)
                 out.append(text)
@@ -211,7 +212,7 @@ def commands(text):
     try:
         parts = Reader(text, False).parts
         if re.search(RUNS_TEXT, "\n".join(parts), re.M) or re.search(FEEDS, text):
-            parts = Reader(text, True).parts
+            parts = [re.sub(r"(?<!\S)(['\"])([^\s'\"]+)\1(?!\S)", r"\2", part) for part in Reader(text, True).parts]   # a quoted word inside such a text
     except (Unclear, RecursionError):
         parts = [re.sub(r"['\"\\`]", " ", text.replace("\\\n", ""))]
     return [words for part in parts for segment in re.split(r"[\n;&|()]", part) if (words := segment.split())]
@@ -328,7 +329,7 @@ def web_call(words):
         name, _, value = word.partition("=")
         found = None
         if program in ITEMS:
-            found = word if word.upper() in CHANGES | READS else None
+            found = word if word.upper() in CHANGES | READS and not sends else None
             sends = sends or word == "<" or name == "--raw" or bool(re.match(r"[\w.[\]][\w.[\]-]*(:?=[^=]|@.)", word))
         elif name in ("--request", "--method"):
             found = value or next(rest, "")

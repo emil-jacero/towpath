@@ -176,10 +176,11 @@ def ask(at, token, method, path, body=None):
         """The login goes to no other address, also when the forge points there"""
 
         def redirect_request(self, request, answer, code, words, headers, to):
-            if urlsplit(to)[:2] != urlsplit(at)[:2]:
-                raise Refused(code, f"{host} points to another address, {urlsplit(to).netloc}, and the login does not go there")
+            way, there = urlsplit(to)[:2]
+            if (way, there) != urlsplit(at)[:2]:
+                raise Refused(0, f"{host} points to another address, {clean(f'{way}://{there}')}, and the login does not go there")   # no code: it is no other name of the repo
             if method != "GET":   # it would go on as a question, and change nothing
-                raise Refused(code, f"{host} points to another address, {urlsplit(to).path}")
+                raise Refused(code, f"{host} points to another place")
             return super().redirect_request(request, answer, code, words, headers, to)
 
     host = urlsplit(at).netloc
@@ -187,7 +188,7 @@ def ask(at, token, method, path, body=None):
     question = urllib.request.Request(f"{at}/api/v1{path}", None if body is None else json.dumps(body).encode(), {"Authorization": f"token {token}", "Content-Type": "application/json"}, method=method)
     web = urllib.request.build_opener(Stay, *([urllib.request.ProxyHandler({})] if at.startswith("http:") else []))
     try:
-        with web.open(question, timeout=15 if method == "GET" else 30) as answer:   # a merge asks up to twice after it, and repo.py waits 60 seconds for all
+        with web.open(question, timeout=15 if method == "GET" else 30) as answer:
             text = answer.read()
     except urllib.error.HTTPError as e:
         try:
@@ -236,7 +237,8 @@ class Forge:
             if e.code == 404 and not path:
                 raise Refused(404, f"{self.host} has no repo {self.repo}, or the login of this computer may not see it") from None
             if e.code == 404:
-                self.call("GET")   # says it, when it is the repo that is not there
+                with contextlib.suppress(Silent):
+                    self.call("GET")   # says it, when it is the repo that is not there
             raise
 
     def all(self, path, within=None, **more):
@@ -286,9 +288,9 @@ class Forge:
 
     def merge(self, n, way, commit):
         """Merges this version or nothing, and says what became of it"""
-        look = lambda: self.pull(n, ("state", "headRefOid", "mergeStateStatus"))
+        look = lambda *more: self.pull(n, ("state", "headRefOid", *more))
         try:
-            pull = look()
+            pull = look("mergeStateStatus")
         except Silent as e:
             raise Silent(f"{e.why}. Nothing was merged") from None
         already = lambda: pull["state"] == "MERGED" and pull["headRefOid"] == commit and f"Pull request {n} was merged already, in the version {commit}, as {pull['mergeCommit']['oid']}"
@@ -338,8 +340,8 @@ class Forge:
         """Something new. Gives back its address"""
         try:
             return self.call("POST", path, new)["html_url"]
-        except Silent as e:
-            raise Silent(f"{e.why}. Whether it was made is not known. Look there before you do it again") from None
+        except (Silent, KeyError, TypeError) as e:
+            raise Silent(f"{getattr(e, 'why', f'{self.host} gave an answer that is not from a Forgejo')}. Whether it was made is not known. Look there before you do it again") from None
 
 
 def plain(p):
@@ -397,11 +399,14 @@ def may(at, token):
 
 def owned(at, token):
     """A repo whose settings this account may change, or None when none is seen. That of the agents may only write into the repos"""
-    try:
-        found = ask(at, token, "GET", "/repos/search?limit=50")["data"]
-    except (Refused, KeyError, TypeError):   # only a warning hangs on it
-        return None
-    return next((r["full_name"] for r in found or [] if (r.get("permissions") or {}).get("admin")), None)
+    with contextlib.suppress(Wrong, KeyError, TypeError):   # only a warning hangs on it
+        for page in range(1, 11):   # a public forge can have very many
+            found = ask(at, token, "GET", f"/repos/search?limit=50&page={page}")["data"]
+            if its_own := [r["full_name"] for r in found or [] if (r.get("permissions") or {}).get("admin")]:
+                return its_own[0]
+            if not found:
+                break
+    return None
 
 
 def bare(address):

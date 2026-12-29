@@ -113,7 +113,8 @@ agy has one hook before a tool, in `~/.gemini/config/hooks.json`. [`agy-hook`](.
 - **The keeper in a helper that is not of the type `towpath-worker`, or after a resume.** What is on the disk is saved before a helper starts.
 - **The keeper, when a command names its folder in a variable,** such as `cd "$P" && git reset --hard`.
 - **An act hidden in a script file or in another language,** when it is not a push. Also a robot of the project that merges when it sees a label or a comment, and a release that starts by itself, such as `gh workflow run` or `npm publish`. Nor an alias of git that holds `--no-verify` already, or a merge by another program, such as `hub` or `glab`.
-- **A tool of an MCP server for a Forgejo** that writes a file or makes a release. One that merges is stopped on every server when its name says so, and `pull_request_write` of Gitea's own server does not.
+- **A tool of an MCP server for a Forgejo** that writes a file or makes a release. One that merges is stopped on every server when `merge_pull_request` stands in its name, and `pull_request_write` of Gitea's own server does not say so.
+- **A web call whose options stand elsewhere:** in a variable, such as `curl $OPTIONS <address>`, in a function of the shell that hands them on, or, for `http` and `xh`, what comes through a pipe.
 - **A session that may not read `~/.towpath/sessions`,** because its sandbox hides the home folder. Git finds no note there, and does not ask.
 - **What the person allowed a thread, against intent.** The record is an ordinary file in their home folder, and a program that writes it by another way than a command, or that cuts itself loose from its session and makes a terminal of its own, is not seen.
 - **In the copies:** files that git is told to ignore, projects without git, and folders outside the project in which the session stands.

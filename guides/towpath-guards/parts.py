@@ -449,7 +449,11 @@ class Store(Away):
             if self.kept.get("late"):
                 raise Stop("the list there is older than the one here")
         if pull and repo.forge_of(root) and (branch := json.loads(repo.gh(root, "pr", "view", pull, "--json", "headRefName"))["headRefName"]) != self.kept["at"]:   # after it was set back to a backup, a forge gives out its numbers again
-            raise Stop(f"pull request {pull} of the store is of the branch {branch} now, and not of {self.kept['at']}. Open one for that branch, and write its number as `pull` into {self.thread.folder}/parts.json")
+            own = [p["number"] for p in json.loads(repo.gh(root, "pr", "list", "--state", "open", "--json", "number,headRefName")) if p["headRefName"] == self.kept["at"]]
+            if not own:
+                where = repo.repo_of(root)
+                raise Stop(f"pull request {pull} of the store is of the branch {branch} now, and {self.kept['at']} has none. Open one: {shlex.join(repo.program(where))} pr create -R {where} --head {self.kept['at']} --title <title> --body <text>")
+            pull = self.kept["pull"] = str(own[0])
         if pull and json.loads(repo.gh(root, "pr", "view", pull, "--json", "state"))["state"] == "MERGED":
             return "is merged"
         begin = repo.newest(root)[0]

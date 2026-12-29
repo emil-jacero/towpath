@@ -96,7 +96,8 @@ copies() { [ -d "$data/inbox" ] && [ -n "$(version_now)" ] && [ "$(version_now)"
 # A login for a Forgejo stands in one file, and in no copy of it. A link in the copy leads to that file, and holds none itself.
 no_logins() {
   copied=$box/messages/part/config.json
-  [ -L "$box/messages/part" ] || [ -L "$copied" ] || [ -z "$(setting "$copied" get forgejoTokens 2> /dev/null)" ] || setting "$copied" set 'forgejoTokens={}'
+  [ -L "$box/messages/part" ] || [ -L "$copied" ] || ! grep -q forgejoTokens "$copied" 2> /dev/null ||
+    setting "$copied" set 'forgejoTokens={}' 2> /dev/null || rm -f "$copied"  # it is damaged, and the person's own one stays as it is
 }
 
 # Fetches the program and the commands into $box, checked. Changes nothing that is in use.

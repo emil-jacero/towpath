@@ -603,6 +603,12 @@ def updated():
         code, said = home.run("towpath", "update", "--yes")
         assert code == 0 and versions() == (WANT, [("user", WANT)]), said
         copies = list((home.at / ".local/share/plannotator-container/messages").glob("*/config.json"))
+        # A file that is damaged is no reason to keep the login, and the person's own one stays as it is
+        part = home.at / "try/messages/part"
+        part.mkdir(parents=True)
+        (part / "config.json").write_text(f'{{"forgejoTokens": {{"https://git.example.org": "{secret}"')
+        no_logins = re.search(r"(?ms)^no_logins\(\) \{.*?^\}", (REPO / "installer/towpath").read_text())[0]
+        subprocess.run(["sh", "-c", f'setting() {{ "{REPO}/installer/settings" "$@"; }}\n{no_logins}\nbox=$1; no_logins', "sh", part.parent.parent], check=True)
         assert copies and holding(home, secret) == {".plannotator/config.json"}, f"a login stands in more than one file: {holding(home, secret)}"
         code, said = home.run("towpath", "update")
         assert code == 0 and "is the newest" in said and "Everything is as Towpath" in said and newer() == (0, ""), said

@@ -77,6 +77,10 @@ STOPPED = [  # the guard answers before the command runs
     # the same with what a web call sends written closer together, or with a word in it that looks like a method
     "curl -sd '{}' https://api.github.com/repos/a/b/merges", "curl -s https://api.github.com/repos/a/b/releases -d'{\"tag_name\": \"v1\"}'", "curl -d '{\"name\": \"GET it\"}' https://api.github.com/repos/a/b/releases", "curl -H 'X: GET x' -X PUT https://api.github.com/repos/a/b/pulls/1/merge",
     "curl -sd '{\"query\": \"mutation { createRelease (input: {}) { clientMutationId } }\"}' https://api.github.com/graphql",
+    # a name that is also that of a web program, for a server, a user, a window or a key. What is sent there runs
+    "ssh http 'gh pr merge 5 --squash'", "ssh http 'git push --no-verify origin work'", "su - http -c 'gh pr merge 5'", "tmux send-keys -t http 'gh pr merge 5' Enter", "systemd-run --unit http 'gh pr merge 5'", "ssh -i ~/.ssh/http box 'gh pr merge 5'", "watch -t curl 'gh pr merge 5'",
+    # quotes inside a text that is run
+    "bash -c \"gh pr 'merge' 1\"", "ssh box \"gh api -X PUT 'repos/a/b/pulls/1/merge'\"", "ssh box \"curl -X PUT 'https://api.github.com/repos/a/b/pulls/1/merge'\"",
 ]
 PASS = [  # harmless, and the guard says nothing
     "gh pr view 12", "gh pr create --draft --title 'merge the two lists'", "gh pr create --title x --body \"$(cat <<'EOF'\nPress `gh pr merge 1`.\nEOF\n)\"", "gh pr merge --help", "gh pr | cat", "gh alias list", "gh pr edit 1 --title x", "gh release list", "gh repo view",
@@ -124,6 +128,8 @@ STOPPED += [command.replace("URL", FORGE) for command in [
     # what is sent can stand right behind its option, that behind others, and in it a word that looks like a method
     "curl -sd '{\"Do\":\"squash\"}' URL/pulls/12/merge", "curl -s URL/pulls/12/merge -d'{\"Do\": \"squash\"}'", "curl -s URL/pulls/12/merge -d@m.json", "curl -sSfd @m.json URL/pulls/12/merge", "curl -sSLXPOST URL/pulls/12/merge", "curl -d 'Do=squash&merge_message_field=GET it' URL/pulls/12/merge",
     "curl -d '{\"Do\": \"squash\", \"MergeTitleField\": \"feat: GET the list\"}' URL/pulls/12/merge", "curl -d \"{\\\"title\\\": \\\"HEAD of $X\\\"}\" URL/releases", "curl -H 'X: GET x' -X POST URL/pulls/12/merge", "curl URL/pulls/12/merge -X POST -G", "http URL/pulls/12/merge Do=squash 'MergeTitleField=GET it'", "http --raw '{\"Do\": \"squash\"}' URL/pulls/12/merge", "sudo -u http curl -sd @m.json URL/pulls/12/merge", "docker run curlimages/curl sh -c 'curl -sd @m.json URL/pulls/12/merge'",
+    # an empty value is one too
+    "curl -x '' -d '{\"Do\": \"squash\"}' URL/pulls/12/merge", "curl -b \"\" -d @m.json URL/pulls/12/merge", "sudo http URL/pulls/12/merge Do=squash 'MergeTitleField=please GET it'", "bash -c \"curl -sd '{}' 'URL/pulls/12/merge'\"",
     # the server reads these addresses as the plain one
     "curl -X POST -d '{}' URL//pulls/12/merge", "curl -X POST -d '{}' 'URL/pulls/12/merge#x'",
     # hidden behind a name, as with gh
@@ -149,7 +155,7 @@ PASS += [command.replace("URL", FORGE) for command in [
     "curl -X POST -d '{\"body\":\"merge it with /merge\"}' URL/issues/3/comments", "curl -X POST -d '{\"body\":\"x\"}' URL/pulls/12/reviews", "API=https://git.example.org/api/v1; curl -X POST $API/repos/a/b/issues/3/comments -d \"$BODY\"",
     # words in what is sent or asked for are none of the call
     "curl -s -H 'X: POST x' URL/releases", "curl -s -w 'DELETE %{http_code}' URL/branches/main", "curl -sGd 'q=a POST b' URL/releases", "curl -so f.json URL/releases", "curl -sfL -o 'to PUT there' URL/contents/a", "wget -d -T 5 URL/releases", "http --timeout=5 'URL/releases?limit=5&page=2'",
-    "curl -sd '{\"body\": \"DELETE it; gh pr merge 1\"}' URL/issues/3/comments", "fj release asset download v1 a.zip", "tea releases assets ls v1", "tea r a v1",
+    "curl -sd '{\"body\": \"DELETE it; gh pr merge 1\"}' URL/issues/3/comments", "curl -d '' -G URL/tags", "ssh http 'curl -s URL/pulls/12/merge'", "bash -c \"curl -s 'URL/releases'\"", "fj release asset download v1 a.zip", "tea releases assets ls v1", "tea r a v1",
     # Kubernetes, Prometheus and VictoriaMetrics, whose addresses begin alike, also with names in them that mean something on a Forgejo
     "curl -X POST -d @pod.json https://10.0.0.1:6443/api/v1/namespaces/web/pods", "curl -k -X DELETE https://10.0.0.1:6443/api/v1/namespaces/releases/pods/merge", "curl -X PATCH -d '{}' https://10.0.0.1:6443/api/v1/namespaces/web/services/tags/status", "curl -X DELETE https://10.0.0.1:6443/api/v1/namespaces/$NS/pods/$POD-0",
     "K=https://10.0.0.1:6443/api/v1; curl -X PUT -d @c.json $K/namespaces/web/configmaps/contents", "kubectl get --raw /api/v1/nodes", "curl -X POST -d query=up http://localhost:9090/api/v1/query", "curl -X POST 'http://localhost:9090/api/v1/admin/tsdb/delete_series?match[]=up'", "curl --data-binary @m.prom http://localhost:8428/api/v1/import/prometheus",
