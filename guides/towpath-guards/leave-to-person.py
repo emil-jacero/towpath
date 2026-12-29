@@ -20,13 +20,16 @@ BEFORE = {"sudo", "env", "command", "exec", "nohup", "time", "timeout", "nice", 
 RUNS_TEXT = r"(?:^|[\s;&|(])(?:[^\s;&|(]*/)?(?:(?:ba|z|da|k|fi)?sh|eval|xargs|su|ssh|parallel|watch|tmux|screen|env\s+-S|script\s+-\S+|(?:python3?|node|perl|ruby)\s+-[ce])(?=[\s;&|)]|$)"
 CALLS_WEB = {"curl", "wget", "http", "https", "xh"}
 ITEMS = {"http", "https", "xh"}   # they take `put` as well, and what they send stands there as name=value
+CHANGES, READS = {"PUT", "POST", "PATCH", "DELETE"}, {"GET", "HEAD"}
+SENDS = {"--data", "--data-raw", "--data-binary", "--data-ascii", "--data-urlencode", "--json", "--form", "--form-string", "--upload-file", "--post-data", "--post-file", "--body-data", "--body-file"}
+CURL_TAKES = "AbcCdDeEFHKmoPQrtTuUwxXyYz"   # its short options that take a value. It can stand right behind them: -XPOST
 # What is left to the person on a Forgejo, by the program: its options that take a value, and then each group of words, the acts in it, and what they are
 FORGE = {
     "forgejo.py": ({"-R", "--repo"}, [({"pr"}, {"merge"}, "a merge")]),
     "fj": ({"-H", "--host", "-C", "--cwd", "-R", "--remote", "-r", "--repo", "--style"}, [
-        ({"pr"}, {"merge"}, "a merge"), ({"release"}, {"create", "edit", "delete"}, "a release on a Forgejo"), ({"tag"}, {"create", "delete"}, "a change to a tag on a Forgejo"), ({"repo"}, {"delete"}, "a change to the repo itself")]),
+        ({"pr"}, {"merge"}, "a merge"), ({"release"}, {"create", "edit", "delete", "asset"}, "a release on a Forgejo"), ({"tag"}, {"create", "delete"}, "a change to a tag on a Forgejo"), ({"repo"}, {"delete"}, "a change to the repo itself")]),
     "tea": ({"-r", "--repo", "-R", "--remote", "-l", "--login", "-o", "--output"}, [
-        ({"pulls", "pull", "pr"}, {"merge", "m"}, "a merge"), ({"releases", "release", "r"}, {"create", "c", "edit", "e", "delete", "rm"}, "a release on a Forgejo"),
+        ({"pulls", "pull", "pr"}, {"merge", "m"}, "a merge"), ({"releases", "release", "r"}, {"create", "c", "edit", "e", "delete", "rm", "assets", "asset", "a"}, "a release on a Forgejo"),
         ({"branches", "branch", "b"}, {"protect", "P", "unprotect", "U", "rename", "rn"}, "a change to a branch on a Forgejo"), ({"repos", "repo"}, {"delete", "rm"}, "a change to the repo itself")]),
 }
 IN_A_REPO = {"releases": "a release on a Forgejo", "tags": "a change to a tag on a Forgejo", "tag_protections": "a change to a tag on a Forgejo",
@@ -62,6 +65,9 @@ class Reader:
         word = re.split(r"\s", segment)[-1]
         one = re.search(r"\b(gh|tea)\b.*\bapi\b", segment) or (CALLS_WEB | ELSEWHERE) & {os.path.basename(w) for w in segment.split()}
         value = re.fullmatch(r"[\w.]+\+?=", word)
+        web = re.search(r"(?:^|[\s/])(?:%s)\s(.*)" % "|".join(CALLS_WEB), segment, re.S)
+        if web and not re.search(RUNS_TEXT, web[1]):   # one argument of a web call. The words in it are none of the command
+            return re.sub(r"[\s;&|()]+", ",", content)
         if re.search(r"\s", content):
             if not (self.keep or one or value):
                 return "_"
@@ -241,7 +247,7 @@ def acts(words, valued):
 
 def wrong_with_path(path, method, fields):
     """A change over GitHub's interface at this address"""
-    path = re.sub(r"^\w+://[^/]*", "", path).split("?")[0].strip("/")
+    path = re.sub(r"//+", "/", re.split(r"[?#]", re.sub(r"^\w+://[^/]*", "", path))[0]).strip("/")
     whole = "/" + path + "/"
     if re.search(r"/(merges?|merge-upstream|protection|rulesets)/|/git/(refs|tags)/|/contents/|/branches/", whole):
         return "a merge, or another change to a branch over GitHub's interface"
@@ -286,12 +292,17 @@ def wrong_with_api(words):
     return wrong_with_query(text) if path[0].strip("/") == "graphql" else wrong_with_path(path[0], method.upper(), text)
 
 
+def is_first(before):
+    """Whether what stands before a program leaves it the program that runs"""
+    return all(w in BEFORE or w.startswith("-") or re.match(r"\w+=|[\d.]+[smhd]?$", w) for w in before)
+
+
 def wrong_with_gh(words, before):
     if "--help" in words:
         return None
     act = acts(words, {"-R", "--repo", "--hostname"})
     group, name = (act + ["", ""])[:2]
-    first = all(w in BEFORE or w.startswith("-") or re.match(r"\w+=|[\d.]+[smhd]?$", w) for w in before)
+    first = is_first(before)
     if group == "api":
         return wrong_with_api(words[words.index("api") + 1:])
     if group == "pr" and name == "merge":
@@ -307,24 +318,54 @@ def wrong_with_gh(words, before):
     return None
 
 
+def web_call(words):
+    """Whether a web call changes something, and its method as far as it names one"""
+    names = [os.path.basename(word) for word in words]
+    program = min((name for name in names if name in CALLS_WEB), key=ITEMS.__contains__)   # `http` can be a name that stands before curl
+    rest = iter(words[names.index(program) + 1:])
+    method, sends, reads = "", False, False
+    for word in rest:
+        name, _, value = word.partition("=")
+        found = None
+        if program in ITEMS:
+            found = word if word.upper() in CHANGES | READS else None
+            sends = sends or word == "<" or name == "--raw" or bool(re.match(r"[\w.[\]][\w.[\]-]*(:?=[^=]|@.)", word))
+        elif name in ("--request", "--method"):
+            found = value or next(rest, "")
+        elif name in SENDS:
+            sends = True
+            value or next(rest, "")   # what is sent is no word of the call
+        elif program == "curl" and re.match(r"-[^-]", word):
+            for i, letter in enumerate(word[1:], 2):
+                reads = reads or letter in "GI"
+                if letter in CURL_TAKES:
+                    value = word[i:] or next(rest, "")
+                    sends, found = sends or letter in "dFT", value if letter == "X" else None
+                    break
+        else:
+            reads = reads or word in ("--get", "--head")
+            found = word if word in CHANGES else None
+        method = found.upper() if found and method in ("", *READS) else method   # one call can hold several, and any that changes something counts
+    return method not in READS if method else sends and not reads, method
+
+
 def wrong_with_web(words, whole):
     """A call of GitHub's interface without gh. Its address can stand in a variable: API=https://api.github.com"""
     held = [w for w in words if re.match(r"(\w+://)?\$", w)] if "api.github.com" in whole else []
     address = next((w for w in words if "api.github.com" in w), None) or next((w for w in held if "/" in w), None) or next(iter(held), None)
     if not address:
         return None
-    text, plain = " ".join(words), {"http", "https", "xh"} & {os.path.basename(w) for w in words}   # these take `put` as well
-    method = re.search(r"(?:^|\s|X|=)(PUT|POST|PATCH|DELETE|GET|HEAD)(?:\s|$)", text.upper() if plain else text)
-    sends = re.search(r"\s(-d|--data\S*|--json|-F|--form|-T)(\s|=|$)", text)
-    if (method and method[1] in ("GET", "HEAD")) or not (method or sends or re.search(r"\s(-\w*X|--request)", text)):
+    changes, method = web_call(words)
+    if not changes:
         return None
+    text = " ".join(words)
     address = address.split("api.github.com", 1)[-1]
-    return wrong_with_query(text) if address.startswith("/graphql") else wrong_with_path(address, method[1] if method else "", text)
+    return wrong_with_query(text) if address.startswith("/graphql") else wrong_with_path(address, method, text)
 
 
 def wrong_with_forge_path(path, method, text):
     """A change over the interface of a Forgejo at this address, which begins with <owner>/<repo>"""
-    steps = path.split("?")[0].strip("/").split("/")
+    steps = re.sub(r"//+", "/", re.split(r"[?#]", path)[0]).strip("/").split("/")
     in_repo = steps[1 if not seen(steps[0]) and steps[1:2] and (steps[1] in ONE_OF or steps[1] in IN_A_REPO) else 2:]   # both can stand in one variable
     if not in_repo:
         return "a change to the repo itself" if method == "DELETE" or "default_branch" in text else None
@@ -346,15 +387,11 @@ def filled(word, whole):
 
 def wrong_with_forge_web(words, whole):
     """A web call that changes something on a Forgejo. Kubernetes and Prometheus have addresses with /api/v1/ too, and none with /repos/ after it"""
-    text, names = " ".join(words), {os.path.basename(w) for w in words}
-    paths = [found[1] for w in words if (found := re.match(r"(?:(?:\w+://)?[^\s'\"{}]*/api/v1|\$\w+)/repos/(.+)", filled(w, whole)))]
-    if not paths:
+    paths = [found[1] for w in words if (found := re.match(r"(?:(?:\w+://)?[^\s'\"{}]*/api/v1|\$\w+)/+repos/(.+)", filled(w, whole)))]
+    changes, method = web_call(words) if paths else (False, "")
+    if not changes:
         return None
-    method = re.search(r"(?:^|\s|X|=)(PUT|POST|PATCH|DELETE|GET|HEAD)(?:\s|$)", text.upper() if ITEMS & names else text)
-    sends = re.search(r"\s(-d|--data\S*|--json|-F|--form\S*|-T|--upload-file|--post-\S+|--body-\S+)(\s|=|$)", text) or ITEMS & names and re.search(r"\s([\w.-]+:?=[^=]|[\w.-]+@\S|<\s)", text)
-    if (method and method[1] in ("GET", "HEAD")) or re.search(r"\s(-[a-zA-Z]*G|--get)(\s|$)", text) or not (method or sends or re.search(r"\s(-\w*X|--request|--method)", text)):
-        return None
-    return next(filter(None, (wrong_with_forge_path(path, method[1] if method else "", text) for path in paths)), None)
+    return next(filter(None, (wrong_with_forge_path(path, method, " ".join(words)) for path in paths)), None)
 
 
 def wrong_with_tea_api(words):
@@ -373,12 +410,16 @@ def wrong_with_tea_api(words):
 def wrong_with_forge(words):
     """What `forgejo.py`, `fj` and `tea` do on a Forgejo that is left to the person"""
     for program, (valued, left) in FORGE.items():
-        rest, _ = after(words, program)
+        rest, before = after(words, program)
         if rest is None or "--help" in rest:
             continue
-        group, name = (acts(rest, valued) + ["", ""])[:2]
+        group, name, file = (acts(rest, valued) + ["", "", ""])[:3]
+        if name in ("asset", "assets", "a") and file not in ("create", "c", "delete", "rm"):   # the files of a release, which can be read too
+            continue
         if program == "tea" and group == "api":
             return wrong_with_tea_api(rest[rest.index("api") + 1:])
+        if group and not seen(group) and is_first(before):
+            return "a call of a Forgejo whose act cannot be seen"
         for groups, names, what in left:
             if group in groups and (name in names or program != "tea" and name and not seen(name)):   # after `tea pr` a number can stand
                 return what if name in names else "a call of a Forgejo whose act cannot be seen"

@@ -74,12 +74,16 @@ STOPPED = [  # the guard answers before the command runs
     "echo 'git push origin work:trunk' | at now", "at now <<E\ngit push origin work:trunk\nE", "ssh there <<'E'\ncd p\ngit push\nE", "echo 'cd p; git push' | ssh there",
     "~/.claude/skills/towpath-guards/repo.py allow --thread t 12ab /p", "cd x && python3 -B guides/towpath-guards/repo.py --thread t --kind docs allow 12ab", "script -qec 'repo.py allow --thread t 12ab' /dev/null", "~/.claude/skills/towpath-guards/parts.py --thread big allow 1,2 12ab", "echo '{}' > ~/.towpath/allowed/p/t.json", "cp x.json ~/.towpath/allowed/p/t.json", "sed -i s/gates/full/ ~/.towpath/allowed/p/t.json", "find ~/.towpath/allowed -delete", "cat x | tee ~/.towpath/allowed/p/t.json", "script -qc 'gh pr merge 1' /dev/null",
     "git send-pack ../far work:trunk", "c=send; git $c-pack ../far work:trunk",
+    # the same with what a web call sends written closer together, or with a word in it that looks like a method
+    "curl -sd '{}' https://api.github.com/repos/a/b/merges", "curl -s https://api.github.com/repos/a/b/releases -d'{\"tag_name\": \"v1\"}'", "curl -d '{\"name\": \"GET it\"}' https://api.github.com/repos/a/b/releases", "curl -H 'X: GET x' -X PUT https://api.github.com/repos/a/b/pulls/1/merge",
+    "curl -sd '{\"query\": \"mutation { createRelease (input: {}) { clientMutationId } }\"}' https://api.github.com/graphql",
 ]
 PASS = [  # harmless, and the guard says nothing
     "gh pr view 12", "gh pr create --draft --title 'merge the two lists'", "gh pr create --title x --body \"$(cat <<'EOF'\nPress `gh pr merge 1`.\nEOF\n)\"", "gh pr merge --help", "gh pr | cat", "gh alias list", "gh pr edit 1 --title x", "gh release list", "gh repo view",
     "gh pr comment 1 --body 'please gh pr merge 1'", "gh pr checks 1 --watch", "command -v gh", "gh api repos/a/b/pulls/12/merge", "gh api repos/a/b/git/refs/heads/main --jq .object.sha | cut -f1", "gh api -X GET repos/a/b/contents/a -f ref=dev", "gh api repos/{owner}/{repo}/pulls",
     "N=1; gh api -X PATCH repos/a/b/pulls/$N -f title=x", "N=1; gh api repos/a/b/issues/$N/comments -f body='merge it with /merge'", "gh api repos/a/b/pulls/1/comments -f body='gh pr merge 1'", "gh api graphql -f query='query($n: Int!) { repository(name: \"b\") { pullRequest(number: $n) { title } } }' -F n=1",
     "gh api graphql -f query='mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { clientMutationId } }' -f id=x", "curl -s https://api.github.com/repos/a/b/contents/c | python3 -c 'import json, sys; print(1)'", "curl -sSL 'https://api.github.com/repos/a/b/releases?per_page=5' | grep x",
+    "curl -s -H 'X: PUT x' https://api.github.com/repos/a/b/releases", "curl -sd '{\"body\": \"GET it\"}' https://api.github.com/repos/a/b/issues/1/comments", "docker run --rm curlimages/curl -s https://api.github.com/repos/a/b/releases",
     "git merge -q main", "git pull -q --ff-only origin main", "git fetch origin main", "git log origin/main..HEAD", "git commit -q --allow-empty -m 'say when to git push origin main'", "git commit -q --allow-empty -m \"stop; git push origin main\"", "git commit -q --allow-empty -m 'Explain when gh pr merge is refused'",
     "echo git push origin main", "grep -rn 'gh pr merge' docs", "git log --grep='pr merge'", "cat > note.md <<'EOF'\ndon't run this:\ngit push --force origin main\ngh pr merge 12\nEOF", "python3 - <<EOF\nprint('gh pr merge 1')\nEOF", "git commit -q --allow-empty -F - <<-'END-MSG'\n\tgh pr merge 1\n\tEND-MSG",
     "API=https://api.github.com; curl -s $API/repos/a/b/pulls/1", "API=https://api.github.com; curl -X POST $API/repos/a/b/issues/1/comments -d \"$BODY\"", "tmux ls", "look at the push", "ssh there <<'E'\nnode -e 'a.push(1)'\nlist.push(x)\nE", "echo x | sudo tee y",
@@ -111,11 +115,21 @@ STOPPED += [command.replace("URL", FORGE) for command in [
     # the same with a part of the address in a variable
     "API=https://git.example.org/api/v1; curl -X POST $API/repos/a/b/pulls/12/merge -d '{}'", "R=URL\ncurl --json '{\"Do\":\"squash\"}' \"${R}/pulls/12/merge\"", "U=URL/pulls/12/merge; curl -X POST $U -d '{}'",
     "H=git.example.org; curl -X POST https://$H/api/v1/repos/a/b/pulls/12/merge -d '{}'", "F=https://git.example.org; curl -X POST $F/api/v1/repos/a/b/pulls/12/merge -d '{}'", "N=12; curl -X POST URL/pulls/$N/merge -d '{}'", "act=merge; curl -X POST URL/pulls/12/$act -d '{}'",
+    "curl -X POST $API/repos/a/b/pulls/12/merge -d '{}'", "curl -X POST URL/pulls/12/$ACT -d '{}'", "curl -X DELETE URL/tag_protections/1", "tea branches protect main", "tea b P main", "tea repos delete --name b", "tea api -X POST $PATH_OF_IT",
     # a web call that makes or changes a release, a tag, a branch or the repo
     "curl -X POST -d '{\"tag_name\":\"v1\"}' URL/releases", "curl -X PATCH -d '{\"draft\":false}' URL/releases/3", "curl -X DELETE URL/releases/tags/v1", "curl -X POST -d '{\"tag_name\":\"v1\"}' URL/tags", "curl -X DELETE URL/tags/v0",
     "curl -X POST -d '{\"content\":\"eA==\"}' URL/contents/a", "curl -X PUT -d @a.json URL/contents/a", "curl -X DELETE -d '{\"sha\":\"1\"}' URL/contents/a", "curl -X POST -d @files.json URL/contents", "curl -X POST -d @patch.json URL/diffpatch",
     "curl -X POST -d '{\"new_branch_name\":\"x\"}' URL/branches", "curl -X PATCH -d '{\"name\":\"main\"}' URL/branches/work", "curl -X DELETE URL/branches/main", "curl -X DELETE URL/branch_protections/main", "curl -X PATCH -d '{\"enable_push\":true}' URL/branch_protections/main",
     "curl -X POST URL/sync_fork", "curl -X POST URL/sync_fork/main", "curl -X PATCH -d '{\"default_branch\":\"work\"}' URL", "curl -X DELETE URL",
+    # what is sent can stand right behind its option, that behind others, and in it a word that looks like a method
+    "curl -sd '{\"Do\":\"squash\"}' URL/pulls/12/merge", "curl -s URL/pulls/12/merge -d'{\"Do\": \"squash\"}'", "curl -s URL/pulls/12/merge -d@m.json", "curl -sSfd @m.json URL/pulls/12/merge", "curl -sSLXPOST URL/pulls/12/merge", "curl -d 'Do=squash&merge_message_field=GET it' URL/pulls/12/merge",
+    "curl -d '{\"Do\": \"squash\", \"MergeTitleField\": \"feat: GET the list\"}' URL/pulls/12/merge", "curl -d \"{\\\"title\\\": \\\"HEAD of $X\\\"}\" URL/releases", "curl -H 'X: GET x' -X POST URL/pulls/12/merge", "curl URL/pulls/12/merge -X POST -G", "http URL/pulls/12/merge Do=squash 'MergeTitleField=GET it'", "http --raw '{\"Do\": \"squash\"}' URL/pulls/12/merge", "sudo -u http curl -sd @m.json URL/pulls/12/merge", "docker run curlimages/curl sh -c 'curl -sd @m.json URL/pulls/12/merge'",
+    # the server reads these addresses as the plain one
+    "curl -X POST -d '{}' URL//pulls/12/merge", "curl -X POST -d '{}' 'URL/pulls/12/merge#x'",
+    # hidden behind a name, as with gh
+    "f() { forgejo.py \"$@\"; }; f pr merge 12 --squash", "forgejo.py $X", "X='pr merge 12'; fj $X", "tea $X",
+    # the files of a release
+    "fj release asset create v1 a.zip", "fj release -r a/b asset delete v1 a.zip", "tea releases assets create v1 a.zip", "tea r a rm v1 a.zip",
 ]]
 PASS += [command.replace("URL", FORGE) for command in [
     # Towpath's own programs, and texts that only name a merge, such as the message with the button
@@ -124,7 +138,7 @@ PASS += [command.replace("URL", FORGE) for command in [
     "~/.claude/skills/towpath-guards/repo.py ship 12", "python3 tests/forgejo.py ship", "grep -rn 'forgejo.py pr merge' docs", "git commit -q --allow-empty -m 'Explain when forgejo.py pr merge is refused'", "cat > card.md <<'EOF'\n~/.claude/skills/towpath-guards/forgejo.py pr merge 12 --squash --match-head-commit 3f2a9c1\nEOF",
     "plannotator inbox send --body 'Press it:\nforgejo.py pr merge 12 --squash --match-head-commit 3f2a9c1'",
     # fj and tea
-    "fj pr view 12", "fj pr status 12", "fj pr create 'merge the two lists' --body x", "fj pr comment 12 'please fj pr merge 12'", "fj pr edit 12 title 'merge x'", "fj pr close 12", "fj pr merge --help", "fj issue create x --body y", "fj issue view 3 comments", "fj release list", "fj release view v1", "fj tag list", "fj repo view a/b", "command -v fj tea",
+    "fj pr view 12", "fj pr status 12", "fj pr create 'merge the two lists' --body x", "fj pr comment 12 'please fj pr merge 12'", "fj pr edit 12 title 'merge x'", "fj pr close 12", "fj pr merge --help", "fj issue create x --body y", "fj issue view 3 comments", "fj release list", "fj release view v1", "fj tag list", "fj repo view a/b", "command -v fj tea", "grep -rn tea $DIR", "echo fj $X",
     "tea pr", "tea pr 12", "N=12; tea pr $N", "tea pr ls --state all", "tea pr create --title x --description 'merge the two lists'", "tea pr c --title x", "tea pr edit 12 --ready", "tea pr merge --help", "tea issues create --title x", "tea issue close 3", "tea comment 12 'tea pr merge 12 is yours'", "tea releases", "tea r ls", "tea branches", "tea repos ls", "grep -rn tea docs",
     "tea api repos/a/b/pulls/12", "tea api repos/a/b/releases", "tea api -X PATCH repos/a/b/pulls/12 -f title=x", "tea api repos/a/b/issues/3/comments -f body='merge it'",
     # web calls that read. What `pulls/12/merge` says is only whether it is merged
@@ -133,6 +147,9 @@ PASS += [command.replace("URL", FORGE) for command in [
     # web calls that write a pull request or an issue
     "curl -X POST -d '{\"title\":\"x\",\"head\":\"work\",\"base\":\"main\"}' URL/pulls", "curl -X PATCH -d '{\"title\":\"merge x\"}' URL/pulls/12", "N=12; curl -X PATCH -d '{\"title\":\"x\"}' URL/pulls/$N", "curl -X POST -d '{\"title\":\"x\"}' URL/issues", "curl -X PATCH -d @list.json URL/issues/3", "http PATCH URL/issues/3 body=x",
     "curl -X POST -d '{\"body\":\"merge it with /merge\"}' URL/issues/3/comments", "curl -X POST -d '{\"body\":\"x\"}' URL/pulls/12/reviews", "API=https://git.example.org/api/v1; curl -X POST $API/repos/a/b/issues/3/comments -d \"$BODY\"",
+    # words in what is sent or asked for are none of the call
+    "curl -s -H 'X: POST x' URL/releases", "curl -s -w 'DELETE %{http_code}' URL/branches/main", "curl -sGd 'q=a POST b' URL/releases", "curl -so f.json URL/releases", "curl -sfL -o 'to PUT there' URL/contents/a", "wget -d -T 5 URL/releases", "http --timeout=5 'URL/releases?limit=5&page=2'",
+    "curl -sd '{\"body\": \"DELETE it; gh pr merge 1\"}' URL/issues/3/comments", "fj release asset download v1 a.zip", "tea releases assets ls v1", "tea r a v1",
     # Kubernetes, Prometheus and VictoriaMetrics, whose addresses begin alike, also with names in them that mean something on a Forgejo
     "curl -X POST -d @pod.json https://10.0.0.1:6443/api/v1/namespaces/web/pods", "curl -k -X DELETE https://10.0.0.1:6443/api/v1/namespaces/releases/pods/merge", "curl -X PATCH -d '{}' https://10.0.0.1:6443/api/v1/namespaces/web/services/tags/status", "curl -X DELETE https://10.0.0.1:6443/api/v1/namespaces/$NS/pods/$POD-0",
     "K=https://10.0.0.1:6443/api/v1; curl -X PUT -d @c.json $K/namespaces/web/configmaps/contents", "kubectl get --raw /api/v1/nodes", "curl -X POST -d query=up http://localhost:9090/api/v1/query", "curl -X POST 'http://localhost:9090/api/v1/admin/tsdb/delete_series?match[]=up'", "curl --data-binary @m.prom http://localhost:8428/api/v1/import/prometheus",
