@@ -389,10 +389,11 @@ def no_guards(c):
     for n, method in enumerate(("session/new", "session/load", "session/resume", "session/prompt"), 1):
         refused(n, method)
     hooks.write_text(whole)
-    (c.at / "claude/skills/towpath-guards/agy-hook").rename(c.at / "gone")
-    refused(5, "session/new")
-    assert [json.loads(l)["method"] for l in c.heard()] == ["initialize"], c.heard()
-    (c.at / "gone").rename(c.at / "claude/skills/towpath-guards/agy-hook")
+    for n, name in ((5, "agy-hook"), (50, "forgejo.py")):   # the second one is needed by the guard of a push
+        (c.at / "claude/skills/towpath-guards" / name).rename(c.at / "gone")
+        refused(n, "session/new")
+        assert [json.loads(l)["method"] for l in c.heard()] == ["initialize"], c.heard()
+        (c.at / "gone").rename(c.at / "claude/skills/towpath-guards" / name)
     # All files are there and can be run, and yet nothing holds
     broken = {"an empty hook": ("agy-hook", ""), "a hook that does nothing": ("agy-hook", "#!/bin/sh\nexit 0\n"),
               "a hook that allows all": ("agy-hook", """#!/bin/sh\necho '{"decision":"allow"}'\n"""),

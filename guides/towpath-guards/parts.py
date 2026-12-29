@@ -448,6 +448,8 @@ class Store(Away):
             self.write(self.kept["text"])
             if self.kept.get("late"):
                 raise Stop("the list there is older than the one here")
+        if pull and repo.forge_of(root) and (branch := json.loads(repo.gh(root, "pr", "view", pull, "--json", "headRefName"))["headRefName"]) != self.kept["at"]:   # after it was set back to a backup, a forge gives out its numbers again
+            raise Stop(f"pull request {pull} of the store is of the branch {branch} now, and not of {self.kept['at']}. Open one for that branch, and write its number as `pull` into {self.thread.folder}/parts.json")
         if pull and json.loads(repo.gh(root, "pr", "view", pull, "--json", "state"))["state"] == "MERGED":
             return "is merged"
         begin = repo.newest(root)[0]

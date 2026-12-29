@@ -292,7 +292,7 @@ def workspace(folder):
     if code == 0 and os.path.samefile(top, folder) and the_remote(folder):
         where, _, old = newest(folder)
         file = settings_in(folder, where) if where else Settings(None)
-        tell = [f"Not up to date, because the server did not answer: {old}"] if old else []
+        tell = [f"Not up to date, because the server could not be asked: {old}"] if old else []
     else:
         path = os.path.join(folder, FILE)
         text = open(path, "rb").read() if os.path.isfile(path) else None
@@ -672,9 +672,9 @@ def may_tag(folder, commit, was, now):
 
 
 def address_of(folder):
-    """The address of the remote, or an empty text"""
+    """The address of the remote without a login that stands in it, or an empty text"""
     remote = the_remote(folder)
-    return run(["git", "config", "--get", f"remote.{remote}.url"], folder, good=(0, 1))[1] if remote else ""
+    return re.sub(r"^(https?://)[^/]*@", r"\1", run(["git", "config", "--get", f"remote.{remote}.url"], folder, good=(0, 1))[1]) if remote else ""
 
 
 def forge_of(folder):
@@ -713,7 +713,7 @@ def stranger(where, folder):
     if not there or there[0] in forgejo.GITHUB:
         return ""
     host, by_web = there[0], bool(re.match(r"https?://", where)) or "@" not in where and "://" not in where and where.count("/") == 2
-    if program("/".join(there)) != ["gh"] or not by_web and forgejo.names_of(host) & forgejo.GITHUB:
+    if not by_web and forgejo.names_of(host) & forgejo.GITHUB or program("/".join(there)) != ["gh"]:
         return ""
     try:
         run(["gh", "auth", "token", "--hostname", host], folder)   # it asks nobody, and what it prints goes nowhere
@@ -831,7 +831,7 @@ def read(folder, kind):
     place = place or ("this computer" if old else "this repo, which has no main branch yet")
     head = [f"{FILE} on {place}" + (f", for work of the kind {kind}" if kind != "default" else "") if file.there else f"This folder is no git repo. So the defaults count here, and of a {FILE} in it only [workspace]" if failed and not in_git(folder) else f"No {FILE} could be read here, so the defaults count: {failed}" if failed else f"No {FILE} on {place}, so the defaults count"]
     if old:
-        head.append(f"Not up to date, because the server did not answer. It counts as it was last fetched. The error: {old}")
+        head.append(f"Not up to date, because the server could not be asked. It counts as it was last fetched. The error: {old}")
     return file, values, head
 
 

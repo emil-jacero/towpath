@@ -128,9 +128,17 @@ def home(address):
     An address for SSH can have another name than the forge. Then each forge is asked whether it has the repo and calls that address
     its own. When one gives no answer, nobody can say, and that is an error: a guess would send the work to another server."""
     there = place(address)
-    if not there or there[0] in GITHUB or not (known := logins()):
+    if not there or there[0] in GITHUB:
         return None
     host, repo = there
+    try:
+        known = logins()
+    except Wrong:
+        if re.match(r"https?://", address) or not names_of(host) & GITHUB:
+            raise
+        return None
+    if not known:
+        return None
     if host in known:
         return there
     if re.match(r"https?://", address) or (names := names_of(host)) & GITHUB:
@@ -170,6 +178,8 @@ def ask(at, token, method, path, body=None):
         def redirect_request(self, request, answer, code, words, headers, to):
             if urlsplit(to)[:2] != urlsplit(at)[:2]:
                 raise Refused(code, f"{host} points to another address, {urlsplit(to).netloc}, and the login does not go there")
+            if method != "GET":   # it would go on as a question, and change nothing
+                raise Refused(code, f"{host} points to another address, {urlsplit(to).path}")
             return super().redirect_request(request, answer, code, words, headers, to)
 
     host = urlsplit(at).netloc
@@ -177,7 +187,7 @@ def ask(at, token, method, path, body=None):
     question = urllib.request.Request(f"{at}/api/v1{path}", None if body is None else json.dumps(body).encode(), {"Authorization": f"token {token}", "Content-Type": "application/json"}, method=method)
     web = urllib.request.build_opener(Stay, *([urllib.request.ProxyHandler({})] if at.startswith("http:") else []))
     try:
-        with web.open(question, timeout=30) as answer:
+        with web.open(question, timeout=15 if method == "GET" else 30) as answer:   # a merge asks up to twice after it, and repo.py waits 60 seconds for all
             text = answer.read()
     except urllib.error.HTTPError as e:
         try:
@@ -225,6 +235,8 @@ class Forge:
                 raise Refused(e.code, f"{self.repo} has another name on {self.host} now. Change the address of the remote") from None
             if e.code == 404 and not path:
                 raise Refused(404, f"{self.host} has no repo {self.repo}, or the login of this computer may not see it") from None
+            if e.code == 404:
+                self.call("GET")   # says it, when it is the repo that is not there
             raise
 
     def all(self, path, within=None, **more):
@@ -244,8 +256,7 @@ class Forge:
         try:
             found = self.call("GET", f"/{kind}/{n}")
         except Refused as e:
-            if e.code == 404:
-                self.call("GET")   # says it, when it is the repo that is not there
+            if e.code == 404 and "has no repo" not in str(e):
                 raise Refused(404, f"{self.repo} has no {what} {n} on {self.host}") from None
             raise
         if kind == "issues" and found.get("pull_request"):   # the two share their numbers
@@ -257,7 +268,7 @@ class Forge:
         p = self.raw(n)
         is_open = p["state"] == "open"
         for _ in range(20):   # right after a push the forge still works out whether it can be merged
-            if "mergeStateStatus" not in fields or not is_open or p["mergeable"]:
+            if "mergeStateStatus" not in fields or not is_open or p["mergeable"] or p["draft"]:
                 break
             time.sleep(0.25)
             p = self.raw(n)
@@ -268,7 +279,7 @@ class Forge:
         if {"statusCheckRollup", "mergeStateStatus"} & set(fields):
             checks = [{"name": c["context"], "state": c["status"].upper()} for c in self.all(f"/commits/{head}/status", "statuses")]
             out["statusCheckRollup"] = checks
-            out["mergeStateStatus"] = "DIRTY" if not p["mergeable"] else "UNSTABLE" if failed(checks) else "CLEAN"
+            out["mergeStateStatus"] = "DRAFT" if p["draft"] else "DIRTY" if not p["mergeable"] else "UNSTABLE" if failed(checks) else "CLEAN"
         if "commits" in fields:
             out["commits"] = [{"oid": c["sha"], "authors": [{"login": (c.get("author") or {}).get("login"), "email": c["commit"]["author"]["email"]}]} for c in self.all(f"/pulls/{n}/commits")]
         return out
@@ -280,12 +291,14 @@ class Forge:
             pull = look()
         except Silent as e:
             raise Silent(f"{e.why}. Nothing was merged") from None
-        if pull["state"] == "MERGED" and pull["headRefOid"] == commit:
-            return f"Pull request {n} was merged already, in the version {commit}, as {pull['mergeCommit']['oid']}"
+        already = lambda: pull["state"] == "MERGED" and pull["headRefOid"] == commit and f"Pull request {n} was merged already, in the version {commit}, as {pull['mergeCommit']['oid']}"
+        if already():
+            return already()
         why = f"it is {pull['state'].lower()}" if pull["state"] != "OPEN" else "it is still a draft" if pull["isDraft"] else \
             f"it stands at {pull['headRefOid']}, and not at {commit}" if pull["headRefOid"] != commit else \
             f"these checks did not end well: {', '.join(failed(pull['statusCheckRollup']))}" if failed(pull["statusCheckRollup"]) else \
-            "it does not fit onto the main branch as that is now" if pull["mergeStateStatus"] == "DIRTY" else None
+            "it does not fit onto the main branch as that is now" if pull["mergeStateStatus"] == "DIRTY" else \
+            f"{pull['baseRefName']} has work that it does not have, and this repo takes only what comes after that. Take it in, check it again, and have it approved again" if way == "fast-forward-only" and self.went_on(n) else None
         if why:
             raise Wrong(f"Not merged: {why}")
         lost, tries = None, 20
@@ -296,17 +309,37 @@ class Forge:
             except Refused as e:
                 tries -= 1
                 if "try again later" not in str(e) or not tries:   # it says that after another merge, while it looks at all open ones anew
-                    raise Refused(e.code, f"Not merged: {e}") from None
+                    with contextlib.suppress(Wrong):
+                        pull = look()   # another press can have been faster
+                    if already():
+                        return already()
+                    raise Refused(e.code, f"Not merged: {e}. The page of the pull request shows what it waits for: {pull['url']}" if e.code == 405 else f"Not merged: {e}") from None
                 time.sleep(0.5)
             except Silent as e:   # it can have done it all the same
                 lost, tries = e, 0
-        try:
-            pull = look()
-        except Wrong as e:
-            raise Silent(f"{getattr(lost or e, 'why', e)}. Whether pull request {n} was merged is not known. Look at {pull['url']}") from None
-        if pull["state"] != "MERGED":
-            raise Wrong(f"Not merged: {lost or f'{self.host} took the merge, and has not done it'}")
+        for _ in range(10 if lost else 1):   # what stands before the forge can give up while the forge still merges
+            try:
+                pull = look()
+            except Wrong as e:
+                raise Silent(f"{getattr(lost or e, 'why', e)}. Whether pull request {n} was merged is not known. Look at {pull['url']}") from None
+            if pull["state"] == "MERGED":
+                break
+            time.sleep(0.5)
+        else:
+            raise Wrong(f"{lost.why if lost else f'{self.host} took the merge, and has not done it'}. Pull request {n} is not merged up to now: {pull['url']}. The same command again merges it once at most")
         return f"Merged: pull request {n} in the version {pull['headRefOid']}, as {pull['mergeCommit']['oid']}"
+
+    def went_on(self, n):
+        """Whether the branch that a pull request goes to has work that this one does not have"""
+        p = self.raw(n)
+        return self.call("GET", f"/branches/{quote(p['base']['ref'], safe='')}")["commit"]["id"] != p["merge_base"]
+
+    def make(self, path, new):
+        """Something new. Gives back its address"""
+        try:
+            return self.call("POST", path, new)["html_url"]
+        except Silent as e:
+            raise Silent(f"{e.why}. Whether it was made is not known. Look there before you do it again") from None
 
 
 def plain(p):
@@ -362,6 +395,15 @@ def may(at, token):
     return [right for right, change in RIGHTS.items() if not has(at, token, *change)], more
 
 
+def owned(at, token):
+    """A repo whose settings this account may change, or None when none is seen. That of the agents may only write into the repos"""
+    try:
+        found = ask(at, token, "GET", "/repos/search?limit=50")["data"]
+    except (Refused, KeyError, TypeError):   # only a warning hangs on it
+        return None
+    return next((r["full_name"] for r in found or [] if (r.get("permissions") or {}).get("admin")), None)
+
+
 def bare(address):
     """The host in an address, also when it is only that"""
     return address.rpartition("://")[2].strip("/").lower().removesuffix(":443")
@@ -371,7 +413,7 @@ def host_of(text):
     """(https or http, host) of what somebody typed as a host"""
     way, name = text.rpartition("://")[0], bare(text)
     if way not in ("", "https", "http") or not re.fullmatch(r"[\w.-]+(:\d+)?", name):
-        raise Wrong(f"{text} is no host, such as git.example.org")
+        raise Wrong(f"{text.rpartition('@')[2]} is no host, such as git.example.org")   # a login can stand before the @
     return way or ("http" if near(name) else "https"), name
 
 
@@ -388,7 +430,7 @@ def new_login(text):
     if not TOKEN.fullmatch(token):
         raise Wrong(f"{'that is no token' if token else 'no token came'}. Nothing has changed")
     try:
-        lacks, more = may(at, token)
+        (lacks, more), its_own = may(at, token), owned(at, token)
     except Silent as e:
         raise Silent(f"{e.why}. Nothing has changed") from None
     except Wrong as e:
@@ -403,6 +445,8 @@ def new_login(text):
     print(f"{name} knows this login. git, Towpath and the Inbox use it from now on. It has the rights {' and '.join(RIGHTS)}")
     if more:
         print(f"It also has {' and '.join(more)}. That is more than Towpath needs, and each agent can use it. Better make a token with the two rights alone, and call this again")
+    if its_own:
+        print(f"Its account may change the settings of repos there, such as {its_own}, and with this login each agent may too, also those that protect the main branch. When that is your own account, make a token as the account of the agents, and call this again")
 
 
 def forget(text):
@@ -511,11 +555,14 @@ def forget_git(host=None):
 
 
 def for_git(word):
-    """git hands in what it needs, line by line. It keeps nothing here, and forgets nothing either"""
+    """git hands in what it needs, line by line. It keeps nothing here, and forgets nothing either. `erase` comes when the forge did not take the login"""
     wants = dict(line.split("=", 1) for line in sys.stdin.read().splitlines() if "=" in line)
     known = logins().get(wants.get("host", "").lower().removesuffix(":443"))
     if word == "get" and known and urlsplit(known[0]).scheme == wants.get("protocol"):
         print(f"username=towpath\npassword={known[1]}")
+    if word == "erase" and known and wants.get("password") == known[1]:
+        host = bare(known[0])
+        print(f"{host} does not know the login of this computer. `towpath login {host}` takes a new one", file=sys.stderr)
 
 
 # ---- what is typed
@@ -659,7 +706,7 @@ def on_issue(forge, n, o):
         new = new_text(o)
         if len(new) < 2 or not new["title"].strip():
             raise Wrong("an issue needs --title, and --body or --body-file")
-        return print(forge.call("POST", "/issues", new)["html_url"])
+        return print(forge.make("/issues", new))
     forge.raw(n, "issues")
     new = {"state": "closed"} if o.act == "close" else new_text(o)
     if not new:
@@ -671,7 +718,10 @@ def main(words):
     o = typed(words)
     if o.group == "auth":
         return on_login(o)
-    forge, n = which(o)
+    try:
+        forge, n = which(o)
+    except Silent as e:
+        raise Silent(f"{e.why}. Nothing was merged") if o.act == "merge" else e from None
     if o.group == "issue":
         return on_issue(forge, n, o)
     if o.act in ("edit", "ready", "close"):
@@ -693,9 +743,11 @@ def main(words):
         if o.draft:
             new["title"] = "WIP: " + DRAFT.sub("", new["title"])
         try:
-            print(forge.call("POST", "/pulls", new)["html_url"])
+            print(forge.make("/pulls", new))
         except Refused as e:
-            if e.code != 404:
+            if e.code == 409 and (there := [p["html_url"] for p in forge.all("/pulls", state="open") if p["head"]["ref"] == new["head"]]):
+                raise Refused(409, f"the branch {new['head']} has an open pull request already: {', '.join(there)}") from None
+            if e.code != 404 or "has no repo" in str(e):
                 raise
             raise Refused(404, f"{forge.host} has no branch {new['head'] or '(this folder is on none)'} or no {new['base']} in {forge.repo}. Push it first") from None
     elif o.act == "edit":
