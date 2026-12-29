@@ -475,7 +475,7 @@ class Store(Away):
         root = self.root()
         try:
             seen = json.loads(repo.gh_repo(root, "visibility"))["visibility"].lower()
-            who = f"in a draft pull request to {repo.on_github(root)}. That repo is {seen}" + (", so everybody can read it" if seen == "public" else "")
+            who = f"in a draft pull request to {repo.repo_of(root)}. That repo is {seen}" + (", so everybody can read it" if seen == "public" else "")
         except (Stop, subprocess.TimeoutExpired):
             who = "on a branch of its own, without a pull request, because the store is not on GitHub"
         return f'a new entry "{self.name}" in the store {self.thread.kept["where"]}, {who}'
@@ -1782,7 +1782,7 @@ def way_of(project, head, number, by_file=False, person=False, later=False):
     pull = json.loads(repo.gh(project, "pr", "view", number, "--json", "headRefOid,isDraft"))
     if pull["headRefOid"] != head or pull["isDraft"]:
         raise Stop("its pull request is still a draft" if pull["isDraft"] else f"its pull request stands at {pull['headRefOid'][:12]}, and {head[:12]} was checked")
-    return "person", f"gh pr merge {number} -R {repo.on_github(project)} --{how} --match-head-commit {head}"
+    return "person", f"gh pr merge {number} -R {repo.repo_of(project)} --{how} --match-head-commit {head}"
 
 
 def bring_out(thread, only=None, approved=None, why=None, ship=True):
