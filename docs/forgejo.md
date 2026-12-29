@@ -70,7 +70,7 @@ flowchart LR
 - **An address for SSH can have another name than the forge.** Then Towpath asks each forge that it knows whether it has the repo and calls that address its own. When one does not answer, it says so, and does not guess. GitHub's own addresses are not asked about.
 - **The token stands in one file,** `~/.plannotator/config.json`, under `forgejoTokens`, because the Inbox reads it there. Only you can read the file from the first login on. The token goes to that address only, over `https` only, except to a forge on the computer itself, and it is taken out of everything that is printed. The copies of Plannotator's folder that an update makes hold none.
 - **Git gets it from the same place.** `towpath login` writes two lines for this address into your settings of git: an empty one, so that git asks nobody else, and one that names `forgejo.py`.
-- **A merge is looked at once more afterwards.** When its answer is lost, `forgejo.py` says which of the three it is: merged, not merged, or not known.
+- **A merge is looked at once more afterwards.** When its answer is lost, `forgejo.py` says which of the three it is: merged, not merged up to now, or not known.
 
 ## How it was tried
 

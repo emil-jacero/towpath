@@ -114,12 +114,12 @@ agy has one hook before a tool, in `~/.gemini/config/hooks.json`. [`agy-hook`](.
 - **The keeper, when a command names its folder in a variable,** such as `cd "$P" && git reset --hard`.
 - **An act hidden in a script file or in another language,** when it is not a push. Also a robot of the project that merges when it sees a label or a comment, and a release that starts by itself, such as `gh workflow run` or `npm publish`. Nor an alias of git that holds `--no-verify` already, or a merge by another program, such as `hub` or `glab`.
 - **A tool of an MCP server for a Forgejo** that writes a file or makes a release. One that merges is stopped on every server when `merge_pull_request` stands in its name, and `pull_request_write` of Gitea's own server does not say so.
-- **A web call whose options stand elsewhere:** in a variable, such as `curl $OPTIONS <address>`, in a function of the shell that hands them on, or, for `http` and `xh`, what comes through a pipe.
+- **A web call whose options stand elsewhere:** in a variable, such as `curl $OPTIONS <address>`, in a function of the shell that hands them on, or, for `http` and `xh`, what comes through a pipe. Also one call of `curl` that holds two requests, when the first one only reads: `curl -I <address> --next -d … <address>`.
 - **A session that may not read `~/.towpath/sessions`,** because its sandbox hides the home folder. Git finds no note there, and does not ask.
 - **What the person allowed a thread, against intent.** The record is an ordinary file in their home folder, and a program that writes it by another way than a command, or that cuts itself loose from its session and makes a terminal of its own, is not seen.
 - **In the copies:** files that git is told to ignore, projects without git, and folders outside the project in which the session stands.
 
-They also stop some harmless things: `git push --dry-run` to the main branch, a push to the main branch of a throwaway server or of the person's own fork, the first push of a new project, and a command that writes about a merge and also runs a shell, such as a commit about `gh pr merge` followed by `bash tests/run.sh`.
+They also stop some harmless things: `git push --dry-run` to the main branch, a push to the main branch of a throwaway server or of the person's own fork, the first push of a new project, and a command that writes about a merge and also runs a shell, such as a commit about `gh pr merge` followed by `bash tests/run.sh`. And a call of `tea` with an option whose value stands in a variable, such as `tea --limit $L pr ls`: with the value written out it goes through.
 
 **Two things reach the person as well.** A push to the main branch that they type with `!` in a session of Towpath is stopped, and so is one of a tag or over unseen work. And the Inbox keeps the variables of the session that started it. When that was a session of Towpath, the button of another agent for such a push is stopped too, unless it has the form that [Towpath's own buttons](../guides/towpath-forms/message.md#the-two-gates) have. `env -u GIT_CONFIG_COUNT` in front of the command lets it out.
 
@@ -156,3 +156,5 @@ Settings of git that somebody hands to Claude Code in the variables `GIT_CONFIG_
 - **`repo.py ship` was never used against the real GitHub.** One merge by an agent was tried there, in a private repo, before this program was written. The tests use a stand-in for `gh`.
 - **Taking a yes back.** `repo.py` has no command for it. `git update-ref -d <name of the note>` does it.
 - **How long the copies are kept.** They take little room, but nobody clears them yet.
+- **The files of a release at GitHub.** `gh release upload` and `gh release delete-asset` go through. On a Forgejo the same is stopped.
+- **Other changes to a repo by a web call** go through at both, such as a transfer to another owner, or a mirror that pushes elsewhere. The account of the agents has no right to these on [a Forgejo](forgejo.md) when it is no administrator of a repo.
