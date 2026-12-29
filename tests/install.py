@@ -3,7 +3,9 @@
 
 Needs Docker, Claude Code, gh and the network. Needs no agy: a small stand-in under that name is all the installer sees. Fetches Plannotator and its plugin several times. Nothing here may reach
 the person's own Plannotator: each home has a PATH of its own without it, and the last check looks whether all is as before.
+A Forgejo is a small stand-in here, on this computer. The login at a real one is tried in tests/forgejo.py.
 """
+import base64
 import hashlib
 import json
 import os
@@ -14,10 +16,13 @@ import shutil
 import signal
 import subprocess
 import sys
+import termios
 import urllib.error
 import time
 from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
@@ -33,6 +38,8 @@ REAL = Path.home()
 AGY_MIN = "1.6.4"  # the lowest agy that Towpath takes
 AGY = re.compile(r"\bagy\b|Antigravity")  # not the lower case `antigravity`, which may stand in the name of a folder
 MERGE = "gh pr merge 1 --squash"
+TOWPATH = REPO / "installer/towpath"
+SECRETS = []  # each token of these tests. No output may hold one
 
 # The homes take turns when they build, see BUILDS. The first build of an image in a run is a real one, and the others find it made:
 # if each home built it again, the last ones would wait for minutes.
@@ -85,10 +92,11 @@ class Home:
         self.settings.write_text(json.dumps(settings or {"theme": "dark", "env": {"KEEP": "ä 1"}, "last": [1, 2.50]}, indent=4, ensure_ascii=False))
         self.settings.chmod(0o600)
 
-    def run(self, *argv, **more):
-        done = subprocess.run([str(a) for a in argv], env=self.env, cwd=more.pop("cwd", self.at), text=True, stdin=subprocess.DEVNULL,
+    def run(self, *argv, give=None, **more):
+        done = subprocess.run([str(a) for a in argv], env=self.env, cwd=more.pop("cwd", self.at), text=True, **({"stdin": subprocess.DEVNULL} if give is None else {"input": give}),
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=170, **more)
         assert "command not found" not in done.stdout, done.stdout
+        assert not any(secret in done.stdout for secret in SECRETS), f"a token stands in what this says: {argv}"
         return done.returncode, done.stdout
 
     def install(self, *argv, repo=REPO):
@@ -118,6 +126,34 @@ class Home:
         os.close(ours)
         assert "command not found" not in said, said
         return process.wait(), said
+
+    def types(self, text, *argv):
+        """Runs a command in a terminal, and types a text at its question, once the screen shows nothing that is typed"""
+        ours, theirs = pty.openpty()
+        process = subprocess.Popen([str(a) for a in argv], env=self.env, cwd=self.at, stdin=theirs, stdout=theirs, stderr=theirs, start_new_session=True)
+        os.close(theirs)
+        said, typed = "", False
+        try:
+            while part := os.read(ours, 4096).decode(errors="replace"):
+                said += part
+                if not typed:
+                    until(lambda: not termios.tcgetattr(ours)[3] & termios.ECHO, 5, 0.05)
+                    os.write(ours, f"{text}\n".encode())
+                    typed = True
+        except OSError:  # so a terminal ends
+            pass
+        os.close(ours)
+        return process.wait(30), said
+
+    def notes(self, *tools):
+        """From now on each call of these programs is noted with its words, which every user of the computer can see. Gives back the file"""
+        file = self.tools.with_name("words")
+        for tool in tools:
+            real = (self.tools / tool).readlink()
+            (self.tools / tool).unlink()
+            (self.tools / tool).write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{file}"\nexec "{real}" "$@"\n')
+            (self.tools / tool).chmod(0o755)
+        return file
 
     def files(self, without=()):
         """Each file with its content, and each link with its target"""
@@ -851,6 +887,343 @@ def agy_unreadable():
         file.unlink()
 
 
+# ---- the login of a Forgejo
+
+PASSWORD = "of-marta"  # with which the person's own git goes to each forge
+OWN = """# mine, für alle
+[user]
+\tname = Marta   ; short
+[credential]
+\thelper = store
+[credential "https://github.com"]
+\thelper =
+\thelper = !gh auth git-credential
+[credential "https://git.example.org"]
+\tusername = marta
+[alias]
+\tst = status
+"""
+
+
+class Forge:
+    """A stand-in for a Forgejo, with the answers that a real one gave. It knows its tokens with their rights, and one repo that git reads with
+    a token or with the password of the person. `act` gives another answer, and None is no answer"""
+
+    def __init__(self):
+        self.tokens, self.asked, self.act, forge = {}, [], self.says, self
+
+        class Door(BaseHTTPRequestHandler):
+            def answer(self):
+                self.rfile.read(int(self.headers["Content-Length"] or 0))
+                way, _, given = (self.headers["Authorization"] or "").partition(" ")
+                if way.lower() == "basic":
+                    given = base64.b64decode(given).decode().partition(":")[2]
+                forge.asked.append((f"{self.command} {self.path}", given))
+                if got := forge.act(self.command, self.path, given):
+                    code, said, *more = got
+                    text = (said if isinstance(said, str) else json.dumps(said)).encode()
+                    self.send_response(code)
+                    for name, value in {"Content-Length": len(text), **dict(*more)}.items():
+                        self.send_header(name, str(value))
+                    self.end_headers()
+                    self.wfile.write(text)
+
+            def log_message(self, *_):
+                pass
+
+            do_GET = do_POST = do_PATCH = do_PUT = do_DELETE = do_CONNECT = answer
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Door)
+        self.host = f"127.0.0.1:{self.server.server_port}"
+        self.at = f"http://{self.host}"
+
+    def __enter__(self):
+        Thread(target=self.server.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *_):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def token(self, *rights):
+        """A new token of the agents' account"""
+        token = os.urandom(20).hex()
+        SECRETS.append(token)
+        self.tokens[token] = rights or ("write:repository", "write:issue")
+        return token
+
+    def says(self, method, path, given):
+        rights = self.tokens.get(given)
+        if path.startswith("/house/laundry.git/"):
+            if rights is None and given != PASSWORD:
+                return 401, "", {"WWW-Authenticate": 'Basic realm="Gitea"'}
+            return {"info/refs": (200, "1" * 40 + "\trefs/heads/main\n"), "HEAD": (200, "ref: refs/heads/main\n")}.get(path.split(".git/")[1].partition("?")[0], (404, ""))
+        if not path.startswith("/api/v1/"):
+            return 404, "<html>Not found</html>"
+        if rights is None:
+            return (401, {"message": f"access token does not exist [sha: {given}]"}) if given else (403, {"message": "Only signed in user is allowed to call APIs."})
+        first, *more = path.partition("?")[0].split("/")[3:]
+        if first == "version":
+            return 200, {"version": "15.0.15+gitea-1.22.0"}
+        about = "issue" if first == "repos" and more[2:3] == ["issues"] else {"repos": "repository", "orgs": "organization", "users": "user", "packages": "package"}.get(first, first)
+        if not {f"write:{about}", f"read:{about}" if method == "GET" else ""} & set(rights):
+            return 403, {"message": f"token does not have at least one of required scope(s): [{'read' if method == 'GET' else 'write'}:{about}]"}
+        if first == "repos" and more == ["search"]:
+            return 200, {"ok": True, "data": []}
+        return 404, {"message": "GetUserByName", "errors": [f"user redirect does not exist [name: {more[0] if more else ''}]"]}
+
+    def read_by(self, home):
+        """As whom git reads the repo of this forge. When it cannot, what it says"""
+        code, said = home.run("git", "ls-remote", f"{self.at}/house/laundry.git")
+        assert not re.search("not found|No such file", said), f"git looks for a program that is not there: {said}"
+        return said if code else "marta" if self.asked[-1][1] == PASSWORD else "agents"
+
+
+def housed(name, *forges, own=True):
+    """A home with the guides and without Plannotator, which no login needs. `own`: the person has settings of git, and a password there for
+    each forge, and Plannotator has written its file, with the login of another forge that they put in by hand"""
+    home = Home(name)
+    home.env["GIT_TERMINAL_PROMPT"] = "0"
+    code, said = home.run(REPO / "installer/guides")
+    assert code == 0, said
+    if own:
+        SECRETS.append(another := os.urandom(20).hex())
+        (home.at / ".gitconfig").write_text(OWN)
+        (home.at / ".git-credentials").write_text("".join(f"{at.replace('//', f'//marta:{PASSWORD}@')}\n" for at in ("https://git.example.org", *(f.at for f in forges))))
+        (home.at / ".plannotator").mkdir()
+        (home.at / ".plannotator/config.json").write_text(json.dumps({"starAsk": {"answer": "ä"}, "forgejoTokens": {"https://git.example.org": another}, "last": [1, 2.5]}))
+        (home.at / ".plannotator/config.json").chmod(0o644)  # so Plannotator writes it
+    return home
+
+
+def of_git(home):
+    """The settings of git that a login writes to, as git reads them and as they stand there"""
+    file = home.at / ".gitconfig"
+    return (home.run("git", "config", "--global", "--list")[1].splitlines(), [line for line in file.read_text().splitlines() if line.strip()]) if file.exists() else ([], [])
+
+
+def held(home):
+    """What stands in Plannotator's file: the logins, and the rest"""
+    data = read(home.at / ".plannotator/config.json")
+    return data.pop("forgejoTokens", {}), data
+
+
+def bytes_of(home):
+    return [file.read_bytes() for file in (home.at / ".gitconfig", home.at / ".plannotator/config.json")]
+
+
+def holding(home, secret):
+    """The files of a home that hold a token"""
+    return {str(p.resolve().relative_to(home.at)) for p in home.at.rglob("*") if p.is_file() and secret.encode() in p.read_bytes()}
+
+
+def login():
+    """`towpath login` puts the token into one file, for this user alone. All else there and in git's settings stays, and is as before after `towpath logout`"""
+    def one(name):
+        with Forge() as forge:
+            home = housed(f"login-{name}", forge, own=name != "new")
+            file, mine = home.at / ".plannotator/config.json", home.at / ".gitconfig"
+            if name == "links":  # as somebody has them who keeps the settings of all computers in one folder
+                (home.at / "kept").mkdir()
+                for link in (file, mine):
+                    link.rename(home.at / "kept" / link.name)
+                    link.symlink_to(home.at / "kept" / link.name)
+            words, (listed, lines), (others, rest) = home.notes("python3", "git", "jq", "curl"), of_git(home), held(home)
+            before, seen = "", []
+            for token in (forge.token(), forge.token()):  # the second one takes the place of the first, as when the token of a computer is made anew
+                code, said = home.run(TOWPATH, "login", forge.host, give=token + "\n")
+                assert code == 0, f"{name}: {said}"
+                assert held(home) == (others | {forge.at: token}, rest), f"{name}: the token is not where Plannotator looks for it, or something else there has changed"
+                assert "write:repository" in said and "write:issue" in said, f"{name}: it does not say what the token may do: {said}"
+                assert (got := forge.read_by(home)) == "agents", f"{name}: git does not read as the agents: {got}"
+                assert holding(home, token) == {str(file.resolve().relative_to(home.at))}, f"{name}: the token stands in {holding(home, token)}"
+                assert not before or not holding(home, before), f"{name}: the token from before still stands in {holding(home, before)}"
+                assert file.stat().st_mode & 0o777 == 0o600, f"{name}: others can read the token: {file.stat().st_mode & 0o777:o}"
+                assert "forgejo.py" in words.read_text() and token not in words.read_text(), f"{name}: the token stood among the words of a program, where every user of the computer sees it"
+                now_listed, now_lines = of_git(home)
+                assert [line for line in now_lines if line in lines] == lines, f"{name}: lines of the person are gone, or in another order: {now_lines}"
+                assert all(line.startswith(f"credential.{forge.at}.") for line in now_listed if line not in listed), f"{name}: something else was written for git: {now_listed}"
+                seen.append(now_listed)
+                before = token
+            assert seen[0] == seen[1], f"{name}: the second login added to git's settings: {seen[1]}"
+            if others:
+                said = home.run("git", "credential", "fill", give="protocol=https\nhost=git.example.org\n\n")[1]
+                assert f"password={PASSWORD}" in said, f"git does not get the person's own password for another server: {said}"
+            assert (file.is_symlink(), mine.is_symlink()) == (name == "links",) * 2, f"{name}: a link is a file now"
+
+            code, said = home.run(TOWPATH, "logout", forge.host)
+            assert code == 0 and not holding(home, token), f"{name}: the token still stands in {holding(home, token)}: {said}"
+            assert held(home) == (others, rest) and file.stat().st_mode & 0o777 == 0o600, f"{name}: something else in Plannotator's file has changed"
+            assert of_git(home) == (listed, lines), f"{name}: git's settings are not as before: {of_git(home)}"
+            got = forge.read_by(home)
+            assert got == "marta" if others else "could not read Username" in got, f"{name}: git does not ask as before: {got}"
+            assert (file.is_symlink(), mine.is_symlink()) == (name == "links",) * 2, f"{name}: a link is a file now"
+
+    with ThreadPoolExecutor(3) as pool:
+        list(pool.map(one, ("new", "own", "links")))
+
+
+def login_typed():
+    """Somebody who types the token at the question of `towpath login` does not see it on the screen, and no answer changes nothing"""
+    with Forge() as forge:
+        home, token = housed("login-typed", forge), forge.token()
+        before = bytes_of(home)
+        code, said = home.types("", TOWPATH, "login", forge.host)
+        assert forge.host in said, f"it does not ask for the token of this forge: {said!r}"
+        assert code != 0 and bytes_of(home) == before, f"no token was typed, and it ended with {code}: {said}"
+        code, said = home.types(token, TOWPATH, "login", forge.host)
+        assert token not in said, "the token stands on the screen"
+        assert code == 0 and held(home)[0].get(forge.at) == token and forge.read_by(home) == "agents", said
+
+
+def login_refused():
+    """A login that does not work is not kept, the one from before stays, and it says why. A token goes to no other address, and to GitHub never"""
+    with Forge() as forge, Forge() as other:
+        home, good = housed("login-refused", forge, other), forge.token()
+        code, said = home.run(TOWPATH, "login", forge.host, give=good + "\n")
+        assert code == 0 and held(home)[0].get(forge.at) == good, f"there is no login, so this shows nothing: {said}"
+        before, new = bytes_of(home), forge.token()
+        other.tokens[new] = forge.tokens[new]
+        SECRETS.append(unknown := os.urandom(20).hex())
+
+        def no(why, says, *words, give=new + "\n", act=None):
+            forge.act, other.asked[:] = act or forge.says, []
+            code, said = home.run(*(words or (TOWPATH, "login", forge.host)), give=give)
+            assert code != 0 and bytes_of(home) == before, f"{why}: ended with {code}, and what was there has {'not ' if bytes_of(home) == before else ''}changed: {said}"
+            assert re.search(says, said), f"{why}: it does not say so: {said}"
+
+        no("the command before the pipe failed", r"(?i)\bno(thing| token)\b", "sh", "-c", f"false | '{TOWPATH}' login {forge.host}")
+        no("an empty line", r"(?i)\bno(thing| token)\b", give="\n")
+        no("two words", r"(?i)\btoken\b", give="to ken\n")
+        no("a token that the forge does not know", re.escape(forge.host), give=unknown + "\n")  # the forge repeats it
+        no("a token that may too little", "write:issue", give=forge.token("write:repository", "read:issue") + "\n")
+        no("no answer", f"{re.escape(forge.host)} does not answer", act=lambda *_: None)
+        no("a gateway that does not know the forge", re.escape(forge.host), act=lambda *_: (404, "404 page not found\n"))
+        no("another server that knows nothing", re.escape(forge.host), act=lambda *_: (404, {"error": "no route"}))
+        no("the forge points to another address", re.escape(forge.host), act=lambda method, path, given: (307, "", {"Location": other.at + path}))
+        assert new not in [given for _, given in other.asked], "the token went to the address that the forge points to"
+        home.env |= {"http_proxy": other.at, "https_proxy": other.at}  # so what goes to another computer arrives here
+        no("plain http to another computer", "https", TOWPATH, "login", "http://git.example.org")
+        assert not other.asked, f"it was asked over plain http: {[ask for ask, _ in other.asked]}"
+        no("GitHub", r"\bgh\b", TOWPATH, "login", "github.com")
+        assert not other.asked, f"GitHub was asked with the token of a Forgejo: {[ask for ask, _ in other.asked]}"
+        del home.env["http_proxy"], home.env["https_proxy"]
+        no("no host", "towpath login", TOWPATH, "login")
+        file = home.at / ".plannotator/config.json"
+        file.write_text('{"mine": ')
+        before, asked = bytes_of(home), len(forge.asked)
+        no("Plannotator's file cannot be read", "config.json", act=forge.says)
+        assert len(forge.asked) == asked, "it used the token before it looked whether it can keep it"
+        file.write_text(json.dumps({"forgejoTokens": {forge.at: good}}))
+        assert forge.read_by(home) == "agents", "the login from before does not work any more"
+
+
+def logout():
+    """`towpath logout` takes out this login and no other, also when the forge is gone, the login was taken out by hand, or it is called twice. What the person had for this address before is back"""
+    with Forge() as forge, Forge() as other:
+        home = housed("logout", other)
+        with (home.at / ".gitconfig").open("a") as mine:  # the person's own way to this forge
+            mine.write(f'[credential "{forge.at}"]\n\thelper = store --file={home.at}/by-hand\n\tusername = marta\n')
+        (home.at / "by-hand").write_text(f"{forge.at.replace('//', f'//marta:{PASSWORD}@')}\n")
+        assert (forge.read_by(home), other.read_by(home)) == ("marta", "marta"), "the person's own git does not work here, so this shows nothing"
+        git_before, (others, rest) = of_git(home), held(home)
+        for one in (forge, other):
+            code, said = home.run(TOWPATH, "login", one.host, give=one.token() + "\n")
+            assert code == 0 and one.read_by(home) == "agents", said
+        there = bytes_of(home)
+
+        code, said = home.run(TOWPATH, "logout")
+        assert code != 0 and "towpath logout" in said and bytes_of(home) == there, f"no host: {said}"
+        said = home.run(TOWPATH, "logout", "git.nobody.example")[1]
+        assert "git.nobody.example" in said and bytes_of(home) == there, f"a host without a login: {said}"
+
+        forge.act = lambda *_: None
+        code, said = home.run(TOWPATH, "logout", f"{forge.at}/")  # as the browser shows it
+        assert code == 0 and set(held(home)[0]) == {*others, other.at}, f"the forge is gone, and its login is not: {said}"
+        forge.act = forge.says
+        assert (got := forge.read_by(home)) == "marta", f"git does not go the person's own way to this forge again: {got}"
+        assert other.read_by(home) == "agents", "the other login went too"
+        there = bytes_of(home)
+        said = home.run(TOWPATH, "logout", forge.host)[1]
+        assert forge.host in said and bytes_of(home) == there, f"the second time: {said}"
+
+        file = home.at / ".plannotator/config.json"
+        file.write_text(json.dumps(rest | {"forgejoTokens": others}))  # by hand, and git still asks for the login
+        said = home.run(TOWPATH, "logout", other.host)[1]
+        assert (got := other.read_by(home)) == "marta", f"git still asks for a login that is gone: {got}: {said}"
+        assert of_git(home) == git_before and held(home) == (others, rest), f"not as before: {of_git(home)}"
+
+
+def login_and_remove():
+    """After `towpath remove` no setting of git names a program that is gone, also for a login that was taken out by hand. git goes as the person again"""
+    with Forge() as forge, Forge() as other:
+        home = housed("login-remove", forge, other)
+        before, (others, rest) = of_git(home), held(home)
+        for one in (forge, other):
+            code, said = home.run(TOWPATH, "login", one.host, give=one.token() + "\n")
+            assert code == 0 and one.read_by(home) == "agents", said
+        file = home.at / ".plannotator/config.json"
+        file.write_text(json.dumps(rest | {"forgejoTokens": others | {forge.at: held(home)[0][forge.at]}}))
+        code, said = home.run(TOWPATH, "remove", "--yes")
+        assert code == 0 and not (home.at / ".claude/skills/towpath-guards").exists(), said
+        assert of_git(home) == before, f"git's settings are not as before the login: {of_git(home)}"
+        assert (forge.read_by(home), other.read_by(home)) == ("marta", "marta")
+        now, still = held(home)
+        assert still == rest and now.items() >= others.items() and set(now) <= {*others, forge.at}, "something else in Plannotator's file has changed"
+
+
+def login_in_use():
+    """`towpath check` has one line for each login, and says when the forge does not know it, does not answer, or git does not use it. An install leaves it as it is, and a removal leaves a git that works"""
+    with Forge() as forge, Forge() as other:
+        home = Home("in-use", linked=True)
+        home.env["GIT_TERMINAL_PROMPT"] = "0"
+        (home.at / ".gitconfig").write_text(OWN)
+        (home.at / ".git-credentials").write_text("".join(f"{one.at.replace('//', f'//marta:{PASSWORD}@')}\n" for one in (forge, other)))
+
+        def check(one):
+            """How `towpath check` ends, the marks of its lines about a login, and all that it says"""
+            code, said = home.run("towpath", "check")
+            return code, [line.split()[0] for line in said.splitlines() if one.host in line and re.match(r"(ok|differs)\s", line)], said
+
+        try:
+            code, said = home.install("--yes")
+            assert code == 0, said
+            before, (_, rest) = of_git(home), held(home)
+            assert check(forge)[0] == 0, check(forge)[2]
+            for one in (forge, other):
+                code, said = home.run("towpath", "login", one.host, give=one.token() + "\n")
+                assert code == 0 and one.read_by(home) == "agents", said
+            for one in (forge, other):
+                code, marks, said = check(one)
+                assert (code, marks) == (0, ["ok"]), f"{one.host} is not one line that is ok: {said}"
+            assert home.run("towpath", "check", "--short") == (0, ""), home.run("towpath", "check", "--short")[1]
+            there = bytes_of(home)
+            code, said = home.install("--yes")
+            assert code == 0 and "Everything is as Towpath" in said and bytes_of(home) == there, said
+
+            known = dict(forge.tokens)
+            forge.tokens.clear()  # taken away on the page of the forge
+            code, marks, said = check(forge)
+            assert (code, marks) == (1, ["differs"]) and f"towpath login {forge.host}" in said and "does not answer" not in said, f"the forge does not know the login: {said}"
+            assert check(other)[1] == ["ok"], f"the other login: {check(other)[2]}"
+            forge.tokens, forge.act = known, lambda *_: None
+            _, marks, said = check(forge)
+            assert "ok" not in marks and [line for line in said.splitlines() if forge.host in line and "does not answer" in line], f"the forge does not answer: {said}"
+            forge.act = forge.says
+            home.run("git", "config", "--global", "--remove-section", f"credential.{forge.at}")
+            assert forge.read_by(home) == "marta"
+            code, marks, said = check(forge)
+            assert (code, marks) == (1, ["differs"]) and f"towpath login {forge.host}" in said, f"git does not use the login: {said}"
+            code, said = home.run("towpath", "login", forge.host, give=next(iter(known)) + "\n")
+            assert code == 0 and check(forge)[:2] == (0, ["ok"]) and bytes_of(home)[1] == there[1], said
+
+            code, said = home.run("towpath", "remove", "--yes")
+            assert code == 0 and of_git(home) == before and held(home)[1] == rest, f"not as before the login: {of_git(home)}: {said}"
+            assert (forge.read_by(home), other.read_by(home)) == ("marta", "marta")
+        finally:
+            home.end()
+
+
 def real_files():
     """Fingerprints of what the installer would change for the person who runs this test"""
     names = [".local/bin/plannotator", ".local/bin/towpath", ".config/gh/config.yml",
@@ -865,6 +1238,9 @@ def real_files():
     file = REAL / ".claude/settings.json"  # the same: only the entries that the installer sets
     held = json.loads(file.read_text()) if file.exists() else {}
     marks["settings"] = json.dumps([held.get("env"), held.get("extraKnownMarketplaces", {}).get("plannotator"), held.get("enabledPlugins", {}).get("plannotator@plannotator")])
+    asks = subprocess.run(["git", "config", "--global", "--get-regexp", "^credential"], capture_output=True).stdout  # the same: what a login sets. No token goes into a fingerprint
+    file = REAL / ".plannotator/config.json"
+    marks["logins"] = [hashlib.sha256(asks).hexdigest(), sorted(json.loads(file.read_text()).get("forgejoTokens", {})) if file.exists() else []]
     return marks | {"boxes": [(REAL / n).exists() for n in (".local/share/plannotator-container", ".local/share/towpath")], "inbox": own_inbox()}
 
 
@@ -878,7 +1254,8 @@ def untouched():
 
 
 CHECKS = [empty, older, newer, refused, moved_and_removed, updated, cut_off,
-          with_agy, without_agy, agy_later, agy_guard_gone, agy_own_entries, agy_own_inbox_entry, agy_unreadable]
+          with_agy, without_agy, agy_later, agy_guard_gone, agy_own_entries, agy_own_inbox_entry, agy_unreadable,
+          login, login_typed, login_refused, logout, login_and_remove, login_in_use]
 
 if __name__ == "__main__":
     wanted = sys.argv[1:]

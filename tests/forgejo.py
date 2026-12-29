@@ -43,6 +43,7 @@ from ships import MERGE  # noqa: E402
 
 GUARDS = REPO / "guides/towpath-guards"
 FORGEJO, TOWPATH, PARTS, ARCHIVE = (GUARDS / name for name in ("forgejo.py", "repo.py", "parts.py", "archive.py"))
+INSTALLER = REPO / "installer/towpath"   # the command `towpath`
 VERSION = os.environ.get("FORGEJO", "15.0.15")
 HOST = "127.0.0.1:3000"
 AT = f"http://{HOST}"
@@ -80,7 +81,8 @@ TEXT = 'The machines wash at night, für alle in the house. "Quiet" ones first.\
 TICKED = TEXT.replace("- [ ] 1.", "- [x] 1.")
 KEPT = {"starAsk": {"answer": "not-now"}}   # what Plannotator has written into its file before
 NOBODYS = "0" * 40   # a token that the forge does not know. It repeats it in its answer
-TOKEN = {}   # by account: marta is the person and owns the forge, `agents` is the account of all agents. Two more of `agents` have too few rights
+TOKEN = {}   # by account: marta is the person and owns the forge, `agents` is the account of all agents. Two more of `agents` have too few rights, and some too many
+TOO_MANY = ("write:organization", "write:user", "write:package")   # with the first an agent could make repos
 FORGE = {}   # the program, its folder, and the process while it runs
 SHIP = f"{TOWPATH} ship 1"
 YES = f"{TOWPATH} note approved --thread night HEAD"
@@ -164,6 +166,9 @@ def start(forgejo, folder):
             TOKEN[name] = token(name, rights)
         TOKEN["reads"] = token("agents", "read:repository,read:issue", "reads")
         TOKEN["no-issues"] = token("agents", "write:repository", "no-issues")
+        for right in TOO_MANY:
+            TOKEN[right] = token("agents", f"write:repository,write:issue,{right}", right.partition(":")[2])
+        TOKEN["all"] = token("agents", "all", "all")
         call("POST", "/orgs", {"username": "house", "visibility": "private"})
     except BaseException:
         FORGE["web"].kill()
@@ -175,12 +180,13 @@ class Between:
     what the forge says, and None is no answer. `tls`: it speaks https"""
 
     def __init__(self, act=lambda ask, send: send(), tls=False):
-        self.act, self.asked, between = act, [], self
+        self.act, self.asked, self.logins, between = act, [], [], self
 
         class Door(BaseHTTPRequestHandler):
             def answer(self):
                 body, ask = self.rfile.read(int(self.headers["Content-Length"] or 0)) or None, f"{self.command} {self.path}"
                 between.asked.append(ask)
+                between.logins += [login] if (login := self.headers["Authorization"]) else []
 
                 def send():
                     question = urllib.request.Request(AT + self.path, body, {name: self.headers[name] for name in ("Authorization", "Content-Type", "Content-Encoding") if self.headers[name]}, method=self.command)
@@ -193,8 +199,8 @@ class Between:
                 if got := between.act(ask, send):
                     code, text, *more = got
                     self.send_response(code)
-                    for name in ("Content-Type", "WWW-Authenticate") if more else ():   # git asks for both
-                        if more[0][name]:
+                    for name in ("Content-Type", "WWW-Authenticate", "Location") if more else ():   # git asks for the first two
+                        if more[0].get(name):
                             self.send_header(name, more[0][name])
                     self.send_header("Content-Length", str(len(text)))
                     self.end_headers()
@@ -322,6 +328,10 @@ class Laundry(Repo):
         """What this computer holds as its login, not by the program that is tried. None is no login"""
         self.config.write_text(json.dumps(KEPT | {"forgejoTokens": {at: token} if token else {}}))
         self.config.chmod(0o600)
+
+    def towpath(self):
+        """The guides and guards are in the home folder, as an install puts them there"""
+        subprocess.run([REPO / "installer/guides"], env=self.env, check=True)
 
     def through(self, door):
         """The clone knows the forge under the address of the server before it. git itself goes straight to the forge"""
@@ -821,8 +831,84 @@ def rights_at_login():
     with Laundry("rights", login=False) as l:
         for name, lacks in (("reads", {"write:repository", "write:issue"}), ("no-issues", {"write:issue"}), ("agents", set())):
             said = l.do(f"{FORGEJO} auth login --hostname {HOST}", give=TOKEN[name] + "\n", cwd=l.home, good=None if lacks else True)
-            named = {right for right in ("write:repository", "write:issue") for line in said.splitlines() if right in line and re.search("lack|miss|need|without", line)}
+            named = {right for right in ("write:repository", "write:issue") for line in said.splitlines() if right in line and re.search("lack|miss|without", line)}
             assert named == lacks, f"{name}: {named} and not {lacks}: {said}"
+
+
+def too_many():
+    """`towpath login` says what a token may do, and warns of each right that is too many, such as the one with which an agent could make repos. The token is taken all the same"""
+    with Laundry("too-many", login=False) as l:
+        l.towpath()
+        for name, more in (("agents", set()), *((right, {right}) for right in TOO_MANY), ("all", set(TOO_MANY))):
+            said = l.press(f"{INSTALLER} login {HOST} 2>&1", give=TOKEN[name] + "\n", cwd=l.home)
+            assert l.logins() == {AT: TOKEN[name]}, f"{name}: the token was not taken: {said}"
+            assert "write:repository" in said and "write:issue" in said, f"{name}: it does not say what the token may do: {said}"
+            assert (named := {right for right in TOO_MANY if right in said}) == more, f"{name}: {named} and not {more}: {said}"
+            assert not more or re.search(r"(?i)too (many|much)|more than|not need|n't need|only needs|needs only|warning", said), f"{name}: it names the right, and does not say that it is too many: {said}"
+
+
+def by_towpath():
+    """after `towpath login` git goes to the forge as the agents, `towpath check` says how the login is, and after `towpath logout` git goes as the person again"""
+    with Laundry("by-towpath", login=False) as l:
+        l.towpath()
+        call("POST", "/orgs/house/repos", {"name": "of-marta", "private": True, "auto_init": True, "default_branch": "main"})   # only she may see it
+        (l.home / ".git-credentials").write_text(f"http://marta:{TOKEN['marta']}@{HOST}\n")
+        l.press("git config --global credential.helper store", cwd=l.home)
+        hers, way_out = f"git ls-remote {AT}/house/of-marta.git", f"towpath login {HOST}"
+        l.press(hers, cwd=l.home)
+
+        def check():
+            """The marks of the lines of `towpath check` about this forge, and what it says. Nothing else of Towpath is installed here, so it ends with 1"""
+            said = l.press(f"{INSTALLER} check", good=False, cwd=l.home)
+            (l.home / "called").unlink(missing_ok=True)   # it asks gh whether its reports are off
+            return [line.split()[0] for line in said.splitlines() if HOST in line and re.match(r"(ok|differs)\s", line)], said
+
+        assert HOST not in (said := check()[1]), said
+        l.press(f"{INSTALLER} login {HOST}", give=TOKEN["agents"] + "\n", cwd=l.home)
+        assert l.logins() == {AT: TOKEN["agents"]}, l.logins()
+        l.do(f"git clone -q {AT}/house/{l.name}.git", cwd=l.home)
+        l.do("git switch -q -c night")
+        l.commit("one")
+        l.do("git push -q -u origin night")
+        assert call("GET", f"{l.repo}/branches/night")["commit"]["id"] == l.head(), "the push did not arrive"
+        l.press(hers, good=False)
+        assert check()[0] == ["ok"], f"not one line that is ok: {check()[1]}"
+        l.press(f"false | {INSTALLER} login {HOST}", good=False)   # what makes the token failed, and nothing came
+        assert l.logins() == {AT: TOKEN["agents"]}, l.logins()
+        l.login(NOBODYS)
+        marks, said = check()
+        assert marks == ["differs"] and way_out in said, f"the forge does not know the login: {said}"
+        l.login(TOKEN["agents"])
+
+        l.press(f"{INSTALLER} logout {HOST}")
+        assert not l.logins() and json.loads(l.config.read_text()).items() >= KEPT.items(), l.logins()
+        l.press(hers)
+        assert way_out in (said := l.do(f"{FORGEJO} pr list", good=False)), said
+        assert HOST not in (said := check()[1]), said
+
+
+def led_away():
+    """the login goes to no other address when the forge points there, and over plain http to no other computer"""
+    with Laundry("led-away") as l, Between() as door, Between() as other:
+        l.through(door)
+        l.open(TITLE)
+        head = l.head()
+        for code in (301, 302, 307, 308):
+            door.act = lambda ask, send: (code, b"", {"Location": other.at + ask.partition(" ")[2]})
+            for words in ("pr view 1 --json state", f"pr edit 1 --title x -R {door.host}/house/{l.name}", f"pr merge 1 --squash --match-head-commit {head}", f"auth login --hostname {door.host}"):
+                l.press(f"{FORGEJO} {words}", TOKEN["agents"] + "\n", good=False)
+        assert door.logins and not other.logins, f"the login went to another address: {other.asked}"
+        assert l.logins() == {door.at: TOKEN["agents"]} and l.pull()["title"] == TITLE and not l.pull()["merged"]
+
+        far = "http://git.example.org"
+        l.login(TOKEN["agents"], far)   # by hand
+        l.env |= {"http_proxy": other.at}   # so what goes to another computer arrives here
+        other.act = lambda *_: (401, b"", {"WWW-Authenticate": 'Basic realm="x"'})
+        l.press(f"git config --global credential.{far}.helper '!{FORGEJO} auth git-credential'")
+        for command in (f"{FORGEJO} pr view {far}/house/x/pulls/1 --json state", f"{FORGEJO} auth login --hostname {far}", f"git ls-remote {far}/house/x.git"):
+            said = l.press(command, TOKEN["agents"] + "\n", good=False)
+            assert "does not answer" not in said, f"it was tried over plain http: {command}: {said}"
+        assert other.asked and not other.logins, f"the login went over plain http, or git did not ask here and this shows nothing: {other.asked}"
 
 
 def unknown_words():
@@ -1457,7 +1543,7 @@ def whole_stopped():
 
 
 CHECKS = [refused, large_work, in_a_store, ways, the_list, another_version, imported, lost, login, login_by_hand, git_uses_it, git_asks, settings, draft, text, ready, ship, whole, at_github,   # the long ones first
-          meanwhile, busy, no_answer, logins, rights_at_login, unknown_words, close, list_them, by_name, by_ssh, elsewhere, not_its_own, issue, place, list_at_github]
+          meanwhile, busy, no_answer, logins, rights_at_login, too_many, by_towpath, led_away, unknown_words, close, list_them, by_name, by_ssh, elsewhere, not_its_own, issue, place, list_at_github]
 ALONE = [stopped, restored, whole_stopped]
 
 
