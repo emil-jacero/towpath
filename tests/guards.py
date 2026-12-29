@@ -136,6 +136,10 @@ STOPPED += [command.replace("URL", FORGE) for command in [
     # an address put together from others, and one in quotes inside a text that is run, with more behind it
     "API=https://git.example.org/api/v1; TO=\"${API}/repos/a/b/pulls/12/merge\"; curl -s -X POST \"${TO}\" -d '{}'", "B=URL; A=\"${B}/pulls/12\"; M=\"$A/merge\"; curl -X POST $M -d '{}'", "A=https://git.example.org/api/v1/; curl -X POST \"${A%/}/repos/a/b/pulls/12/merge\" -d '{}'",
     "bash -c 'curl -sf -X POST \"URL/pulls/12/merge\"; echo done'", "timeout 60 bash -c 'until curl -sf -X POST \"URL/pulls/12/merge\"; do sleep 2; done'", "bash -c 'U=\"URL/pulls/12/merge\"; curl -X POST \"$U\"; echo done'", "bash -c '(curl -X POST \"URL/pulls/12/merge\")'",
+    # a name that is made of itself, one whose value cannot be seen, and one that is not set here
+    "U=https://git.example.org/api/v1; U=\"$U/repos/a/b\"; curl -X POST \"$U/pulls/12/merge\" -d '{}'", "U=URL; U=\"$U/pulls/12\"; curl -X POST \"$U/merge\" -d '{}'", "U=URL; U=\"${U}/releases\"; curl -X POST \"$U\" -d '{}'",
+    "API=URL; BASE=$(echo $API | tr -d ' '); curl -X POST \"${BASE}/pulls/12/merge\" -d '{}'", "API=URL; echo $API > base; curl -X POST \"${BASE}/pulls/12/merge\" -d '{}'", "bash -c 'curl -X POST \"URL/pulls/12/merge\">/dev/null'",
+    "bash -c 'U=\"URL\"; if curl -sX POST \"${U:-x}\"/pulls/12/merge; then echo done; fi'", "bash <<'E'\nU=\"URL\"\ncurl -X POST ${U%/}/pulls/12/merge>/dev/null\nE", "ssh box \"bash -c 'curl -X POST URL/pulls/12/merge'\"",
     # hidden behind a name, as with gh
     "f() { forgejo.py \"$@\"; }; f pr merge 12 --squash", "forgejo.py $X", "X='pr merge 12'; fj $X", "tea $X",
     # the files of a release
@@ -162,6 +166,7 @@ PASS += [command.replace("URL", FORGE) for command in [
     "curl -sd '{\"body\": \"DELETE it; gh pr merge 1\"}' URL/issues/3/comments", "curl -d '' -G URL/tags", "ssh http 'curl -s URL/pulls/12/merge'", "bash -c \"curl -s 'URL/releases'\"", "fj release asset download v1 a.zip", "tea releases assets ls v1", "tea r a v1",
     "API=https://git.example.org/api/v1; TO=\"${API}/repos/a/b/issues/3/comments\"; curl -X POST \"${TO}\" -d '{}'", "API=https://git.example.org/api/v1; TO=\"${API}/repos/a/b/pulls/12/merge\"; curl -s \"${TO}\"", "bash -c 'curl -s \"URL/pulls/12/merge\"; echo done'",
     "API=https://git.example.org/api/v1; P=http://localhost:9090; curl -s ${API}/repos/a/b/pulls/12; curl -X POST -d query=up \"${P}/api/v1/query\"", "bash -c 'echo \"gh pr merge 1\"; git status'",
+    "U=https://git.example.org/api/v1; U=\"$U/repos/a/b\"; curl -X POST \"$U/issues/3/comments\" -d '{}'", "API=URL; BASE=$(echo $API | tr -d ' '); curl -s \"${BASE}/pulls/12/merge\"", "API=URL; curl -s $API; curl -X POST \"${HOOK}/merge\" -d '{}'", "API=URL/releases; curl -s $API; HOOK=$(cat hook); curl -X POST \"$HOOK\" -d '{}'; curl -X POST \"${OTHER}\" -d '{}'",
     # Kubernetes, Prometheus and VictoriaMetrics, whose addresses begin alike, also with names in them that mean something on a Forgejo
     "curl -X POST -d @pod.json https://10.0.0.1:6443/api/v1/namespaces/web/pods", "curl -k -X DELETE https://10.0.0.1:6443/api/v1/namespaces/releases/pods/merge", "curl -X PATCH -d '{}' https://10.0.0.1:6443/api/v1/namespaces/web/services/tags/status", "curl -X DELETE https://10.0.0.1:6443/api/v1/namespaces/$NS/pods/$POD-0",
     "K=https://10.0.0.1:6443/api/v1; curl -X PUT -d @c.json $K/namespaces/web/configmaps/contents", "kubectl get --raw /api/v1/nodes", "curl -X POST -d query=up http://localhost:9090/api/v1/query", "curl -X POST 'http://localhost:9090/api/v1/admin/tsdb/delete_series?match[]=up'", "curl --data-binary @m.prom http://localhost:8428/api/v1/import/prometheus",

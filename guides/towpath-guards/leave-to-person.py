@@ -9,6 +9,7 @@ It reads the text of the command. So it catches the usual ways, and stops a call
 cannot see. Any address with /api/v1/repos/ counts as one of a Forgejo.
 """
 import contextlib
+import functools
 import json
 import os
 import re
@@ -68,6 +69,9 @@ class Reader:
         value = re.fullmatch(r"[\w.]+\+?=", word)
         if CALLS_WEB & names and not ELSEWHERE & names and not re.search(RUNS_TEXT, segment):   # one argument of a web call. The words in it are none of the command
             return re.sub(r"[\s;&|()]+", ",", content)
+        if self.keep and re.search(r"\s", content):   # something may run it, so it is read as shell too, with its own quotes and variables
+            with contextlib.suppress(Unclear):
+                self.parts += pieces(content)
         if re.search(r"\s", content):
             if not (self.keep or one or value):
                 return "_"
@@ -208,12 +212,18 @@ class Reader:
         return "".join(out), i
 
 
+def pieces(text):
+    """A piece of shell, and each command that stands inside another one. A quoted text counts as shell when something here runs texts"""
+    parts = Reader(text, False).parts
+    if re.search(RUNS_TEXT, "\n".join(parts), re.M) or re.search(FEEDS, text):
+        parts = Reader(text, True).parts
+    return parts
+
+
 def commands(text):
     """The commands in a piece of shell, each as a list of words"""
     try:
-        parts = Reader(text, False).parts
-        if re.search(RUNS_TEXT, "\n".join(parts), re.M) or re.search(FEEDS, text):
-            parts = [re.sub(r"(?<![^\s=;&|(])(['\"])([^\s'\"]+)\1(?![^\s;&|)])", r"\2", part) for part in Reader(text, True).parts]   # a quoted word inside such a text
+        parts = pieces(text)
     except (Unclear, RecursionError):
         parts = [re.sub(r"['\"\\`]", " ", text.replace("\\\n", ""))]
     return [words for part in parts for segment in re.split(r"[\n;&|()]", part) if (words := segment.split())]
@@ -380,13 +390,23 @@ def wrong_with_forge_path(path, method, text):
     return None
 
 
+@functools.lru_cache(maxsize=4)
+def values(whole):
+    """What the command itself gives its variables, in its order: one can be made of others, or of itself"""
+    held = {}
+    for name, value in re.findall(r"(?:^|\s)(\w+)=(\S+)", whole):
+        held[name] = with_values(value, held)[:2000]
+    return held
+
+
+def with_values(text, held):
+    return re.sub(r"\$(\w+)", lambda m: held.get(m[1], m[0]), text)
+
+
 def filled(word, whole):
-    """A word with its variables in place, as far as the command itself gives them a value. `$_` is one that has lost its name on the way here, so it stands for the first of them that holds such an address"""
-    held = dict(re.findall(r"(?:^|\s)(\w+)=(\S+)", whole))
-    word = re.sub(r"^\$_(?=/|$)", lambda m: next((v for v in held.values() if "/api/v1" in v), m[0]), word)
-    for _ in range(3):   # one can be made of others
-        word = re.sub(r"\$(\w+)", lambda m: held.get(m[1], m[0]), word)
-    return word
+    """A word with its variables in place. When it begins with one whose value cannot be seen, and goes on, that stands for the first that holds such an address"""
+    held = values(whole)
+    return re.sub(r"^\$\w+(?=/)", lambda m: next((v for v in held.values() if "/api/v1" in v), m[0]), with_values(word, held))
 
 
 def wrong_with_forge_web(words, whole):
