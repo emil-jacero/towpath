@@ -2249,16 +2249,20 @@ def waits_for_yes(said):
 
 def waits_for_verdict(said):
     """The guided reviews that the person was asked to judge, and there is no verdict and no newer round. The Inbox does not link two
-    rounds, so they are known by their title"""
+    rounds, so they are known by their title, `<thread> (round 2): <what it changes>, code`: the words between change from round to round"""
     review = lambda m: m["author"]["kind"] == "agent" and (m.get("guide") or {}).get("review") is True
-    title = lambda m: re.sub(r" \(round \d+\)", "", m["guide"].get("title") or m["id"])
-    return {m["id"] for i, m in enumerate(said or []) if review(m) and not any((x.get("review_verdict") or {}).get("of") == m["id"] or review(x) and title(x) == title(m) for x in said[i + 1:])}
+    title = lambda m: m["guide"].get("title") or m["id"]
+    parts_of = lambda m: re.fullmatch(r"(.*?)(?: \(round (\d+)\))?: .*?(?:, (code|tests|documentation))?", title(m), re.S)
+    def newer(x, m):
+        a, b = parts_of(m), parts_of(x)
+        return title(x) == title(m) or bool(a and b) and (a[1], a[3]) == (b[1], b[3]) and int(b[2] or 1) > int(a[2] or 1)
+    return {m["id"] for i, m in enumerate(said or []) if review(m) and not any((x.get("review_verdict") or {}).get("of") == m["id"] or review(x) and newer(x, m) for x in said[i + 1:])}
 
 
 def open_for_part(kept, said, who):
     """Whether something of this part, or of the main agent, waits for the person in the main thread, which all of them share. After words of
     the person to it that nobody has answered yet, no question before them counts: they can be the answer, and its card stays open. A verdict
-    is no such word: one on a review ends only that review, and one on a file leaves the reviews open"""
+    on a review ends only that review. One on a file leaves the reviews open, and is such a word for all else"""
     said, of = said or [], kept.get("sessions", {})
     def its(m):
         if m["author"]["kind"] != "agent":

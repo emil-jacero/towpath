@@ -1843,6 +1843,8 @@ def who_waits():
             ("part 12 is not part 1", [agent("s-main", "**Part 12:** yes?", "open")], {"main"}),
             ("a verdict on a review, and an old card beside it", [old, review("code", "x-1: One greeting", session="own-1"), verdict("code")], {"1"}),
             ("the yes on a file, and a review beside it", [review("code", "x-1: One greeting", session="own-1"), plan, person("", "plan", attachment_verdict={"attachment_id": "a"})], {"1"}),
+            ("the yes on a file, and an old card beside it", [old, plan, person("", "plan", attachment_verdict={"attachment_id": "a"})], set()),
+            ("the yes on a file, and a review of another part", [review("page", "x-2: The page", session="own-2"), plan, person("", "plan", attachment_verdict={"attachment_id": "a"})], {"2"}),
             ("a thread that cannot be read", None, set())):
         got = {who for who in ("1", "2", "main") if program.open_for_part(kept, said_there, who)}
         if got != waits:
@@ -1853,7 +1855,7 @@ def who_waits():
     # guided reviews: for whom one waits, and which ones
     code, tests, docs = three = [review(k, f"x-1: One greeting, {k}") for k in ("code", "tests", "docs")]
     second, third = review("code2", "x-1 (round 2): One greeting, code"), review("code3", "x-1 (round 3): One greeting, code")
-    both = {"1", "main"}
+    both, other = {"1", "main"}, review("other2", "x-1 (round 2): Two greetings, code")   # a round shows what changed since, so its words are others
     for name, said_there, waits, ids in (
             ("three reviews of a part", three, both, {"code", "tests", "docs"}),
             ("a verdict on the first", [*three, verdict("code")], both, {"tests", "docs"}),
@@ -1865,6 +1867,13 @@ def who_waits():
             ("a newer round of one of two", [code, tests, second], both, {"tests", "code2"}),
             ("a verdict on the newer round", [code, second, verdict("code2")], set(), set()),
             ("a verdict on the older round", [code, second, verdict("code")], both, {"code2"}),
+            ("a newer round with other words", [code, tests, other], both, {"tests", "other2"}),
+            ("a verdict on one with other words", [code, other, verdict("other2")], set(), set()),
+            ("an older round that came later", [other, code], both, {"code", "other2"}),
+            ("another review of the same thread, and no round", [code, review("more", "x-1: Two greetings, code")], both, {"code", "more"}),
+            ("a round of another thread", [code, review("page2", "x-2 (round 2): The page, code")], both, {"code", "page2"}),
+            ("a round of one review alone", [review("one", "x-1: One greeting"), review("one2", "x-1 (round 2): Two greetings")], both, {"one2"}),
+            ("titles that nobody wrote by the form", [review("free", "Greetings"), review("free2", "Greetings (round 2)")], both, {"free", "free2"}),
             ("a third round", [second, third], both, {"code3"}),
             ("a round after changes", [code, verdict("code", "changes_requested"), second], both, {"code2"}),
             ("the same round once more", [second, second | {"id": "again"}], both, {"again"}),
