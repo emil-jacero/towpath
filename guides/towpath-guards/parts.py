@@ -2247,29 +2247,36 @@ def waits_for_yes(said):
     return {m["id"] for i, m, f in asked if not any((x.get("attachment_verdict") or {}).get("attachment_id") == f["id"] or x["author"]["kind"] == "agent" and any(a.get("needs_approval") and a.get("path") == f.get("path") for a in x.get("attachments") or []) for x in said[i + 1:])}
 
 
+def titled(m):
+    """What the title of a guided review says by the form, `<thread> (round 2): <what it changes>, code`: the thread, the round and the kind"""
+    found = re.fullmatch(r"(.*?)(?: \(round (\d+)\))?: .*?(?:, (code|tests|documentation))?", (m.get("guide") or {}).get("title") or "", re.S)
+    return (found[1], int(found[2] or 1), found[3]) if found else (None, 1, None)
+
+
 def waits_for_verdict(said):
-    """The guided reviews that the person was asked to judge, and there is no verdict and no newer round. The Inbox does not link two
-    rounds, so they are known by their title, `<thread> (round 2): <what it changes>, code`: the words between change from round to round"""
+    """The guided reviews that the person was asked to judge, and there is no verdict, no press of the button in the same message, which is
+    a yes too, and no newer round. The Inbox does not link two rounds, so they are known by their title, and its words change with each"""
     review = lambda m: m["author"]["kind"] == "agent" and (m.get("guide") or {}).get("review") is True
     title = lambda m: m["guide"].get("title") or m["id"]
-    parts_of = lambda m: re.fullmatch(r"(.*?)(?: \(round (\d+)\))?: .*?(?:, (code|tests|documentation))?", title(m), re.S)
     def newer(x, m):
-        a, b = parts_of(m), parts_of(x)
-        return title(x) == title(m) or bool(a and b) and (a[1], a[3]) == (b[1], b[3]) and int(b[2] or 1) > int(a[2] or 1)
-    return {m["id"] for i, m in enumerate(said or []) if review(m) and not any((x.get("review_verdict") or {}).get("of") == m["id"] or review(x) and newer(x, m) for x in said[i + 1:])}
+        (thread, nth, kind), (its, later, same) = titled(m), titled(x)
+        return title(x) == title(m) or thread is not None and (thread, kind) == (its, same) and later > nth
+    settles = lambda x, m: (x.get("review_verdict") or {}).get("of") == m["id"] or bool(x.get("run_note")) and x.get("reply_to") == m["id"]
+    return {m["id"] for i, m in enumerate(said or []) if review(m) and not any(settles(x, m) or review(x) and newer(x, m) for x in said[i + 1:])}
 
 
 def open_for_part(kept, said, who):
     """Whether something of this part, or of the main agent, waits for the person in the main thread, which all of them share. After words of
     the person to it that nobody has answered yet, no question before them counts: they can be the answer, and its card stays open. A verdict
     on a review ends only that review. One on a file leaves the reviews open, and is such a word for all else"""
-    said, of = said or [], kept.get("sessions", {})
+    said, of, folder = said or [], kept.get("sessions", {}), Path(kept.get("parts", {}).get(who, {}).get("folder") or "").name
     def its(m):
         if m["author"]["kind"] != "agent":
             return False
         writer = of.get(m["author"].get("session"), "main" if m["author"].get("session") else None)
-        about = "\n".join([m.get("body") or "", *(q.get("prompt") or "" for q in m.get("questions") or [])])
-        return writer in (who, "main") if who == "main" else writer == who or writer in (None, "main") and re.search(rf"\b[Pp]arts? {who}\b", about)
+        about = "\n".join([m.get("body") or "", (m.get("guide") or {}).get("title") or "", *(q.get("prompt") or "" for q in m.get("questions") or [])])
+        named = re.search(rf"\b[Pp]arts? {who}\b", about) or folder and titled(m)[0] == folder
+        return writer in (who, "main") if who == "main" else writer == who or writer in (None, "main") and named
     mine, picks, files = {m["id"] for m in said if its(m)}, {q.get("sent_reply_id") for m in said for q in m.get("questions") or []}, waits_for_yes(said)
     reviews = waits_for_verdict(said) & mine
     out = False

@@ -1824,7 +1824,7 @@ def verdict(of, how="approved"):
 
 def who_waits():
     """What of a part waits for the person, in a thread that all parts share"""
-    kept, n = {"sessions": {"s-main": "main", "own-1": "1", "own-2": "2"}}, iter(range(99))
+    kept, n = {"sessions": {"s-main": "main", "own-1": "1", "own-2": "2"}, "parts": {"2": {"folder": "/x/x-2"}}}, iter(range(99))
     def agent(session, text, state=None, to=None, id=None, **file):
         return {"id": id or f"m{next(n)}", "author": {"kind": "agent", "session": session}, "body": text, "reply_to": to, "questions": [{"state": state, "prompt": "Which?", "sent_reply_id": "pick" if state == "sent" else None}] if state else [],
                 "attachments": [{"id": "a", "path": "/p", "needs_approval": True}] if file else []}
@@ -1867,11 +1867,15 @@ def who_waits():
             ("a newer round of one of two", [code, tests, second], both, {"tests", "code2"}),
             ("a verdict on the newer round", [code, second, verdict("code2")], set(), set()),
             ("a verdict on the older round", [code, second, verdict("code")], both, {"code2"}),
+            ("only the first of three names the part in its text", [review("a", "x-2: Go, code", "**Part 2 is done.**"), review("b", "x-2: Go, tests", "The tests."), verdict("a")], {"2", "main"}, {"b"}),
+            ("the title names the part in words", [review("a", "Greetings, part 1: Go", "It is done.")], both, {"a"}),
+            ("the button in its message is pressed", [review("a", "x: All", "**Part 1:** done.\n:::run\nMerge\n:::"), person("It exited with code 0", "a", run_note=True), agent("s-main", "**Part 1:** is out")], set(), set()),
+            ("the button of another message is pressed", [code, person("It exited with code 0", "m0", run_note=True)], both, {"code"}),
             ("a newer round with other words", [code, tests, other], both, {"tests", "other2"}),
             ("a verdict on one with other words", [code, other, verdict("other2")], set(), set()),
             ("an older round that came later", [other, code], both, {"code", "other2"}),
             ("another review of the same thread, and no round", [code, review("more", "x-1: Two greetings, code")], both, {"code", "more"}),
-            ("a round of another thread", [code, review("page2", "x-2 (round 2): The page, code")], both, {"code", "page2"}),
+            ("a round of another thread", [code, review("page2", "x-2 (round 2): The page, code")], {"1", "2", "main"}, {"code", "page2"}),
             ("a round of one review alone", [review("one", "x-1: One greeting"), review("one2", "x-1 (round 2): Two greetings")], both, {"one2"}),
             ("titles that nobody wrote by the form", [review("free", "Greetings"), review("free2", "Greetings (round 2)")], both, {"free", "free2"}),
             ("a third round", [second, third], both, {"code3"}),
