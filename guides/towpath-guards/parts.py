@@ -2231,14 +2231,14 @@ def messages(thread_id, most=20):
 
 
 def open_for_person(found):
-    """Whether something in a thread waits for the person: a question, or a button. The Inbox calls the agent idle while a button
-    is open. After any later word of the person a button counts as left alone"""
+    """Whether something in a thread waits for the person: a question, a guided review, or a button. The Inbox calls the agent idle
+    while a review or a button is open. After any later word of the person a button counts as left alone"""
     for m in reversed(found or []):
         if m["author"]["kind"] != "agent":
             break
         if ":::run" in (m.get("body") or ""):
             return True
-    return any(q.get("state") == "open" for m in found or [] if m["author"]["kind"] == "agent" for q in m.get("questions") or [])
+    return bool(waits_for_verdict(found)) or any(q.get("state") == "open" for m in found or [] if m["author"]["kind"] == "agent" for q in m.get("questions") or [])
 
 
 def waits_for_yes(said):
@@ -2248,13 +2248,17 @@ def waits_for_yes(said):
 
 
 def waits_for_verdict(said):
-    """The guided reviews that the person was asked to judge, and there is no verdict and no newer round"""
-    return set()
+    """The guided reviews that the person was asked to judge, and there is no verdict and no newer round. The Inbox does not link two
+    rounds, so they are known by their title"""
+    review = lambda m: m["author"]["kind"] == "agent" and (m.get("guide") or {}).get("review") is True
+    title = lambda m: re.sub(r" \(round \d+\)", "", m["guide"].get("title") or m["id"])
+    return {m["id"] for i, m in enumerate(said or []) if review(m) and not any((x.get("review_verdict") or {}).get("of") == m["id"] or review(x) and title(x) == title(m) for x in said[i + 1:])}
 
 
 def open_for_part(kept, said, who):
     """Whether something of this part, or of the main agent, waits for the person in the main thread, which all of them share. After words of
-    the person to it that nobody has answered yet, no question before them counts: they can be the answer, and its card stays open"""
+    the person to it that nobody has answered yet, no question before them counts: they can be the answer, and its card stays open. A verdict
+    is no such word: one on a review ends only that review, and one on a file leaves the reviews open"""
     said, of = said or [], kept.get("sessions", {})
     def its(m):
         if m["author"]["kind"] != "agent":
@@ -2263,13 +2267,14 @@ def open_for_part(kept, said, who):
         about = "\n".join([m.get("body") or "", *(q.get("prompt") or "" for q in m.get("questions") or [])])
         return writer in (who, "main") if who == "main" else writer == who or writer in (None, "main") and re.search(rf"\b[Pp]arts? {who}\b", about)
     mine, picks, files = {m["id"] for m in said if its(m)}, {q.get("sent_reply_id") for m in said for q in m.get("questions") or []}, waits_for_yes(said)
+    reviews = waits_for_verdict(said) & mine
     out = False
     for i, m in enumerate(said):
         if m["id"] in mine:
             button = ":::run" in (m.get("body") or "") and not any(x["author"]["kind"] != "agent" for x in said[i + 1:])
-            out = out or button or m["id"] in files or any(q.get("state") == "open" for q in m.get("questions") or [])
-        elif m["author"]["kind"] != "agent" and m.get("reply_to") in mine and m["id"] not in picks and not any(x["id"] in mine for x in said[i + 1:]):
-            out = False
+            out = out or button or m["id"] in files | reviews or any(q.get("state") == "open" for q in m.get("questions") or [])
+        elif m["author"]["kind"] != "agent" and not m.get("review_verdict") and m.get("reply_to") in mine and m["id"] not in picks and not any(x["id"] in mine for x in said[i + 1:]):
+            out = bool(m.get("attachment_verdict")) and any(x["id"] in reviews for x in said[:i])
     return out
 
 

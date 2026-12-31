@@ -1842,6 +1842,7 @@ def who_waits():
             ("a pick on another card", [old, agent("own-1", "And this?", "sent", id="two"), person("Answered 1 question.", "two", id="pick")], {"1"}),
             ("part 12 is not part 1", [agent("s-main", "**Part 12:** yes?", "open")], {"main"}),
             ("a verdict on a review, and an old card beside it", [old, review("code", "x-1: One greeting", session="own-1"), verdict("code")], {"1"}),
+            ("the yes on a file, and a review beside it", [review("code", "x-1: One greeting", session="own-1"), plan, person("", "plan", attachment_verdict={"attachment_id": "a"})], {"1"}),
             ("a thread that cannot be read", None, set())):
         got = {who for who in ("1", "2", "main") if program.open_for_part(kept, said_there, who)}
         if got != waits:
