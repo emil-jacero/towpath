@@ -2247,6 +2247,11 @@ def waits_for_yes(said):
     return {m["id"] for i, m, f in asked if not any((x.get("attachment_verdict") or {}).get("attachment_id") == f["id"] or x["author"]["kind"] == "agent" and any(a.get("needs_approval") and a.get("path") == f.get("path") for a in x.get("attachments") or []) for x in said[i + 1:])}
 
 
+def waits_for_verdict(said):
+    """The guided reviews that the person was asked to judge, and there is no verdict and no newer round"""
+    return set()
+
+
 def open_for_part(kept, said, who):
     """Whether something of this part, or of the main agent, waits for the person in the main thread, which all of them share. After words of
     the person to it that nobody has answered yet, no question before them counts: they can be the answer, and its card stays open"""

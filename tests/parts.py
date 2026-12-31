@@ -1811,6 +1811,17 @@ def own_watcher():
     t.until("the watcher ends", lambda: not program.watched(t))
 
 
+def review(id, title, text="**Part 1 is done.** Is it right?", session="s-main", **more):
+    """A guided review, as Plannotator 0.29.56 gives it back"""
+    return {"id": id, "author": {"kind": "agent", "session": session}, "body": text, "reply_to": "msg_1", "created_at": "2099-01-01T00:00:00Z", "guide": {"title": title, "review": True} | more}
+
+
+def verdict(of, how="approved"):
+    """What the person says to it. The other word is changes_requested"""
+    return {"id": f"{of}_verdict", "author": {"kind": "person"}, "body": "I approved your review.", "reply_to": of, "created_at": "2099-01-01T00:00:01Z", "review_verdict": {"of": of, "verdict": how, "comments": 0},
+            "delivery": {"state": "delivered", "session": "s-main"}}
+
+
 def who_waits():
     """What of a part waits for the person, in a thread that all parts share"""
     kept, n = {"sessions": {"s-main": "main", "own-1": "1", "own-2": "2"}}, iter(range(99))
@@ -1829,10 +1840,98 @@ def who_waits():
             ("the yes in words, and an old card beside it", [old, person("Swedish, please", "m0"), plan, person("yes, build it", "plan")], set()),
             ("words that were answered, and the card stays", [old, person("what does that mean?", "old"), agent("own-1", "It means ...")], {"1"}),
             ("a pick on another card", [old, agent("own-1", "And this?", "sent", id="two"), person("Answered 1 question.", "two", id="pick")], {"1"}),
-            ("part 12 is not part 1", [agent("s-main", "**Part 12:** yes?", "open")], {"main"})):
+            ("part 12 is not part 1", [agent("s-main", "**Part 12:** yes?", "open")], {"main"}),
+            ("a verdict on a review, and an old card beside it", [old, review("code", "x-1: One greeting", session="own-1"), verdict("code")], {"1"}),
+            ("a thread that cannot be read", None, set())):
         got = {who for who in ("1", "2", "main") if program.open_for_part(kept, said_there, who)}
         if got != waits:
             wrong.append(f"{name}: {got} waits for the person, and not {waits}")
+    if program.open_for_person(None):
+        wrong.append("a thread that cannot be read has something open for the person")
+
+    # guided reviews: for whom one waits, and which ones
+    code, tests, docs = three = [review(k, f"x-1: One greeting, {k}") for k in ("code", "tests", "docs")]
+    second, third = review("code2", "x-1 (round 2): One greeting, code"), review("code3", "x-1 (round 3): One greeting, code")
+    both = {"1", "main"}
+    for name, said_there, waits, ids in (
+            ("three reviews of a part", three, both, {"code", "tests", "docs"}),
+            ("a verdict on the first", [*three, verdict("code")], both, {"tests", "docs"}),
+            ("a verdict on the last", [*three, verdict("docs")], both, {"code", "tests"}),
+            ("changes for one, and the others wait", [*three, verdict("tests", "changes_requested")], both, {"code", "docs"}),
+            ("a verdict on two", [*three, verdict("code"), verdict("tests")], both, {"docs"}),
+            ("a verdict on all", [*three, *map(verdict, ("code", "tests", "docs"))], set(), set()),
+            ("a verdict on all, and one wants changes", [*three, verdict("code"), verdict("tests"), verdict("docs", "changes_requested")], set(), set()),
+            ("a newer round of one of two", [code, tests, second], both, {"tests", "code2"}),
+            ("a verdict on the newer round", [code, second, verdict("code2")], set(), set()),
+            ("a verdict on the older round", [code, second, verdict("code")], both, {"code2"}),
+            ("a third round", [second, third], both, {"code3"}),
+            ("a round after changes", [code, verdict("code", "changes_requested"), second], both, {"code2"}),
+            ("the same round once more", [second, second | {"id": "again"}], both, {"again"}),
+            ("a guide that asks for no verdict", [code | {"guide": {"title": "x-1: One greeting, code"}}], set(), set()),
+            ("one that says so", [review("tour", "x-1: One greeting, code", review=False)], set(), set()),
+            ("a guide that asks for none replaces no review", [code, review("tour", "x-1: One greeting, code", review=False)], both, {"code"}),
+            ("a part asks by itself", [review("code", "x-1: One greeting", session="own-1")], {"1"}, {"code"}),
+            ("another part", [review("page", "x-2: The page", "**Part 2 is done.**")], {"2", "main"}, {"page"}),
+            ("two parts, and a verdict on the first", [code, review("page", "x-2: The page, code", "**Part 2 is done.**"), verdict("code")], {"2", "main"}, {"page"}),
+            ("one review names two parts", [review("two", "x: Both", "**Part 1 and part 2 are done.**")], {"1", "2", "main"}, {"two"}),
+            ("one over the whole", [review("whole", "x: All of it", "**All is done.**")], {"main"}, {"whole"}),
+            ("plain words to it, and no answer yet", [code, person("what is this?", "code")], set(), {"code"}),
+            ("plain words that were answered", [code, person("what is this?", "code"), agent("s-main", "**Part 1:** It is ...")], both, {"code"})):
+        got = {who for who in ("1", "2", "main") if program.open_for_part(kept, said_there, who)}
+        if got != waits:
+            wrong.append(f"reviews, {name}: {got} waits for the person, and not {waits}")
+        if (found := program.waits_for_verdict(said_there)) != ids:
+            wrong.append(f"reviews, {name}: {found} wait for a verdict, and not {ids}")
+        if program.open_for_person(said_there) != bool(ids):
+            wrong.append(f"reviews, {name}: in a thread of its own {'nothing' if ids else 'something'} is open for the person")
+
+
+def reviews_wait(own):
+    """The real watcher says nothing while a guided review has no verdict, and speaks when the last one has it"""
+    t, way = Try(own=own), "the new way" if own else "the old way"
+    t.repos("greeter", "page", "bot")
+    t.session = "s-main"
+    t.inbox(swarm=own)
+    t.ok("make", "make", str(t.home / "text.md"), "approved=msg_yes")
+    t.agent("lch_0", id="lch_0", session="s-main", thread={"id": "msg_1"}, state="working", run=None, blocked=None, last_seen_at=None)
+    t.ok("start", "start", "1")   # one agent only: with more of them at rest a round takes so long at this pace that the watcher believes the computer slept
+    if own:
+        t.session = "own-1"
+        t.ok("join", "join")
+        t.session = "s-main"
+    heard = lambda words: [x for x in t.inbox()["said"] if words in json.dumps(x)]
+    more = lambda *messages: (t.home / "more").write_text(json.dumps(messages))
+    def rest():
+        t.claude(c1={"status": "idle"}) if own else t.agent("lch_1", state="idle")
+        t.agent("lch_0", state="idle")
+    def silent(name, words):
+        time.sleep(2)   # four times as long as an agent may rest here
+        if heard(words):
+            wrong.append(f"{way}, {name}: a false alarm: {heard(words)[0]}")
+        return not heard(words)
+
+    # the three reviews of a part
+    three, nothing = [review(k, f"greetings-1: One greeting, {k}") for k in ("code", "tests", "docs")], "part 1 is waits for you: three reviews, and nothing is open for the person"
+    more(*three)
+    t.ok("it waits", "set", "1", "state=waits for you: three reviews")
+    rest()
+    if silent("three reviews wait", nothing):
+        more(*three, verdict("code"))
+        if silent("two of three wait", nothing):
+            more(*three, verdict("code"), verdict("tests"), verdict("docs", "changes_requested"))
+            t.until(f"{way}: each review has its verdict, and nobody goes on", lambda: heard(nothing))
+
+    # the review of the whole, which only the main agent asks for
+    whole, turn = review("whole", "greetings: Every place greets alike", "**All is done.** Is it right?"), "all parts are ready, and nothing goes on"
+    more(whole)
+    for n in "234":
+        t.ok("only one part is left", "set", n, "state=dropped: x")
+    t.ok("approved", "set", "1", "state=can start")
+    t.ok("and ready", "set", "1", "state=ready")
+    rest()
+    if silent("the review of the whole waits", turn):
+        more(whole, verdict("whole"))
+        t.until(f"{way}: the whole has its verdict, and nobody brings it out", lambda: heard(turn))
 
 
 def rows_leave():
@@ -3254,7 +3353,7 @@ AGY_JOBS = (agy_rules, agy_reports, agy_start, agy_words, agy_permission, agy_st
 
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPoolExecutor(8) as pool:
-    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (changes_of_specs,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (who_waits,), (rows_leave,), (the_lead_is_woken,), (one_press,), (kept_whole,), (pressed_late,), (by_the_setting,), (some_agents_stay,), (a_copy_fails,), (one_goes_on_alone,), (one_press_the_old_way,), *((job,) for job in AGY_JOBS))
+    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (changes_of_specs,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (who_waits,), (reviews_wait, True), (reviews_wait, False), (rows_leave,), (the_lead_is_woken,), (one_press,), (kept_whole,), (pressed_late,), (by_the_setting,), (some_agents_stay,), (a_copy_fails,), (one_goes_on_alone,), (one_press_the_old_way,), *((job,) for job in AGY_JOBS))
             if not sys.argv[1:] or job.__name__ in sys.argv[1:]]
     try:
         for job in jobs:
