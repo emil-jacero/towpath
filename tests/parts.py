@@ -1889,7 +1889,9 @@ def who_waits():
             ("two parts, and a verdict on the first", [code, review("page", "x-2: The page, code", "**Part 2 is done.**"), verdict("code")], {"2", "main"}, {"page"}),
             ("one review names two parts", [review("two", "x: Both", "**Part 1 and part 2 are done.**")], {"1", "2", "main"}, {"two"}),
             ("one over the whole", [review("whole", "x: All of it", "**All is done.**")], {"main"}, {"whole"}),
-            ("plain words to it, and no answer yet", [code, person("what is this?", "code")], set(), {"code"}),
+            ("plain words to it, and no answer yet", [code, person("what is this?", "code")], both, {"code"}),
+            ("a question beside it, and the answer names no part", [code, person("what states are there?", "code"), agent("s-main", "There are five.")], both, {"code"}),
+            ("the button of another part is pressed", [code, agent("s-main", "**Part 2:** done.\n:::run\nMerge\n:::", id="b"), person("It exited with code 0", "b", run_note=True)], both, {"code"}),
             ("plain words that were answered", [code, person("what is this?", "code"), agent("s-main", "**Part 1:** It is ...")], both, {"code"})):
         got = {who for who in ("1", "2", "main") if program.open_for_part(kept, said_there, who)}
         if got != waits:

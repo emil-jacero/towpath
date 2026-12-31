@@ -2267,8 +2267,8 @@ def waits_for_verdict(said):
 
 def open_for_part(kept, said, who):
     """Whether something of this part, or of the main agent, waits for the person in the main thread, which all of them share. After words of
-    the person to it that nobody has answered yet, no question before them counts: they can be the answer, and its card stays open. A verdict
-    on a review ends only that review. One on a file leaves the reviews open, and is such a word for all else"""
+    the person to it that nobody has answered yet, no question before them counts: they can be the answer, and its card stays open. A guided
+    review waits until its verdict, whatever they write meanwhile, and a verdict on one is no word on anything else"""
     said, of, folder = said or [], kept.get("sessions", {}), Path(kept.get("parts", {}).get(who, {}).get("folder") or "").name
     def its(m):
         if m["author"]["kind"] != "agent":
@@ -2278,15 +2278,14 @@ def open_for_part(kept, said, who):
         named = re.search(rf"\b[Pp]arts? {who}\b", about) or folder and titled(m)[0] == folder
         return writer in (who, "main") if who == "main" else writer == who or writer in (None, "main") and named
     mine, picks, files = {m["id"] for m in said if its(m)}, {q.get("sent_reply_id") for m in said for q in m.get("questions") or []}, waits_for_yes(said)
-    reviews = waits_for_verdict(said) & mine
     out = False
     for i, m in enumerate(said):
         if m["id"] in mine:
             button = ":::run" in (m.get("body") or "") and not any(x["author"]["kind"] != "agent" for x in said[i + 1:])
-            out = out or button or m["id"] in files | reviews or any(q.get("state") == "open" for q in m.get("questions") or [])
+            out = out or button or m["id"] in files or any(q.get("state") == "open" for q in m.get("questions") or [])
         elif m["author"]["kind"] != "agent" and not m.get("review_verdict") and m.get("reply_to") in mine and m["id"] not in picks and not any(x["id"] in mine for x in said[i + 1:]):
-            out = bool(m.get("attachment_verdict")) and any(x["id"] in reviews for x in said[:i])
-    return out
+            out = False
+    return out or bool(waits_for_verdict(said) & mine)
 
 
 def astray(folder, main_inbox, kept, there, passed, late, began, log):
