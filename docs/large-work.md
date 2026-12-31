@@ -103,6 +103,7 @@ The row of a part leaves the list when three things are true: the part is out or
 | The parts do not start before `/swarm` | Only you can begin a swarm, and without it nobody reaches them |
 | A permission question names no agent as its writer | Else your next plain reply in the thread would go to that part, and not to the main agent |
 | The watcher speaks behind the ghost, to the main agent by its name. So Plannotator counts it as a member of the swarm | What is written only to a thread goes to the agent that wrote there last, and in a trial that was a part. What is written only to a session can open a second row |
+| A guided review waits until your verdict, whatever else you write | In a real work a short question stood beside three open reviews, and answered none of them. What you write wakes the agent anyway |
 | An open question counts for the part that it belongs to | All parts share one thread. In a trial an old question of one part hid that another one stood still |
 | A note beside "Allow once" stops the command | It can be a condition, such as "but first tell part 3", and with a yes no word can reach the part |
 | No "always allow" on that card | It would last beyond the command that you read. In auto mode few cards come |
