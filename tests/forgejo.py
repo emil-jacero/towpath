@@ -42,7 +42,7 @@ from container import CACHE, REPO, judge, until  # noqa: E402
 from ships import MERGE  # noqa: E402
 
 GUARDS = REPO / "guides/towpath-guards"
-FORGEJO, TOWPATH, PARTS, ARCHIVE = (GUARDS / name for name in ("forgejo.py", "repo.py", "parts.py", "archive.py"))
+FORGEJO, TOWPATH, PARTS, ARCHIVE, MESSAGE = (GUARDS / name for name in ("forgejo.py", "repo.py", "parts.py", "archive.py", "message.py"))
 INSTALLER = REPO / "installer/towpath"   # the command `towpath`
 VERSION = os.environ.get("FORGEJO", "15.0.15")
 HOST = "127.0.0.1:3000"
@@ -642,6 +642,31 @@ def ways():
             got = (len(new), sum(len(line.split()) > 2 for line in new), there)
             assert got == shape, f"{way}: {got} and not {shape}"
             assert l.do(f"git show origin/main:{way}-2") == f"{way}-2", f"{way}: the work is not on the main branch"
+
+
+def result():
+    """the message with the result has the button of this forge, in the way of the repo, and its press merges that version"""
+    with Laundry("result", settings=None) as l:
+        call("PATCH", l.repo, {"default_merge_style": "rebase-merge"})
+        address, head, talk = f"{AT}/house/{l.name}/pulls/{l.open(TITLE)}", l.head(), "msg_01TALK"
+        shutil.copy(REPO / "evals/stand-in/plannotator", l.home / "bin")
+        box = l.home / "outside/inbox.json"
+        box.parent.mkdir()
+        box.write_text(json.dumps({"calls": [], "names": {talk: "Night"}, "messages": [{"id": talk, "thread": talk, "body": "x"}]}))
+        (l.thread / "journal.md").write_text(f"# Wash at night\n\n**Name:** Night\n**Project:** {l.at} · **Branch:** night · **Pull request:** {address} · **Messages:** Plannotator Inbox, {talk}\n**Next:** Ship\n")
+        (l.thread / "text.md").write_text("The machines wash at night now.\n")
+        said = l.do(f"{MESSAGE} result --thread night {l.thread}/text.md")
+        sent = json.loads(box.read_text())["messages"][1:]
+        assert len(sent) == 1 and sent[0]["thread"] == talk, f"{sent} {said}"
+        commands = re.findall(r"^```\w*\n(.*?)^```$", sent[0]["body"], re.S | re.M)
+        assert len(commands) == 1 and sent[0]["body"].count(":::run") == 1, sent[0]["body"]
+        words = shlex.split(commands[0])
+        assert Path(words[0]).resolve() == FORGEJO and "--rebase-merge" in words and words[words.index("--match-head-commit") + 1] == head, words
+        before = l.main()
+        l.press(commands[0])
+        assert l.pull()["merged"] and l.main() != before, "the press merged nothing"
+        l.do("git fetch -q")
+        assert l.do("git show origin/main:one") == "one", "the work is not on the main branch"
 
 
 # ---- all of it
@@ -1791,7 +1816,7 @@ def whole_stopped():
         assert "- 1 to 2: the drum is empty at five" in h.issue()["body"] and re.findall(r"^- \[(.)\] \d\.", h.issue()["body"], re.M) == ["x", "x"], h.issue()["body"]
 
 
-CHECKS = [refused, large_work, in_a_store, ways, the_list, another_version, imported, lost, login, login_by_hand, git_uses_it, over_https, git_asks, settings, draft, text, ready, ready_or_not, ship, whole, at_github,   # the long ones first
+CHECKS = [refused, large_work, in_a_store, ways, the_list, another_version, imported, lost, login, login_by_hand, git_uses_it, over_https, git_asks, settings, draft, text, ready, ready_or_not, ship, result, whole, at_github,   # the long ones first
           meanwhile, busy, many_checks, release, of_the_other_kind, twice, went_on, lost_and_unready, renamed, lost_when_made, own_account, no_answer, logins, rights_at_login, too_many, by_towpath, led_away, unknown_words, close, list_them, by_name, by_ssh, elsewhere, not_its_own, issue, place, list_at_github]
 ALONE = [stopped, restored, whole_stopped]
 
