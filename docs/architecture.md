@@ -110,6 +110,7 @@ These limits keep a change in one place from spreading. The first one answers th
   evidence/     research, experiments, pictures, and the output of each check on a real system
   findings.md   what was seen on the way and left alone
   reports/      what Build made and what Verify found
+  review/       the documents that the person gets with the result, and their drafts
   saved/        the sessions, the messages and their files, copied at the end for later analysis
 ```
 

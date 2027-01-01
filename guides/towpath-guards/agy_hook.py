@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 
 GUARDS = Path(__file__).resolve().parent
-PROGRAMS = ("repo.py", "parts.py", "archive.py", "forgejo.py")
+PROGRAMS = ("repo.py", "parts.py", "archive.py", "forgejo.py", "message.py", "real_lines.py")
 # agy judges each command of a line by itself, so it would ask the person about the one that stands before the pipe
 PIPED = re.compile(r"(?<!\|)\|&?\s*plannotator\s+inbox\s+call\b")
 QUOTED = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*\"""")

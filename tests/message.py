@@ -21,6 +21,21 @@ sys.path.insert(0, str(Path(__file__).parent))
 from container import REPO, judge  # noqa: E402
 
 PROGRAM = REPO / "guides/towpath-guards/message.py"
+DRAFT = """# {title}: wash at night
+
+```mermaid
+flowchart TD
+  lamp["The lamp<br/>CRITICAL"]
+```
+
+## 1. It stays on
+
+It stays on.
+
+**Proof:** No test. Tried by hand.
+
+{{{{{name}:1}}}}
+"""
 TOP = None
 NAME, THREAD = "Wash at night", "wash-at-night"
 TALK, OTHER = "msg_01TALK", "msg_01OTHER"   # the conversation of this thread, and that of another one
@@ -98,13 +113,25 @@ class World:
         self.git("add", name)
         self.git("commit", "-qm", name)
 
+    def text(self, name, words):
+        (self.home / name).write_text(words)
+        return self.home / name
+
+    def head_of_journal(self, old, new):
+        text = self.journal()
+        assert old in text, text
+        (self.thread / "journal.md").write_text(text.replace(old, new, 1))
+
     def head(self):
         return self.git("rev-parse", "HEAD")
 
     def write(self, *titles):
-        """The documents of the review as real_lines.py ends them: with the version whose code they show"""
+        """The documents of the review, made by real_lines.py"""
         for title in titles:
-            self.document(title).write_text(f"# {title}: wash at night\n\nThe code is that of version `{self.head()[:12]}`.\n")
+            draft = self.document(title).with_suffix(".draft.md")
+            draft.write_text(DRAFT.format(title=title, name="two"))
+            done = subprocess.run([PROGRAM.with_name("real_lines.py"), draft, self.document(title), self.at, "main", "HEAD"], cwd=self.at, env=self.env, capture_output=True, text=True)
+            assert done.returncode == 0, done.stderr
 
     def document(self, title):
         return self.thread / "review" / f"{title} - wash at night.md"
@@ -293,7 +320,7 @@ def first_message():
 
 
 def more_files():
-    """a picture goes along with each kind, and never gets Approve. Another text takes the place of plan.md"""
+    """a picture goes along with each kind, and never gets Approve. With --plan another text takes the place of plan.md"""
     w = World("more-files")
     picture, change = w.home / "page.png", w.home / "swap.md"
     picture.write_bytes(b"x")
@@ -302,9 +329,10 @@ def more_files():
         code, said = w.run(kind, TEXT, "--file", picture)
         m = w.sent()[-1]
         assert code == 0 and files(m) == [str(f) for f in [*files_before, picture]] and m.get("approval") != str(picture), (said, files(m))
-    assert w.run("plan", TEXT, "--file", picture, "--file", change)[0] == 0
+    assert w.run("plan", TEXT, "--file", picture, "--plan", change)[0] == 0
     m = w.sent()[-1]
     assert m["approval"] == str(change) and sorted(files(m)) == sorted(map(str, (change, picture))), m
+    assert w.run("plan", TEXT, "--file", change)[0] == 0 and w.sent()[-1]["approval"] == str(w.thread / "plan.md"), "a file beside the plan took its place"
     w.refuse("news", TEXT, "gone.png", more=("--file", w.home / "gone.png"))
 
 
@@ -423,7 +451,198 @@ def inbox_refuses():
     w.refuse("result", TEXT, "inbox")
 
 
-CHECKS = [plan, result, fewer, agent_ships, one_place, own_thread, by_push, again, questions, news, first_message, more_files, show,
+def own_branch():
+    """where the repo pushes, the button has the version of the branch that the journal names, wherever this runs and whatever is checked out there"""
+    w = World("own-branch", PUSH, pull=False)
+    w.git("checkout", "-q", "-b", "half-done", cwd=w.project)
+    (w.project / "other").write_text("of another thread")
+    w.git("add", "other", cwd=w.project)
+    w.git("commit", "-qm", "half done work of another thread", cwd=w.project)
+    w.text("text.md", TEXT)
+    for at in (w.project, w.home):
+        done = subprocess.run([PROGRAM, "result", "--thread", THREAD if at == w.project else w.thread, w.home / "text.md"], cwd=at, env=w.env, capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0, done.stderr
+        assert buttons(w.sent()[-1]["body"])[0][-1].split(":")[0] == w.head(), f"run in {at}, the button pushes another version: {buttons(w.sent()[-1]['body'])}"
+    w.head_of_journal(f" · **Branch:** {THREAD}", "")
+    w.refuse("result", TEXT, "names no branch")
+    w = World("on-main-already", PUSH, pull=False)
+    w.head_of_journal(f"**Branch:** {THREAD}", "**Branch:** main")
+    w.refuse("result", TEXT, "on the branch main of the server already")
+
+
+def nothing_goes_out():
+    """work without a server, or that changed nothing in git, gets a question for its yes and no button"""
+    w = World("no-change-in-git", pull=False, documents=())
+    w.head_of_journal(" · **Messages:**", " · **Pull request:** nothing to bring out · **Messages:**")
+    m = w.send("result")
+    assert asks(m) == ["question"] and "Nothing goes out by your yes" in m["body"], m["body"]
+    w = World("no-server", PUSH, pull=False, documents=("Risks",))
+    w.git("remote", "remove", "origin")
+    m = w.send("result")
+    assert asks(m) == [f"Approve on {w.document('Risks').name}"], asks(m)
+    w = World("no-git", pull=False, documents=())
+    plain = w.home / "plain"
+    plain.mkdir()
+    w.head_of_journal(f"{w.project} · **Branch:** {THREAD}", str(plain))
+    w.text("text.md", TEXT)
+    done = subprocess.run([PROGRAM, "result", "--thread", w.thread, w.home / "text.md"], cwd=plain, env=w.env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0 and asks(w.sent()[0]) == ["question"], done.stderr
+
+
+def at_full():
+    """at `autonomy = full` the plan goes out without Approve. An OpenSpec change does not, where the person wants to approve each"""
+    w = World("at-full", '[default]\nautonomy = "full"\n')
+    change = w.text("swap.md", "# Swap\n")
+    assert asks(w.send("plan")) == [], "nobody waits for a yes there"
+    for openspec, yes in (("write", []), ("approve", ["Approve on swap.md"])):
+        w = World(f"at-full-{openspec}", f'[default]\nautonomy = "full"\n\n[default.build]\nopenspec = "{openspec}"\n')
+        change = w.text("swap.md", "# Swap\n")
+        code, said = w.run("plan", TEXT, "--plan", change)
+        assert code == 0 and asks(w.sent()[0]) == yes, (said, asks(w.sent()[0]))
+        assert ("go on" in said) == (not yes), said
+
+
+def once_more():
+    """the same text goes out again when something else was sent since. An answer of the Inbox that got lost makes no second message"""
+    w = World("once-more")
+    card = ":::question\nArchive this thread when the work is done?\n\nIt is merged.\n\n- [ ] Archive and close\n- [ ] Keep\n:::\n"
+    w.send("questions", card)
+    w.send("news")
+    w.send("questions", card)
+    assert len(w.sent()) == 3
+    w = World("lost-answer")
+    real = w.home / "bin/plannotator"
+    real.rename(w.home / "bin/real")
+    real.write_text(f"#!/bin/sh\n{w.home}/bin/real \"$@\" > /dev/null\necho lost\n")
+    real.chmod(0o755)
+    text = (w.home / "bin/real").read_text()
+    (w.home / "bin/real").write_text(text.replace("Path(__file__).resolve()", f"Path({str(real)!r})"))
+    assert w.run("news", TEXT)[0] and len(w.sent()) == 1 and w.sent()[0]["id"] not in w.journal()
+    real.write_text(f"#!/bin/sh\nexec {w.home}/bin/real \"$@\"\n")
+    assert w.run("news", TEXT)[0] == 0 and len(w.sent()) == 1 and w.sent()[0]["id"] in w.journal(), "it was sent twice, or is not written down"
+
+
+def one_yes_left():
+    """`again` takes the place for the yes of the version before back: Approve or a question. A button cannot be taken back"""
+    w = World("one-yes-left", AGENT)
+    first = w.send("result")
+    for name, documents in (("three", ()), ("four", ())):
+        w.commit(name)
+        w.git("push", "-q")
+        m = w.send("again", f"The lamp is off, {name}.\n")
+        assert asks(m) == ["question"] and m.get("supersedes") == [first["id"]], (asks(m), m.get("supersedes"))
+        first = m
+    w = World("one-yes-left-button")
+    w.send("result")
+    w.commit("three")
+    w.git("push", "-q")
+    code, said = w.run("again", "The lamp is off.\n")
+    assert code == 0 and not w.sent()[-1].get("supersedes") and "Risks - wash at night.md" in said, said
+
+
+def journal_meanwhile():
+    """what somebody writes into the journal while the Inbox is asked stays there"""
+    w = World("journal-meanwhile")
+    real = w.home / "bin/plannotator"
+    real.write_text(real.read_text().replace("import json\n", f"import json\nopen({str(w.thread / 'journal.md')!r}, 'a').write('\\nDecided meanwhile.\\n')\n", 1))
+    w.send("news")
+    assert "Decided meanwhile." in w.journal()
+
+
+def cards():
+    """the card for a looser setting goes out as it was printed, and the agent waits for the press. Beside another yes it is refused"""
+    w = World("cards")
+    for command in (f"{PROGRAM.parent}/repo.py allow --thread x 3f2a", f"{PROGRAM.parent}/parts.py --thread '/home/a b/x' allow 1,2 3f2a", f"{PROGRAM.parent}/parts.py --thread /home/x allow 1 3f2a"):
+        card = f":::run\nLet it\nIt ends with the thread.\n\n```sh\n{command}\n```\n:::\n"
+        code, said = w.run("news", card)
+        assert code == 0 and asks(w.sent()[-1]) == ["button"] and "so go on" not in said and "end your turn" in said, said
+        for kind in ("plan", "result", "again"):
+            w.refuse(kind, TEXT + "\n" + card, "Send the card alone")
+    w.refuse("plan", TEXT + "\n" + QUESTION, "Send it alone first")
+    code, said = w.run("news", TEXT + "\n:::action\nSign in at the forge\nOnly you can.\n:::\n")
+    assert code == 0 and "so go on" not in said, said
+
+
+def kinds():
+    """the kind of work is the one that the plan names. Where the repo lists kinds and nothing names one, it does not go out"""
+    toml = '[default.ship]\nshipped_by = "person"\n\n[docs]\nwhen = "only documents change"\n\n[docs.ship]\nreview = "approval"\nshipped_by = "agent"\n'
+    w = World("kinds", toml)
+    w.refuse("result", TEXT, "--kind.*default, docs")
+    assert w.run("news", TEXT)[0] == 0
+    code, said = w.run("result", TEXT, "--kind", "docs")
+    assert code == 0 and asks(w.sent()[-1]) == ["question"] and not files(w.sent()[-1]), said
+    (w.thread / "plan.md").write_text("# Wash\n\n**Kind of work:** docs. You review, and I ship.\n")
+    assert asks(m := w.send("result")) == ["question"] and not files(m), asks(m)
+    (w.thread / "plan.md").write_text("# Wash\n\n**Kind of work:** default\n")
+    assert asks(m := w.send("result")) == ["button"] and len(files(m)) == 2, asks(m)
+
+
+def no_documents():
+    """at `review = approval` and `automated` no documents go along"""
+    for review in ("approval", "automated"):
+        w = World(f"review-{review}", f'[default.ship]\nreview = "{review}"\n')
+        assert asks(m := w.send("result")) == ["button"] and not files(m), files(m)
+
+
+def pull_requests():
+    """a pull request that is a draft, merged or closed is refused. With two, both are on the one button"""
+    for field, value, says in (("isDraft", True, "draft"), ("state", "MERGED", "merged.*news"), ("state", "CLOSED", "closed")):
+        w = World(f"pull-{value}")
+        kept = json.loads((w.outside / "pulls.json").read_text())
+        kept["pulls"][1][field] = value
+        (w.outside / "pulls.json").write_text(json.dumps(kept))
+        w.refuse("result", TEXT, says)
+    w = World("two-pulls", documents=())
+    w.git("branch", "somebody-else", "main")
+    w.head_of_journal("**Pull request:** 12", "**Pull request:** 11, 12")
+    command = re.search(r"```sh\n(.*?)\n```", w.send("result")["body"], re.S)[1].replace("\\\n", " ")
+    one, two = (shlex.split(c) for c in command.split("&&"))
+    merges(one, 11, "--squash", w.git("rev-parse", "main"))
+    merges(two, 12, "--squash", w.head())
+
+
+def end_of_thread():
+    """the card of the end needs no recommendation, and the sentence that closes a thread stays the last line"""
+    w = World("end-of-thread")
+    with open(w.thread / "journal.md", "a") as f:
+        f.write("\nThe thread is closed.\n")
+    w.send("news")
+    assert w.journal().rstrip().endswith("The thread is closed."), w.journal()[-200:]
+
+
+def by_hand():
+    """a document that was changed after real_lines.py wrote it is refused, also when its version is right"""
+    w = World("by-hand")
+    for title in ("How it works", "Risks"):
+        text = w.document(title).read_text()
+        w.document(title).write_text(text.replace("It stays on.", "It is off."))
+        for kind in ("result", "again"):
+            w.refuse(kind, TEXT, f"{title}.*not as real_lines.py wrote it")
+        w.document(title).write_text(text)
+    w.send("result")
+
+
+def several_picks():
+    """where several can be picked, several can be recommended"""
+    w = World("several-picks")
+    ask = ":::question-multi\nWhich days?\n\n- [ ] Monday — quiet\n- [ ] Tuesday — quiet\n- [ ] Friday — loud\n\nRecommended: {}\nWhy: nobody is at home.\n:::\n"
+    for good in ("Monday", "Monday, Tuesday", "Monday, Tuesday and Friday"):
+        w.send("questions", ask.format(good))
+    for bad in ("Sunday", "Monday, Sunday", "Monday, because it is quiet"):
+        w.refuse("questions", ask.format(bad), "no choice has these words")
+    w.refuse("questions", ask.format("Monday, Tuesday").replace("question-multi", "question"), "no choice has these words")
+
+
+def no_plannotator():
+    """where Plannotator is not there, it says how the message gets into the chat"""
+    w = World("no-plannotator")
+    (w.home / "bin/plannotator").unlink()
+    w.env["PATH"] = f"{w.home}/bin:" + ":".join(d for d in w.env["PATH"].split(":")[1:] if not (Path(d) / "plannotator").exists())
+    w.refuse("news", TEXT, "--show")
+    assert w.run("result", TEXT, "--show")[0] == 0
+
+
+CHECKS = [own_branch, nothing_goes_out, at_full, once_more, one_yes_left, journal_meanwhile, cards, kinds, no_documents, pull_requests, end_of_thread, by_hand, several_picks, no_plannotator, plan, result, fewer, agent_ships, one_place, own_thread, by_push, again, questions, news, first_message, more_files, show,
           too_long, bad_questions, not_pushed, old_documents, moved, own_button, no_pull_request, nothing_there, inbox_refuses]
 
 if __name__ == "__main__":

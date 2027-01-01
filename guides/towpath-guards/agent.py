@@ -291,9 +291,9 @@ def rules():
     """What agy need not ask about in a session of Towpath, as its settings for that session only: to write to the person in the Inbox
     and read there, and the look for finished threads with which a thread begins. Without them its auto mode stops at these, before
     the person has heard anything. agy judges each command of a line by itself, so the file that Towpath's hook reads first is there too"""
-    archive = shlex.quote(str(Path.home() / ".gemini/config/skills/towpath-guards/archive.py"))
+    archive, message = (shlex.quote(str(Path.home() / ".gemini/config/skills/towpath-guards" / name)) for name in ("archive.py", "message.py"))
     files = dict.fromkeys(shlex.quote(str(variables_file(n, push))) for push in (False, True) for n in (0, None))   # agy can have other variables of git than who asks here
-    free = [*(f". {file}" for file in files), *(f"plannotator inbox {one}" for one in ("status", "antigravity", "call")), f"{archive} --waiting", f"python3 {archive} --waiting"]
+    free = [*(f". {file}" for file in files), *(f"plannotator inbox {one}" for one in ("status", "antigravity", "call")), message, f"python3 {message}", f"{archive} --waiting", f"python3 {archive} --waiting"]
     return {"permissions": {"allow": ["mcp(plannotator-inbox/*)", *(f"command({one})" for one in free)]}}
 
 

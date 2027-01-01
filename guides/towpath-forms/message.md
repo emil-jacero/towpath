@@ -30,8 +30,9 @@ Write it into a file in the thread folder.
 
 - **Never write a button, a command or a version yourself.** The program knows them, and refuses a text that has a button.
 - **When it refuses, nothing was sent.** It says what to put right. Do that, and run it again.
-- `--show` prints the message and sends nothing. `--file <path>` sends one more file, such as a picture. `--kind <name>` is the kind of work, where the settings list some.
-- **A part of a larger work** does not use it. [The form for the parts](parts.md#where-you-ask) says where it writes.
+- `--show` prints the message and sends nothing. `--file <path>` sends one more file, such as a picture. `--kind <name>` is the kind of work, where the settings list some and `plan.md` does not name it.
+- **A part of a larger work** and its main thread use the same command. [The form for the parts](parts.md#where-you-ask) says what the program does otherwise there.
+- **The card for a looser setting** goes alone, with `news`. Never in a message that asks for another yes.
 - **No thread folder yet,** a tag, or an act that no command can do: [by hand](by-hand.md).
 
 Afterwards the chat gets one line that says what went to the Inbox, and no copy.

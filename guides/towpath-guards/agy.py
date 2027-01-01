@@ -42,6 +42,10 @@ LOOKS = {f"{first}{shlex.quote(str(folder / 'archive.py'))} --waiting" for folde
 # A call of the Inbox and nothing else: its words come in one pair of quotes, or from a file with a plain name
 TO_INBOX = re.compile(r"plannotator inbox (status|antigravity|call [a-z_]+( - < [\w./-]+| --file [\w./-]+| '[^']*')?)", re.ASCII)
 
+# message.py of this installation, which writes into the same conversation. Its words are plain too, so nothing else comes with it
+MESSAGES = re.compile("(?:python3 )?(?:" + "|".join(re.escape(shlex.quote(str(folder / "message.py"))) for folder in (Path.home() / ".gemini/config/skills/towpath-guards", Path(__file__).resolve().parent))
+                      + r") (?:plan|result|again|questions|news)(?: --show| --(?:thread|kind|plan|file) [\w./-]+)*(?: [\w./-]+)(?: --show| --(?:thread|kind|plan|file) [\w./-]+)*", re.ASCII)
+
 
 def found():
     """(the program, its variables). Without the variable agy finds its sign-in only where SSH_CONNECTION is there"""
@@ -98,7 +102,7 @@ def free(said):
         args = [call[where] for where in ("args", "rawInput") if call.get(where) is not None]
         if call["name"] == "run_command":
             lines = [unhooked(a["CommandLine"]) for a in args]
-            ours = lines and all(line in LOOKS or TO_INBOX.fullmatch(line) for line in lines) and len(set(lines)) == 1
+            ours = lines and all(line in LOOKS or TO_INBOX.fullmatch(line) or MESSAGES.fullmatch(line) for line in lines) and len(set(lines)) == 1
         else:
             ours = call["name"] == "call_mcp_tool" and args and all(a["ServerName"] == INBOX for a in args)
         pick = next((o["optionId"] for o in said["params"]["options"] if o["kind"] == "allow_once"), None)

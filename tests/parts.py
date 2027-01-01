@@ -34,6 +34,7 @@ WAIT = float(os.environ.get("WAIT", 1))
 WATCH = " ".join(f"{seconds * WAIT:g}" for seconds in (0.1, 0.5, 2))   # the watcher looks, calls an agent quiet, and waits for one that it woke
 sys.path.insert(0, str(PROGRAM.parent))
 import parts as program  # noqa: E402
+import real_lines  # noqa: E402
 
 STAND_IN = r"""#!/usr/bin/env python3
 import fcntl, json, os, re, sys
@@ -89,8 +90,7 @@ elif a[:2] == ["call", "send_message"]:
         for m in now.get("cards", []):
             if m["id"] in given["supersedes"]:
                 m["questions"][0]["state"] = "superseded"
-        answer({"ok": True})
-    elif block and block[1].startswith("May part "):   # a card of permission.py, which the job answers as the person
+    if block and block[1].startswith("May part "):   # a card of permission.py, which the job answers as the person
         q = {"prompt": block[1], "context": block[2], "choices": [{"label": l[6:].partition(" \u2014 ")[0]} for l in block[3].split("\n")],
              "recommendation": None, "state": "open", "answer": None, "picked_by": None, "sent_reply_id": None}
         card = {"id": f"msg_card{len(now.get('cards', [])) + 1}", "author": {"kind": "agent", "session": None}, "body": given["body"], "questions": [q], "attachments": [],
@@ -2092,10 +2092,13 @@ def one_part(questions="parts", settings="", own=True, before=None):
 
 
 def document(thread, title, versions):
-    """One of a review, with its last line as real_lines.py writes it"""
+    """One of a review, with its last line and its note as real_lines.py writes them"""
     at = thread / "review" / f"{title} - one greeting.md"
     at.parent.mkdir(exist_ok=True)
     at.write_text(f"# {title}: one greeting\n\nThe code is that of version {versions}.\n")
+    note = at.parent / real_lines.KEPT
+    there = json.loads(note.read_text()) if note.exists() else {}
+    note.write_text(json.dumps(there | {at.name: {"sha": real_lines.sha(at.read_text())}}))
     return str(at)
 
 
@@ -2282,10 +2285,51 @@ def a_part_at_full():
     t.ok("it may decide", "alone", "1", says=["Part 1 may decide by itself already"], steps=False)
     t.session = "own-1"
     nothing_came("a question that is its own", sends(t, "questions", ASK), "decide by yourself")
+    for kind, says in (("plan", "PLANNED"), ("result", "READY"), ("again", "READY")):
+        nothing_came(f"it decides by itself, {kind}", sends(t, kind), says)
     critical = ASK.replace("Which language", "security: may the page keep which language")
     got = sends(t, "questions", critical)
     came(t, "a critical decision", got, yes=["question"], text=critical)
     holds("a critical decision: the main agent hears its name", len(got.main) == 1 and got.main[0].startswith("Part 1: ASK: security: may the page"), got.main)
+
+
+def a_part_in_rare_cases():
+    """An OpenSpec change at `approve` goes to the person also from a part that decides by itself. Nobody sends for another part. Words that do not
+    reach the main agent are said. A part of a repo without pull requests asks about its branch. A work from before asks through the main agent too"""
+    t = one_part(settings='[default]\nautonomy = "full"\n[default.build]\nopenspec = "approve"\n')
+    t.session = "s-main"
+    t.ok("it may decide", "alone", "1", steps=False)
+    t.session, change = "own-1", t.tree[1] / "proposal.md"
+    change.write_text("# A change\n")
+    came(t, "an OpenSpec change of a part that decides by itself", sends(t, "plan", WORDS, "--plan", "proposal.md"), [str(change)], ["proposal.md"])
+    nothing_came("its plan is still its own", sends(t, "plan"), "PLANNED")
+
+    t = one_part()
+    kept = json.loads((t.folder / "parts.json").read_text())
+    kept["parts"]["2"]["agents"] = ["s-2"]
+    (t.folder / "parts.json").write_text(json.dumps(kept))
+    t.session = "s-2"
+    nothing_came("the agent of another part", sends(t, "news", at=t.home), "agent of part 2, and this is the thread of part 1")
+    t.session = "own-1"
+    (t.home / "swarm-off").touch()
+    got = sends(t, "result")
+    came(t, "the main agent cannot be told", got, its_documents(t), ["Risks"])
+    holds("the main agent cannot be told: it says so", "main agent does not know that you wait" in got.said and not got.main, got.said)
+
+    t = one_part(settings='[default.ship]\nway = "push"\n')
+    journal = t.thread / "journal.md"
+    journal.write_text(journal.read_text().replace("**Pull request:** 1", "**Pull request:** none yet"))
+    m = came(t, "a part without a pull request", sends(t, "result"), its_documents(t), ["Risks"])
+    holds("a part without a pull request: nothing is pushed by the yes", m and "git push" not in m["body"], m)
+
+    t = one_part("main", own=False)
+    got = sends(t, "result")
+    nothing_came("a work from before, through the main agent", got)
+    command = re.search(r"\"?[^\s\"`]*message\.py\"?[^\n`]*", "\n".join(x["text"] for x in t.inbox()["said"] if x["how"] == "thread" and "message.py" in x["text"]) or got.said)
+    holds("a work from before: the main agent has the command", command, (got.said, t.inbox()["said"][-2:]))
+    if command:
+        t.session = "s-main"
+        came(t, "a work from before, sent by the main agent", ran(t, ["bash", "-c", command[0]], t.space), its_documents(t), ["Risks"], into="msg_1")
 
 
 def whole_says(t, kind="result", text=WORDS):
@@ -2345,6 +2389,15 @@ def the_result_of_the_whole():
         done = subprocess.run(["bash", "-c", re.search(r"^```\w*\n(.*?)^```$", body, re.S | re.M)[1]], cwd=t.home, env=t.env(), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
         holds("the press brings all of it out", done.returncode == 0 and (t.home / "merges").read_text().split() == ["greeter#1", "bot#3", "page#4"] and t.server("bot") == "part 3\nmore\n", (found, done.stderr))
         nothing_came("nothing is left to bring out", whole_says(t), "already|nothing (is )?left")
+
+    # somebody else brought something out meanwhile: what was checked is the part together with that, and the documents show this version
+    t = ready({})
+    sh(t.home, "git clone -q page.git other; cd other; echo other > other; git add .; git commit -qm other; git push -q origin main")
+    t.ok("check", "check")
+    checked = at(t.space / ".towpath/greetings/whole/page")
+    holds("the version that was checked is one of its own", checked not in (at(t.tree[2]), at(t.tree[4])), checked)
+    risks = document(t.folder, "Risks", f"`{checked}` of page")
+    of_whole(t, "documents of the version that was checked", whole_says(t), [risks])
 
 
 def the_whole_by_both():
@@ -3715,7 +3768,8 @@ def agy_rules():
     (t.home / ".gemini/antigravity-cli/settings.json").write_text('{"permissions":{"ask":["command(git push)"]}}')
     files = lambda: {str(f): f.read_bytes() for top in (".gemini", ".towpath", ".claude") for f in (t.home / top).rglob("*") if f.is_file()}
     before = files()
-    wanted = ("plannotator inbox status", "plannotator inbox antigravity", f"{at} --waiting", f"python3 {at} --waiting")
+    ours = at.with_name("message.py")   # it takes more words, as the call of the Inbox does
+    wanted = ("plannotator inbox status", "plannotator inbox antigravity", f"{at} --waiting", f"python3 {at} --waiting", str(ours), f"python3 {ours}")
     for name, more in (("in a plain session", {}), ("where git has variables already", {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "x.y", "GIT_CONFIG_VALUE_0": "z"})):
         done = towpath(t, "--settings", "antigravity", more=more)
         must(f"rules, {name}: one line", done.returncode == 0 and len(done.stdout.splitlines()) == 1 and not done.stderr, (done.returncode, done.stdout, done.stderr))
@@ -3750,7 +3804,7 @@ AGY_JOBS = (agy_rules, agy_reports, agy_start, agy_words, agy_permission, agy_st
 
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPoolExecutor(8) as pool:
-    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (changes_of_specs,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (who_waits,), (reviews_wait, True), (reviews_wait, False), (a_part_asks, ""), (a_part_asks, AGENT), (a_part_asks_through_main,), (where_a_part_writes,), (a_part_is_refused, "parts"), (a_part_is_refused, "main"), (a_part_at_full,), (the_result_of_the_whole,), (the_whole_by_both,), (documents_of_the_whole,), (rows_leave,), (the_lead_is_woken,), (one_press,), (kept_whole,), (pressed_late,), (by_the_setting,), (some_agents_stay,), (a_copy_fails,), (one_goes_on_alone,), (one_press_the_old_way,), *((job,) for job in AGY_JOBS))
+    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (changes_of_specs,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (who_waits,), (reviews_wait, True), (reviews_wait, False), (a_part_asks, ""), (a_part_asks, AGENT), (a_part_asks_through_main,), (where_a_part_writes,), (a_part_is_refused, "parts"), (a_part_is_refused, "main"), (a_part_at_full,), (a_part_in_rare_cases,), (the_result_of_the_whole,), (the_whole_by_both,), (documents_of_the_whole,), (rows_leave,), (the_lead_is_woken,), (one_press,), (kept_whole,), (pressed_late,), (by_the_setting,), (some_agents_stay,), (a_copy_fails,), (one_goes_on_alone,), (one_press_the_old_way,), *((job,) for job in AGY_JOBS))
             if not sys.argv[1:] or job.__name__ in sys.argv[1:]]
     try:
         for job in jobs:

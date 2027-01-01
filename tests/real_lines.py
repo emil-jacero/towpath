@@ -144,7 +144,7 @@ class House:
             code, said, _ = self.run(draft, *where, **more)
             assert code, f"it was not refused{' over an older document' if there else ''}: {said or 'it said nothing'}"
             assert re.search(says, said, re.I), f"it does not say what is wrong ({says}): {said}"
-            left = {f.name: f.read_text() for f in document.parent.iterdir()}
+            left = {f.name: f.read_text() for f in document.parent.iterdir() if not f.name.startswith(".")}   # the program's own note is no document
             assert left == ({document.name: "the document of the round before\n"} if there else {}), f"something was written: {left}"
         document.unlink()   # the next one starts with nothing there
 
@@ -335,7 +335,7 @@ def proof():
     text = "**Proof:** a test.\nNo test\n"
     h = House("proof", {"guide.md": "x\n"}, {"guide.md": text, "washer.py": AFTER})
     h.write(risks(danger(proof="**No test.** It was tried by hand."), danger(proof="**Proof:** a test for two. **No test** for three.")))
-    for bare in (danger("It floods", proof="It is loud."), danger("It floods", proof="**Proof:**"), danger("It floods", proof="", mark="{{guide.md:1-2}}")):
+    for bare in (danger("It floods", proof="It is loud."), danger("It floods", proof="**Proof:**"), danger("It floods", proof="**Proof:** none"), danger("It floods", proof="There is no test needed here."), danger("It floods", proof="", mark="{{guide.md:1-2}}")):
         for dangers in ((bare, danger()), (danger(), bare)):
             h.refuse(risks(*dangers), "It floods|no test|proof")
 
@@ -350,7 +350,77 @@ def how_it_works():
         holds(block, "washer.py", i, i + 1, rows(AFTER, i, i + 1))
 
 
-CHECKS = [version, letters, fences, counting, changed, removed, own_settings, several, not_there, no_commit, nothing_changed, strange_marks, five, proof, how_it_works]
+def typed_code():
+    """a block of code that the agent typed is refused, wherever it stands. The map is one that it may write"""
+    h = House("typed-code")
+    for fence in ("```py", "```", "~~~", "`````py", "```diff"):
+        block = f"{fence}\nwash = 999\n{re.match('[`~]+', fence)[0]}"
+        for draft in (risks(danger(), danger(proof=f"**Proof:** a test.\n\n{block}")), risks(danger()) + f"\n{block}\n"):
+            h.refuse(draft, "no code is typed")
+
+
+def no_lines():
+    """a danger without its lines is refused, and so is a Risks with no danger"""
+    h = House("no-lines")
+    h.refuse(risks(danger(), danger("It floods", mark="")), "It floods.*no code")
+    h.refuse(risks(), "no danger")
+
+
+def maps():
+    """a document without a map, with one that nobody can read on a phone, and two documents with different maps are refused"""
+    h = House("maps")
+    for bad, says in ((MAP.split("\n```")[1].strip(), "map is missing"), (MAP.replace("TD", "LR"), "sideways"), (re.sub("<br/>[A-Z]+", "", MAP), "no box of the map has a mark")):
+        h.refuse(risks(danger()).replace(MAP, bad), says)
+    h.refuse(risks(danger()).replace(MAP + "\n\n", "") + f"\n{MAP}\n", "below the first heading")
+    other = f"# How it works: washing\n\nNothing to approve.\n\n{MAP.replace('Asks for', 'Takes')}\n\n## It turns\n\nIt turns.\n\n{{{{washer.py:1-2}}}}\n"
+    h.write(other, title="How it works")
+    code, said, document = h.run(risks(danger()))
+    assert code and "its map is not the one of" in said and not document.exists(), said
+    document = h.at.parent / "review/How it works - wash at night.md"
+    document.rename(document.with_name("How it works - other words.md"))
+    assert h.run(risks(danger()))[0], "with other words in the name, two maps pass"
+    code, said, _ = h.run(other, title="Risks")
+    assert code and "would be named" in said, said
+
+
+def last_line():
+    """the last line names the version whose code it shows, and a change by hand afterwards is noticed"""
+    h = House("last-line")
+    assert h.write(risks(danger())).splitlines()[-1] == f"The code is that of version `{h.version[:12]}`."
+    sys.path.insert(0, str(PROGRAM.parent))
+    import real_lines as program   # noqa: PLC0415
+    document = h.at.parent / "review/Risks - wash at night.md"
+    assert program.as_written(document)
+    document.write_text(document.read_text().replace("wash", "dry", 1))
+    assert not program.as_written(document), "a change by hand is not noticed"
+
+
+def since_the_fork():
+    """what others brought onto the main branch meanwhile does not count as changed by this work"""
+    h = House("since-the-fork")
+    h.git("checkout", "-q", "-f", "-b", "others", h.base)
+    others = h.commit({"washer.py": BEFORE.replace("import clock", "import clock2")})
+    shown = h.write(risks(danger(mark="{{washer.py:5-6 changed}}")), h.at, others, h.version)
+    assert "clock2" not in shown
+    h.refuse(risks(danger(mark="{{washer.py:1-2 changed}}")), "nothing changed", h.at, others, h.version)
+
+
+def numbers_moved():
+    """in the next round, lines that moved are refused with their new numbers, and lines that are others now are named"""
+    h = House("numbers-moved")
+    draft = risks(danger(mark="{{washer.py:4-7}}"))
+    h.write(draft)
+    h.git("checkout", "-q", "-f", h.version)
+    moved = h.commit({"washer.py": "import lamp\n" + AFTER})
+    code, said, document = h.run(draft, h.at, h.base, moved)
+    assert code and "stand at 5-8 now" in said and h.version[:12] in document.read_text(), said
+    assert h.run(draft.replace("4-7", "5-8"), h.at, h.base, moved)[0] == 0
+    other = h.commit({"washer.py": "import lamp\n" + AFTER.replace("limit(flat)", "limit(house)")})
+    code, said, document = h.run(draft.replace("4-7", "5-8"), h.at, h.base, other)
+    assert code == 0 and "shows other code than in the last round" in said and "limit(house)" in document.read_text(), said
+
+
+CHECKS = [typed_code, no_lines, maps, last_line, since_the_fork, numbers_moved, version, letters, fences, counting, changed, removed, own_settings, several, not_there, no_commit, nothing_changed, strange_marks, five, proof, how_it_works]
 
 if __name__ == "__main__":
     names = [check.__name__ for check in CHECKS]

@@ -27,7 +27,8 @@ Open the thread as [the journal form](../towpath-forms/journal.md) says: $ARGUME
 
 This is part of the result, so that the person sees it and it goes out with the rest.
 
-- **Decisions** that a later thread needs, at their level and with the reason. Leave out what only mattered for this work.
+- **Decisions** that a later thread needs, at their level and with the reason. Leave out what only mattered for this work. A small change mostly has none: write one only when a later thread would do harm without it.
+- **An entry that the project has already is the person's.** When the work goes against one, do not change it here: that is a contradiction, and [step 1](#1-does-a-known-fault-break-the-plan) says what to do.
 - **Words** that got a fixed meaning.
 - **How to start and try the project,** when that changed or was hard to find out.
 - **Open points** from `findings.md` that are about the project, where the project keeps such things.
@@ -41,15 +42,16 @@ Do these steps in their order.
 
 ### 1. Does a known fault break the plan?
 
-Go through "what is left" in `reports/verify.md`, and through `findings.md`. Hold each fault against "What must hold" and the decisions of the plan. Write the answer for each into the journal.
+Go through "what is left" in `reports/verify.md`, and through `findings.md`. Hold each fault against "What must hold" and the decisions of the plan. Then hold what the work does against the decisions that the project wrote down before. Write the answer for each into the journal.
 
 | The fault | You do |
 | --- | --- |
 | breaks a point or a decision, and you can repair it | Repair it now, as [Verify](../towpath-verify/SKILL.md) does, and push it. Then go on |
 | breaks one, and you cannot repair it, or the repair would change what the person gets | Send no result. Ask what to do, with `message.py questions`, and stop until they answer |
+| is a contradiction: two things that the person said or approved, or the work and an entry in the decisions of the project, and nobody asked them which one holds | Send no result. Ask which one holds, with `message.py questions`, and stop until they answer. Do not choose yourself, also when one seems newer or more exact |
 | breaks nothing in the plan | Name it in the summary |
 
-**A result with a fault that breaks the plan never goes out with a button,** also when the summary names it. They approved the plan, and would get something else.
+**A result with a fault that breaks the plan never goes out with a button,** also when the summary names it. They approved the plan, and would get something else. The same holds for a contradiction. Only where `decided` is not in `ask` you choose, and the summary says what.
 
 ### 2. Push the version that would go out
 
@@ -59,7 +61,7 @@ Commit everything, and push the branch. With `ship.way = push` nothing is pushed
 
 | `ship.review` | You make |
 | --- | --- |
-| `guided` | the documents that [the review](../towpath-forms/review.md) asks for, and the summary. Work without changes in git: the summary only |
+| `guided` | the documents that [the review](../towpath-forms/review.md) asks for, and the summary. Work without changes in git: the summary only, and the head of the journal says `**Pull request:** nothing to bring out` |
 | `approval` | the summary |
 | `automated` | nothing before it is out, and the summary afterwards. First look whether [nobody has to look](#when-nobody-has-to-look) |
 
@@ -76,7 +78,7 @@ It lets the person decide without reading anything else. Leave out a line that h
 - **Known faults:** <each one, also the small ones. Or: none>
 - **Not checked:** <each point, and why>
 - **Other than the plan:** <what, and why>
-- **Who looked:** <what the second agent found, and what of it you did not take in. Or: nobody else looked>
+- **Who looked:** <the model of the second agent, such as Haiku 5.5, what it found, and what of it you did not take in. Or: nobody else looked>
 - **When you say yes:** <exactly what happens, and the way back>
 ```
 
@@ -93,7 +95,7 @@ Give it the summary as its text, and take the mark "draft" away, as [its form](.
 "SKILLS_FOLDER/towpath-guards/message.py" result --thread <name> <file with the summary>
 ```
 
-It adds the documents, the version, and the one place for the yes. Write into the journal what you wait for, and end your turn.
+It adds the documents, the version, and the one place for the yes. Where [nobody has to look](#when-nobody-has-to-look), nothing is sent here: bring it out, then send the summary with `message.py news`. Write into the journal what you wait for, and end your turn.
 
 ### 7. When they answer
 

@@ -10,9 +10,12 @@ A mark stands in a line of its own:
   {{path:10-20 removed}}   lines of the base that are gone, with their numbers there
 With several repos, each path begins with the name of its repo. The base is where the work left the main branch.
 
-Who reads the document approves what goes out. So nothing in it is typed: a mark that does not fit is refused, and then
-nothing is written. The last line names the version, and message.py sends no document of another one.
+Who reads the document approves what goes out. So no code in it is typed: a block of code in the draft is refused, and a mark
+that does not fit too, and then nothing is written. The last line names the version. message.py sends no document of another
+version, and none that was changed after this program wrote it.
 """
+import hashlib
+import json
 import os
 import re
 import subprocess
@@ -29,6 +32,7 @@ FORM = "{{path:10-20}}, {{path:10-20 changed}} or {{path:10-20 removed}}"
 VERSION = "The code is that of version "
 MOST = 5
 KINDS = {"Risks": "# Risks:", "How it works": "# How it works:"}
+KEPT = ".real-lines.json"   # beside the documents: what this program wrote last, and from which marks
 
 
 class Repo:
@@ -158,6 +162,12 @@ def look(draft):
         raise Stop(f"the first line has to begin with `{'` or `'.join(KINDS.values())}`")
     if not map_of(draft):
         raise Stop("the map is missing: a block that begins with ```mermaid")
+    if not re.search(r"CRITICAL|CHANGED|NEW", map_of(draft)):
+        raise Stop("no box of the map has a mark. Write CRITICAL, CHANGED or NEW as the last word of each box that has changed")
+    if re.match(r"(flowchart|graph)[ \t]+(LR|RL|BT)\b", map_of(draft)):
+        raise Stop("the map goes sideways, and nobody can read that on a phone. Begin it with `flowchart TD`")
+    if (chapter := re.search(r"^## ", draft, re.M)) and chapter.start() < draft.index("```mermaid"):
+        raise Stop("the map stands below the first heading. Put it above, where the document begins")
     if kind != "Risks":
         return
     dangers = []
@@ -172,7 +182,8 @@ def look(draft):
         raise Stop(f"{len(dangers)} dangers stand there, and {MOST} are the most. Leave out the least serious")
     for name, rows in dangers:
         own = "\n".join(row for row in rows if "{{" not in row)
-        if not re.search(r"\*\*Proof:\*\*[ \t]*\n?[ \t]*\S|\bNo test\b", own, re.I):
+        proof = re.search(r"\*\*Proof:\*\*[ \t]*\n?[ \t]*(\S[^\n]*)", own, re.I)
+        if not (proof and not re.fullmatch(r"\W*(none|no|nothing|n/a|missing)?\W*", proof[1], re.I) or re.search(r"(?:^|[.:]\W*)No test\b", own, re.M)):
             raise Stop(f"the danger \"{name}\" has no proof. Write `**Proof:**` with the test that would fail, or `No test` and how you tried it")
         if not any(row.strip().startswith("{{") for row in rows):
             raise Stop(f"the danger \"{name}\" shows no code. Write {FORM} below its proof")
@@ -180,8 +191,11 @@ def look(draft):
 
 def write(draft, repos):
     look(draft)
-    out = []
+    out, inside = [], False
     for row, code in pieces(draft):
+        if code and not inside and not re.fullmatch(r" {0,3}`{3,}mermaid[ \t]*", row) and "{{" not in row:
+            raise Stop(f"{row.strip()}: a block of code begins here, and no code is typed. Take it away, and write {FORM} where it stood")
+        inside = code
         if "{{" not in row and "}}" not in row:
             out.append(row)
         elif code:
@@ -196,10 +210,52 @@ def write(draft, repos):
 
 def same_map(document, text):
     """The two documents of a change show one map, so that the person learns it once"""
-    kind, _, rest = document.name.partition(" - ")
-    other = next((document.with_name(f"{name} - {rest}") for name in KINDS if name != kind and rest), None)
-    if other and other.exists() and (there := other.read_text()).splitlines()[-1:] == text.splitlines()[-1:] and map_of(there) != map_of(text):
+    kind = document.name.partition(" - ")[0]
+    other = next((f for name in KINDS if name != kind for f in sorted(document.parent.glob(f"{name} - *.md")) if not f.name.endswith(".draft.md")), None)
+    if other and (there := other.read_text()).splitlines()[-1:] == text.splitlines()[-1:] and map_of(there) != map_of(text):
         raise Stop(f"its map is not the one of {other.name}. Copy the map from one draft into the other, letter by letter, and run this for both. When you changed the map in both, delete {other.name} first")
+
+
+def sha(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def kept(folder):
+    try:
+        return json.loads((folder / KEPT).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def as_written(document):
+    """Whether the document is still as this program wrote it"""
+    return kept(document.parent).get(document.name, {}).get("sha") == sha(document.read_bytes().decode(errors="replace"))
+
+
+def marks_of(draft):
+    return [row.strip() for row, code in pieces(draft) if not code and MARK.fullmatch(row.strip())]
+
+
+def moved(before, draft, repos):
+    """A mark that stood in the last round has the same numbers, and other lines may stand there by now. Then the sentence above it speaks
+    of something else. Where the old lines stand elsewhere, their new numbers are said, and nothing is written"""
+    notes = []
+    for mark in dict.fromkeys(m for m in marks_of(draft) if m in before.get("marks", [])):
+        path, first, last, how = MARK.fullmatch(mark).groups()
+        name, _, inside = path.partition("/")
+        at, inside = (repos[None], path) if None in repos else (repos.get(name), inside)
+        old = before.get("versions", {}).get(name if None not in repos else "")
+        if how == "removed" or not at or not old or old == at.version or not repo.is_here(at.folder, old):
+            continue
+        first, last = int(first), int(last or first)
+        was, now = (at.lines(old, inside) or [])[first - 1:last], at.lines(at.version, inside) or []
+        if not any(row.strip() for row in was) or now[first - 1:last] == was:
+            continue
+        there = [i + 1 for i in range(len(now) - len(was) + 1) if now[i:i + len(was)] == was]
+        if len(there) == 1:
+            raise Stop(f"{mark}: these lines stand at {there[0]}-{there[0] + len(was) - 1} now, because others came above them. Correct the numbers in the draft")
+        notes.append(f"{mark} shows other code than in the last round. Read whether your sentences above it are still true, and whether the numbers are right")
+    return notes
 
 
 def main(words):
@@ -221,10 +277,18 @@ def main(words):
         text = Path(draft).read_bytes().decode()
     except (OSError, UnicodeDecodeError) as e:
         raise Stop(f"{draft} cannot be read: {e}") from e
-    text, document = write(text, repos), Path(document)
+    draft, document = text, Path(document)
+    own = next((kind for kind, title in KINDS.items() if draft.lstrip().startswith(title)), None)
+    if own and (named := document.name.partition(" - ")[0]) in KINDS and named != own:
+        raise Stop(f"the draft begins with \"{KINDS[own]}\", and the document would be named \"{named}\"")
+    text = write(draft, repos)
     same_map(document, text)
+    there = kept(document.parent)
+    notes = moved(there.get(document.name, {}), draft, repos)
     repo.replace(document, text)
-    print(f"Written: {document}")
+    there[document.name] = {"sha": sha(text), "marks": marks_of(draft), "versions": {name or "": at.version for name, at in repos.items()}}
+    repo.replace(document.parent / KEPT, json.dumps(there, indent=1, ensure_ascii=False) + "\n")
+    print("\n".join([f"Written: {document}", *notes]))
 
 
 if __name__ == "__main__":

@@ -21,7 +21,7 @@ Look through the whole change: `git diff <main branch>...<version>`. Answer each
 | 6 | do the wrong thing and nobody notices? | a sum that is wrong, a check that always says yes |
 
 - **One yes or one "not sure" is enough:** write Risks.
-- **Six times no:** write no Risks. The summary gets this line: `No Risks document: <why it cannot hurt, in a few words>. A second agent looked for a danger and found <none, or what it was, and that it is repaired>.`
+- **Six times no:** write no Risks. The summary gets this line: `No Risks document: <why it cannot hurt, in a few words>. A second agent (<its model>) looked for a danger and found <none, or what it was, and that it is repaired>.`
 
 Tests and documents that only people read cannot hurt. A text that an agent follows can, like code.
 
@@ -107,7 +107,7 @@ Only the flat that was asked may answer. The check looks at who is signed in, no
 "SKILLS_FOLDER/towpath-guards/real_lines.py" "<draft>" "<document>" <project> <main branch> <version>
 ```
 
-`<document>` is the name without `.draft`. When it refuses, it says what to put right. Correct the draft, never the document.
+`<document>` is the name without `.draft`. When it refuses, it says what to put right. Correct the draft, never the document: one that was changed by hand is not sent. When it says that a place shows other code than in the last round, read your sentences above it again.
 
 **The change goes over several repos:** in place of the last three, give `<name>=<folder> <main branch> <version>` for each, and begin each path with that name.
 
@@ -121,6 +121,8 @@ Your job is the text SKILLS_FOLDER/towpath-ship/hold-against-the-change.md.
 - Main branch and version: <main branch> <version>
 - Thread folder: <its folder>
 ```
+
+When the change goes over several repos, write a line `- Project:` and a line `- Main branch and version:` for each.
 
 Keep its report as `evidence/second-look.md`. Then:
 
@@ -137,7 +139,7 @@ After a correction the same agent looks once more, and only at that. When it can
 
 ## When something changes after they saw it
 
-Begin at step 1 for what changed since. Then:
+Begin at step 1 for what changed since. **Line numbers in a draft move with each change above them:** correct them before step 4. Then:
 
 | What changed | Risks | A second agent |
 | --- | --- | --- |

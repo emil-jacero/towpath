@@ -613,7 +613,7 @@ if found:
     else:
         instead = ("A merge, a release and a push to the main branch are the person's own act, unless the repo or this thread leaves it to you: then "
                    f"`{os.path.join(guards, 'repo.py')} ship` does it. Else `{os.path.join(guards, 'message.py')} result` gives them the button. "
-                   f"For a tag, a release, and without a thread, write the button yourself, as {form} shows, and go on with what does not need it.")
+                   f"For a tag, a release on GitHub, and without a thread, write the button yourself, as {form} shows, and go on with what does not need it.")
     if found == SANDBOX:
         instead = ("In there an older git runs, which does not ask Towpath, so nobody would check it. Run the push again in a command of its own with `BypassSandbox` true.")
     if found == "a release":

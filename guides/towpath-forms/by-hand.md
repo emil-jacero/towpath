@@ -18,6 +18,8 @@ Write the text into a file first, as plain text. In a command that also runs `py
 jq -Rs '{reply_to: "<id>", body: .}' <text file> | plannotator inbox call send_message -
 ```
 
+In Antigravity its hook stops such a pipe: [take its tool or a file](agy.md#messages-to-the-person).
+
 For a new conversation, `subject: "<its name>"` takes the place of `reply_to`. Write the id that comes back into the journal.
 
 ## A button
@@ -38,6 +40,7 @@ env -u GIT_CONFIG_COUNT git push origin 3f2a9c1e5b7d4860a1c2e3f4a5b6c7d8e9f0a1b2
 | The act | The command |
 | --- | --- |
 | A tag | `env -u GIT_CONFIG_COUNT git push origin <commit>:refs/tags/<tag>` |
+| A release at GitHub | `gh release create <tag> --target <commit> --notes-file <whole path of a file>` |
 | A merge at GitHub | `gh pr merge <number> --<way> --match-head-commit <commit>` |
 | A merge at a Forgejo | the same, with the whole path of `forgejo.py` in place of `gh` |
 

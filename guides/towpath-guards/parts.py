@@ -2255,6 +2255,7 @@ def open_for_person(found):
 def waits_for_yes(said):
     """The messages with a file that the person was asked to approve, and there is no verdict and no newer version"""
     asked = [(i, m, f) for i, m in enumerate(said) if m["author"]["kind"] == "agent" for f in m.get("attachments") or [] if f.get("needs_approval")]
+    asked = [(i, m, f) for i, m, f in asked if not any(m["id"] in (x.get("supersedes") or []) for x in said[i + 1:])]   # taken back by a newer message
     return {m["id"] for i, m, f in asked if not any((x.get("attachment_verdict") or {}).get("attachment_id") == f["id"] or x["author"]["kind"] == "agent" and any(a.get("needs_approval") and a.get("path") == f.get("path") for a in x.get("attachments") or []) for x in said[i + 1:])}
 
 

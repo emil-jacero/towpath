@@ -47,6 +47,13 @@ def send(f, kind):
         end("invalid_request: approval must name one file of attachments", 1)
     if kind == "submit_guide" and not (f.get("guide") and (f.get("patch") or f.get("walkthrough")) or f.get("snapshot")):
         end("invalid_request: guide and patch are required", 1)
+    key = f.get("idempotency_key")
+    if was := next((m for m in box["messages"] if key and m.get("idempotency_key") == key), None):
+        end({"message_id": was["id"], "thread_id": was["thread"], "new_thread": False, "replayed": True})
+    for old in f.get("supersedes", []):
+        m = next((m for m in box["messages"] if m["id"] == old.partition("/")[0]), {})
+        if not m.get("approval") and ":::question" not in m.get("body", ""):
+            end(f"invalid_supersedes: supersedes {old}: that message has no question. Nothing was sent.", 1)
     id = f"msg_TRIAL{len(box['messages']) + 1:03}"
     thread = id
     if f.get("reply_to"):
