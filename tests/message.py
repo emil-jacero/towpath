@@ -86,8 +86,7 @@ class World:
             f"# The machines wash at night\n\n**Name:** {NAME}\n**Project:** {self.project} · **Branch:** {THREAD}{' · **Pull request:** 12' if pull else ''} · **Messages:** {f'Plannotator Inbox, {talk}' if talk else 'none'}\n"
             f"**Next:** Ship\n\n## Idea\nAs in {OTHER}, which is another thread, and in pull request 11.\n")
         (self.thread / "plan.md").write_text("# The machines wash at night\n")
-        for title in documents:
-            self.document(title).write_text(f"# {title}: wash at night\n")
+        self.write(*documents)
 
     def git(self, *words, cwd=None):
         done = subprocess.run(["git", *map(str, words)], cwd=cwd or self.at, env=self.env, capture_output=True, text=True)
@@ -101,6 +100,11 @@ class World:
 
     def head(self):
         return self.git("rev-parse", "HEAD")
+
+    def write(self, *titles):
+        """The documents of the review as real_lines.py ends them: with the version whose code they show"""
+        for title in titles:
+            self.document(title).write_text(f"# {title}: wash at night\n\nThe code is that of version `{self.head()[:12]}`.\n")
 
     def document(self, title):
         return self.thread / "review" / f"{title} - wash at night.md"
@@ -135,10 +139,10 @@ class World:
             assert not lost, f"this stood in the journal before: {lost}"
         return new[0]
 
-    def refuse(self, kind, text, says, **more):
+    def refuse(self, kind, text, says, more=(), **thread):
         """Nothing is sent or written down, and it says what to do"""
         sent, old = self.sent(), self.journal()
-        code, said = self.run(kind, text, **more)
+        code, said = self.run(kind, text, *more, **thread)
         assert len(self.sent()) == len(sent), f"it was sent all the same: {self.sent()[-1]}"
         assert code, f"it was not refused: {said or 'it said nothing'}"
         assert self.journal() == old, "the journal says something else now"
@@ -283,8 +287,25 @@ def first_message():
     w = World("first-message", talk=None)
     one = w.send("questions", QUESTION)
     assert not one.get("reply_to") and one.get("subject") == NAME, one
+    assert one.get("project_path") == str(w.project), f"it would lie under another project: {one.get('project_path')}"
     two = w.send("news")
     assert two["thread"] == one["thread"] not in (TALK, OTHER), f"the second message lies in {two['thread']}, and the first in {one['thread']}"
+
+
+def more_files():
+    """a picture goes along with each kind, and never gets Approve. Another text takes the place of plan.md"""
+    w = World("more-files")
+    picture, change = w.home / "page.png", w.home / "swap.md"
+    picture.write_bytes(b"x")
+    change.write_text("# Swap\n")
+    for kind, files_before in (("news", []), ("result", [w.document("Risks"), w.document("How it works")]), ("plan", [w.thread / "plan.md"])):
+        code, said = w.run(kind, TEXT, "--file", picture)
+        m = w.sent()[-1]
+        assert code == 0 and files(m) == [str(f) for f in [*files_before, picture]] and m.get("approval") != str(picture), (said, files(m))
+    assert w.run("plan", TEXT, "--file", picture, "--file", change)[0] == 0
+    m = w.sent()[-1]
+    assert m["approval"] == str(change) and sorted(files(m)) == sorted(map(str, (change, picture))), m
+    w.refuse("news", TEXT, "gone.png", more=("--file", w.home / "gone.png"))
 
 
 def show():
@@ -331,7 +352,24 @@ def not_pushed():
     for kind in ("result", "again"):
         w.refuse(kind, TEXT, "push")
     w.git("push", "-q")
+    w.write("Risks", "How it works")
     merges(buttons(w.send("result")["body"])[0], 12, "--squash", w.head())
+
+
+def old_documents():
+    """a document that shows the code of another version is refused beside a result. `again` takes only those written for the new one"""
+    w = World("old-documents")
+    w.commit("three")
+    w.git("push", "-q")
+    w.refuse("result", TEXT, "Risks.*real_lines")
+    w.write("How it works")
+    w.refuse("result", TEXT, "Risks.*real_lines")
+    m = w.send("again")
+    assert files(m) == [str(w.document("How it works"))] and asks(m) == ["button"], (files(m), asks(m))
+    w.write("Risks")
+    w.document("Risks").write_text("# Risks: wash at night\n")
+    for kind in ("result", "again"):
+        w.refuse(kind, TEXT, "Risks.*real_lines")
 
 
 def moved():
@@ -383,8 +421,8 @@ def inbox_refuses():
     w.refuse("result", TEXT, "inbox")
 
 
-CHECKS = [plan, result, fewer, agent_ships, one_place, own_thread, by_push, again, questions, news, first_message, show,
-          too_long, bad_questions, not_pushed, moved, own_button, no_pull_request, nothing_there, inbox_refuses]
+CHECKS = [plan, result, fewer, agent_ships, one_place, own_thread, by_push, again, questions, news, first_message, more_files, show,
+          too_long, bad_questions, not_pushed, old_documents, moved, own_button, no_pull_request, nothing_there, inbox_refuses]
 
 if __name__ == "__main__":
     names = [check.__name__ for check in CHECKS]
