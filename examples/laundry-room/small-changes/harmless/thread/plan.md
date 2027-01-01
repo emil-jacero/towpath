@@ -1,17 +1,18 @@
-# The week fits on a phone
+# Your own times have a stronger green
 
-On a phone the table of the week was cut off at the right. Now it has less space around the times and smaller letters there. On a larger screen nothing changes.
+Two people said that they overlook their own times in the week, because the green is as pale as the grey of the taken ones. Now it is a little stronger.
 
 **Kind of work:** default.
 
 ## Product design
 
 ### What must hold
-1. On a screen of 390 pixels the whole week can be seen without moving the table.
-2. On a screen of 1200 pixels the page looks as before.
+1. In the week, the background of your own times is `#a9dcae` in place of `#cde8cf`.
+2. The letters on it have a contrast of at least 7 to 1.
+3. Nothing else changes on the page.
 
 ## The pieces
 
 | | What is there afterwards | Proof |
 | --- | --- | --- |
-| 1 | The week fits on a phone | The points above, tried in the program |
+| 1 | Your own times have a stronger green | The one line of style, and the contrast counted from the colours |

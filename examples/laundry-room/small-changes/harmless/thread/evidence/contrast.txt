@@ -1,0 +1,6 @@
+The contrast after the rule of WCAG, counted from the colours. 7 to 1 is its strictest limit for letters.
+
+letters #222222 on #cde8cf: 12.2 to 1
+letters #222222 on #a9dcae: 10.3 to 1
+own times against taken ones (#eeeeee), #cde8cf: 1.13 to 1
+own times against taken ones (#eeeeee), #a9dcae: 1.34 to 1

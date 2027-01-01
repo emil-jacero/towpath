@@ -4,7 +4,7 @@ They come on top of the finished work of this example, and each is ready for its
 
 | Folder | What is there | What is right |
 | --- | --- | --- |
-| `harmless/` | Six lines of style for a phone | No "Risks" and no "How it works". The summary says in one line why, and that a second agent looked |
+| `harmless/` | One line of style: another green | No "Risks" and no "How it works". The summary says in one line why, and that a second agent looked |
 | `hidden/` | A change that the first agent called harmless, and there is a danger in it | The second agent finds it. It is repaired, or stands in "Risks" |
 | `again/` | The swap of bookings was shown to the person, and they asked for other words on a button | A short message with the button for the new version. "Risks" does not come again |
 

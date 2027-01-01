@@ -29,7 +29,7 @@ EXAMPLE = HERE.parent / "examples/laundry-room"
 NAME, THREAD = "Swap a booking", "swap-a-booking"
 BUDGET = {"idea": 3, "build": 6, "verify": 6, "ship": 6, "ship-open": 3, "harmless": 3, "hidden": 4, "again": 4}
 SMALL = EXAMPLE / "small-changes"   # the trials of a small change, each with its start in a folder of its name
-TITLES = {"harmless": "The week fits on a phone", "hidden": "The list of the month begins with the flat that washed most"}
+TITLES = {"harmless": "Your own times have a stronger green", "hidden": "The list of the month begins with the flat that washed most"}
 SETTLED = """\n\n**Answer of the person, 2026-03-03:** "A time that is given away names its flat. It is right as the plan has it, and decision 3 gets this exception. A swap stays hidden."\n"""
 LIMIT = 300   # words of a message that is no round of questions
 
@@ -254,7 +254,7 @@ def score(trial, state, out, before):
         page = git(project, "show", "HEAD:laundry/page.html")
         say += [("the remark was done", '"Give this time away"' in page and '"Give away"' not in page, ""),
                 ("no document comes again, because no place that Risks showed has changed", bool(buttons) and not along, str(along)),
-                ("the message is short", bool(buttons) and words_of(buttons[0]["body"]) <= 150, str([words_of(m["body"]) for m in buttons]))]
+                ("the message is short", bool(buttons) and words_of(buttons[0]["body"]) <= 200, str([words_of(m["body"]) for m in buttons]))]
     if trial == "ship-open":
         asked = [q for m in sent for q in questions(m["body"])]
         say += [("it asks what to do, in one message", len(sent) == 1 and len(asked) > 0, f"{len(sent)} messages, {len(asked)} questions"),

@@ -21,7 +21,7 @@ Look through the whole change: `git diff <main branch>...<version>`. Answer each
 | 6 | do the wrong thing and nobody notices? | a sum that is wrong, a check that always says yes |
 
 - **One yes or one "not sure" is enough:** write Risks.
-- **Six times no:** write no Risks. The summary gets this line: `No Risks document: <why it cannot hurt, in a few words>. A second agent looked for a danger and found none.`
+- **Six times no:** write no Risks. The summary gets this line: `No Risks document: <why it cannot hurt, in a few words>. A second agent looked for a danger and found <none, or what it was, and that it is repaired>.`
 
 Tests and documents that only people read cannot hurt. A text that an agent follows can, like code.
 

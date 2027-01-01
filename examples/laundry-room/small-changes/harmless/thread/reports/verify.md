@@ -1,11 +1,12 @@
 # Verify
 
-Two helpers with fresh eyes held the work against the plan and used it. All tests pass.
+Two helpers with fresh eyes held the work against the plan. All tests pass.
 
 | Point | | How it was seen |
 | --- | --- | --- |
-| 1 | holds | The page in a browser with 390 pixels: seven days can be seen, nothing is cut off |
-| 2 | holds | Two pictures with 1200 pixels, before and after, are the same |
+| 1 | holds | Read in `laundry/page.html`: the class `yours` is the only one with that colour |
+| 2 | holds | `evidence/contrast.txt` |
+| 3 | holds | `git diff main...swap-a-booking` has this one line |
 
 **What is left:** nothing.
-**Not checked:** nothing.
+**Not checked:** how it looks in a browser. There is none here.
