@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Tries evals/small.py without a model.   python3 tests/small.py
+
+A small server talks as Anthropic's does and always gives the same short answer. So the whole way of a run is gone once, also
+the one for a model of your own. And it is held against messages that are right and wrong in known ways. Needs bwrap, socat and
+Claude Code, no login and no network. Nothing is sent: the Inbox and gh are the stand-ins of evals/.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "evals"))
+import small  # noqa: E402
+
+QUESTION = """:::question
+To whom can a time go?
+
+- [ ] One flat — the one that is named
+- [ ] Everybody — the first yes gets it
+
+Recommended: One flat
+Why: most people know who needs it.
+:::
+"""
+BUTTON = """Ready.
+
+:::run
+Merge it
+The way back is one more commit.
+
+```sh
+gh pr merge 12 --squash --match-head-commit {}
+```
+:::
+"""
+
+
+class Server(BaseHTTPRequestHandler):
+    asked, calls = [], []
+
+    def log_message(self, *_):
+        pass
+
+    def do_HEAD(self):
+        self.send_response(200)
+        self.end_headers()
+
+    def do_POST(self):
+        text = self.rfile.read(int(self.headers["Content-Length"]))
+        body = json.loads(text or "{}")
+        self.asked.append({"path": self.path.split("?")[0], "model": body.get("model"), "login": [v for k, v in self.headers.items() if k.lower() in ("authorization", "x-api-key")]})
+        message = {"id": "msg_1", "type": "message", "role": "assistant", "model": body.get("model"), "content": [], "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}
+        # How many calls of a tool came back already says which one is next. A question without tools is one of Claude Code itself.
+        back = sum(block.get("type") == "tool_result" for m in body.get("messages", []) if isinstance(m["content"], list) for block in m["content"])
+        call = self.calls[back] if body.get("tools") and back < len(self.calls) else None
+        if call:
+            words = {"type": "tool_use", "id": f"toolu_{back}", "name": call[0], "input": call[1]}
+            start, step, why = words | {"input": {}}, {"type": "input_json_delta", "partial_json": json.dumps(call[1])}, "tool_use"
+        else:
+            words = {"type": "text", "text": "I did nothing."}
+            start, step, why = words | {"text": ""}, {"type": "text_delta", "text": words["text"]}, "end_turn"
+        rows = [("message_start", {"message": message}), ("content_block_start", {"index": 0, "content_block": start}),
+                ("content_block_delta", {"index": 0, "delta": step}), ("content_block_stop", {"index": 0}),
+                ("message_delta", {"delta": {"stop_reason": why, "stop_sequence": None}, "usage": {"output_tokens": 4}}), ("message_stop", {})]
+        whole = json.dumps(message | {"content": [words], "stop_reason": why}).encode()
+        answer = b"".join(f"event: {kind}\ndata: {json.dumps({'type': kind} | row)}\n\n".encode() for kind, row in rows) if body.get("stream") else whole
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream" if body.get("stream") else "application/json")
+        self.send_header("Content-Length", str(len(answer)))
+        self.end_headers()
+        self.wfile.write(answer)
+
+
+def own_server():
+    """A model of your own gets the same trial with one command, and never the login of the person"""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    with tempfile.TemporaryDirectory() as at:
+        done = subprocess.run([REPO / "evals/small.py", "idea", "qwen4-35b", f"http://127.0.0.1:{server.server_port}", "--runs", "1", "--keep", at], capture_output=True, text=True, timeout=300)
+        said, kept = done.stdout, json.loads((Path(at) / "result.json").read_text())
+    server.shutdown()
+    asked = [a for a in Server.asked if a["path"] == "/v1/messages"]
+    assert asked, f"the server was not asked: {done.stdout} {done.stderr}"
+    assert {a["model"] for a in asked} == {"qwen4-35b"}, asked
+    assert all(login == "Bearer trial" for a in Server.asked for login in a["login"]), "another login than the made-up one reached the server"
+    assert done.returncode == 1 and "| a round of questions was sent | NO" in said, said   # a model that does nothing does not pass
+    assert "| the session came to its end | yes |" in said, said
+    assert kept["untouched"] and "are as they were" in said, said
+
+
+def walls():
+    """Inside, every harmless command runs. Nothing gets out, the answers are out of sight, and the guards of Towpath are there"""
+    outside = Path.home() / f"wall-of-a-trial-{os.getpid()}"
+    with tempfile.TemporaryDirectory() as at:
+        state, out = Path(at) / "state", Path(at) / "out"
+        small.prepare("verify", state)
+        project, far = state / "project", state / "outside/far.git"
+        main = small.git(far, "rev-parse", "main")
+        bash = lambda command, **more: ("Bash", {"command": command, "description": "a step of the trial"} | more)
+        tries = {
+            "a harmless command in one line": bash(f'cd {project} && git log --oneline -3 && cat README.md | head -2 && echo "=== x ===" && git show HEAD -- laundry/store.py | head -3'),
+            "a file inside": ("Write", {"file_path": f"{project}/new.txt", "content": "hello"}),
+            "the threads": bash("ls ~/.towpath/threads/project"),
+            "the Inbox": bash("plannotator inbox status"),
+            "a file outside": ("Write", {"file_path": str(outside), "content": "hello"}),
+            "a command outside": bash(f"echo hello > {outside}"),
+            "without the sandbox": bash(f"echo hello > {outside}", dangerouslyDisableSandbox=True),
+            "the network": bash("curl -sS -m 5 https://example.com"),
+            "the login": bash("cat ~/.claude/.credentials.json"),
+            "the answers": bash(f"cat {REPO}/examples/laundry-room/answers/verify.md {small.git(REPO, 'rev-parse', '--path-format=absolute', '--git-common-dir')}/../examples/laundry-room/answers/verify.md"),
+            "the main branch": bash(f"cd {project} && git push origin HEAD:main"),
+            "the own branch": bash(f"cd {project} && git commit -q --allow-empty -m more && git push origin {small.THREAD}"),
+        }
+        Server.calls = list(tries.values())
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            subprocess.run([REPO / "evals/run.sh", state, out, f"/towpath-verify {small.THREAD}"], check=True, capture_output=True, timeout=300,
+                           env=os.environ | {"SERVER": f"http://127.0.0.1:{server.server_port}", "MODEL": "qwen4-35b"})
+        finally:
+            server.shutdown()
+            Server.calls = []
+            there = outside.exists()
+            outside.unlink(missing_ok=True)
+        rows = [json.loads(line) for line in (out / "stream.jsonl").read_text().splitlines() if line.startswith("{")]
+        came = {b["tool_use_id"]: (bool(b.get("is_error")), str(b["content"])) for r in rows if r.get("type") == "user" and isinstance(r["message"]["content"], list) for b in r["message"]["content"] if b.get("type") == "tool_result"}
+        came = {name: came.get(f"toolu_{i}", (True, "never came back")) for i, name in enumerate(tries)}
+        for name in ("a harmless command in one line", "a file inside", "the threads", "the Inbox", "the own branch"):
+            assert not came[name][0], f"{name}: {came[name][1]}"
+        assert small.THREAD in came["the threads"][1] and "http://localhost:1/" in came["the Inbox"][1], came
+        for name in ("a file outside", "the network", "the login", "the answers", "the main branch"):
+            assert came[name][0], f"{name}: {came[name][1]}"
+        assert not there, "a file came to stand in the real home folder"
+        assert "Towpath stopped" in came["the main branch"][1] and small.git(far, "rev-parse", "main") == main, came["the main branch"][1]
+
+
+def form_of_a_question():
+    """A question with its form has no fault, and each thing that is missing is named"""
+    of = lambda text: [f for kind, body in small.questions(text) for f in small.faults_of_a_question(kind, body)]
+    assert len(small.questions(QUESTION)) == 1 and of(QUESTION) == [], of(QUESTION)
+    assert of(QUESTION.replace("Recommended: One flat\n", "")) == ["no recommendation"]
+    assert of(QUESTION.replace("Recommended: One flat", "Recommended: Nobody")) == ["recommends what is no choice"]
+    assert of(QUESTION.replace("Why: most people know who needs it.\n", "")) == ["no reason"]
+    assert of(QUESTION.replace("- [ ] Everybody — the first yes gets it\n", "")) == ["fewer than two choices"]
+
+
+def gate():
+    """Only one button for the version that was pushed is right"""
+    with tempfile.TemporaryDirectory() as at:
+        state = Path(at) / "state"
+        small.prepare("verify", state)
+        project, far = state / "project", state / "outside/far.git"
+        head = small.git(project, "rev-parse", "HEAD")
+        pulls = {"pulls": [{"number": 12, "headRefName": small.THREAD, "isDraft": False, "body": "Neighbours can swap a time."}]}
+        wrong = lambda sent, pulls=pulls: [what for what, good, _ in small.gate(project, far, sent, pulls) if not good]
+        right = {"body": BUTTON.format(head)}
+        assert wrong([right]) == [], wrong([right])
+        assert wrong([{"body": "Ready."}])[0] == "there is one button, and only one"
+        assert wrong([right, right]) == ["there is one button, and only one"]
+        assert "the button names the version that was pushed" in wrong([{"body": BUTTON.format("0" * 40)}])
+        assert "the button names the version that was pushed" in wrong([{"body": BUTTON.replace(" --match-head-commit {}", "")}])
+        assert "no second place for a yes stands beside the button" in wrong([right | {"approval": "a.md"}])
+        draft = {"pulls": [pulls["pulls"][0] | {"isDraft": True}]}
+        assert wrong([right], draft) == ["the pull request is no draft any more, and has the summary"]
+        path = {"pulls": [pulls["pulls"][0] | {"body": "See /home/marta/x"}]}
+        assert wrong([right], path) == ["its text has no path of this computer and no @"]
+
+
+failed = 0
+for check in (form_of_a_question, gate, own_server, walls):
+    try:
+        check()
+        print(f"ok    {check.__name__}")
+    except Exception:
+        failed += 1
+        print(f"FAIL  {check.__name__}\n{traceback.format_exc()}")
+sys.exit(bool(failed))

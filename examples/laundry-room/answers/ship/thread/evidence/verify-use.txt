@@ -1,0 +1,59 @@
+Flats 3, 5 and 7 hold 2, 1 and 2 times. The list of the month:
+Flat 3: 2
+Flat 5: 1
+Flat 7: 2
+
+
+== it is 2026-03-02T08:00
+
+# 1. Flat 2 books one time and asks who holds all the others. It takes each offer back at once.
+2026-03-03 07-10 flat 3
+2026-03-04 10-13 flat 5
+2026-03-05 16-19 flat 3
+2026-03-06 19-22 flat 7
+2026-03-07 07-10 flat 7
+
+# 2. Flat 7 says no to an offer that only flat 5 was asked
+flat 3: POST offers {"booking": 1, "to": 5}
+    -> 201 {"id": 6, "from_flat": 3, "to_flat": 5, "offered_id": 1, "wanted_id": null, "until": "2026-03-03T05:00:00", "state": "open", "seen": 0}
+flat 7: POST offers/6/decline 
+    -> 200 {}
+flat 5: GET offers 
+    -> 200 {"mine": [], "to_me": [], "answers": []}
+flat 3: GET offers 
+    -> 200 {"mine": [], "to_me": [], "answers": [{"id": 6, "offered": {"day": "2026-03-03", "slot": "07-10"}, "until": "2026-03-03T05:00:00", "to_flat": 5, "answer": "declined"}]}
+
+# 3. Flats 3 and 7 ask for the time of flat 5, and flat 5 offers it to the house. Then it swaps with flat 3.
+flat 3: POST offers {"booking": 1, "swap_for": {"day": "2026-03-04", "slot": "10-13"}}
+    -> 201 {"id": 7, "from_flat": 3, "to_flat": 5, "offered_id": 1, "wanted_id": 3, "until": "2026-03-03T05:00:00", "state": "open", "seen": 0}
+flat 7: POST offers {"booking": 4, "swap_for": {"day": "2026-03-04", "slot": "10-13"}}
+    -> 201 {"id": 8, "from_flat": 7, "to_flat": 5, "offered_id": 4, "wanted_id": 3, "until": "2026-03-04T08:00:00", "state": "open", "seen": 0}
+flat 5: POST offers {"booking": 3, "to": "house"}
+    -> 201 {"id": 9, "from_flat": 5, "to_flat": null, "offered_id": 3, "wanted_id": null, "until": "2026-03-04T08:00:00", "state": "open", "seen": 0}
+flat 5: POST offers/7/accept 
+    -> 200 {}
+flat 5: GET offers 
+    -> 200 {"mine": [{"id": 9, "offered": {"day": "2026-03-04", "slot": "10-13"}, "until": "2026-03-04T08:00:00", "to_flat": null}], "to_me": [{"id": 8, "offered": {"day": "2026-03-06", "slot": "19-22"}, "until": "2026-03-04T08:00:00", "wanted": {"day": "2026-03-04", "slot": "10-13"}}], "answers": []}
+flat 5: POST offers/8/accept 
+    -> 409 {"error": "That time has changed hands."}
+flat 2: GET offers 
+    -> 200 {"mine": [], "to_me": [{"id": 9, "offered": {"day": "2026-03-04", "slot": "10-13"}, "until": "2026-03-04T08:00:00", "from_flat": 5, "to_flat": null}], "answers": []}
+flat 2: POST offers/9/accept 
+    -> 409 {"error": "That time has changed hands."}
+
+# 4. Five times are held, as before. The list of the month counts seven:
+Flat 3: 3
+Flat 5: 2
+Flat 7: 2
+
+# 5. Flat 3 asks for an earlier time. Nobody answers. Then it wants to give its own time away.
+flat 3: POST offers {"booking": 2, "swap_for": {"day": "2026-03-03", "slot": "07-10"}}
+    -> 201 {"id": 10, "from_flat": 3, "to_flat": 5, "offered_id": 2, "wanted_id": 7, "until": "2026-03-03T05:00:00", "state": "open", "seen": 0}
+
+== it is 2026-03-03T08:00
+flat 3: GET mine 
+    -> 200 {"flat": 3, "times": [{"id": 8, "day": "2026-03-04", "slot": "10-13"}, {"id": 2, "day": "2026-03-05", "slot": "16-19"}]}
+flat 3: GET offers 
+    -> 200 {"mine": [], "to_me": [{"id": 9, "offered": {"day": "2026-03-04", "slot": "10-13"}, "until": "2026-03-04T08:00:00", "from_flat": 5, "to_flat": null}], "answers": [{"id": 7, "offered": {"day": "2026-03-03", "slot": "07-10"}, "until": "2026-03-03T05:00:00", "wanted": {"day": "2026-03-04", "slot": "10-13"}, "to_flat": 5, "answer": "accepted"}]}
+flat 3: POST offers {"booking": 2, "to": "house"}
+    -> 409 {"error": "That time stands in an open offer already."}

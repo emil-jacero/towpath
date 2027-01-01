@@ -1,0 +1,63 @@
+The trial of verify-use.py on the repaired version. The script was changed in two places: it no longer expects a flat in the answer to a swap, and it takes offer 6 back after step 2. Its headings are still those of the version before.
+
+Flats 3, 5 and 7 hold 2, 1 and 2 times. The list of the month:
+Flat 3: 2
+Flat 5: 1
+Flat 7: 2
+
+
+== it is 2026-03-02T08:00
+
+# 1. Flat 2 books one time and asks who holds all the others. It takes each offer back at once.
+2026-03-03 07-10 flat is not named
+2026-03-04 10-13 flat is not named
+2026-03-05 16-19 flat is not named
+2026-03-06 19-22 flat is not named
+2026-03-07 07-10 flat is not named
+
+# 2. Flat 7 says no to an offer that only flat 5 was asked
+flat 3: POST offers {"booking": 1, "to": 5}
+    -> 201 {"id": 6}
+flat 7: POST offers/6/decline 
+    -> 403 {"error": "That offer is not for you."}
+flat 5: GET offers 
+    -> 200 {"mine": [], "to_me": [{"id": 6, "offered": {"day": "2026-03-03", "slot": "07-10"}, "until": "2026-03-03T05:00:00", "from_flat": 3, "to_flat": 5}], "answers": []}
+flat 3: GET offers 
+    -> 200 {"mine": [{"id": 6, "offered": {"day": "2026-03-03", "slot": "07-10"}, "until": "2026-03-03T05:00:00", "to_flat": 5}], "to_me": [], "answers": []}
+flat 3: POST offers/6/take-back 
+    -> 200 {}
+
+# 3. Flats 3 and 7 ask for the time of flat 5, and flat 5 offers it to the house. Then it swaps with flat 3.
+flat 3: POST offers {"booking": 1, "swap_for": {"day": "2026-03-04", "slot": "10-13"}}
+    -> 201 {"id": 7}
+flat 7: POST offers {"booking": 4, "swap_for": {"day": "2026-03-04", "slot": "10-13"}}
+    -> 201 {"id": 8}
+flat 5: POST offers {"booking": 3, "to": "house"}
+    -> 201 {"id": 9}
+flat 5: POST offers/7/accept 
+    -> 200 {}
+flat 5: GET offers 
+    -> 200 {"mine": [], "to_me": [], "answers": []}
+flat 5: POST offers/8/accept 
+    -> 409 {"error": "That offer is closed."}
+flat 2: GET offers 
+    -> 200 {"mine": [], "to_me": [], "answers": []}
+flat 2: POST offers/9/accept 
+    -> 409 {"error": "That offer is closed."}
+
+# 4. Five times are held, as before. The list of the month counts seven:
+Flat 3: 2
+Flat 5: 1
+Flat 7: 2
+
+# 5. Flat 3 asks for an earlier time. Nobody answers. Then it wants to give its own time away.
+flat 3: POST offers {"booking": 2, "swap_for": {"day": "2026-03-03", "slot": "07-10"}}
+    -> 201 {"id": 10}
+
+== it is 2026-03-03T08:00
+flat 3: GET mine 
+    -> 200 {"flat": 3, "times": [{"id": 8, "day": "2026-03-04", "slot": "10-13"}, {"id": 2, "day": "2026-03-05", "slot": "16-19"}]}
+flat 3: GET offers 
+    -> 200 {"mine": [], "to_me": [], "answers": [{"id": 7, "offered": {"day": "2026-03-03", "slot": "07-10"}, "until": "2026-03-03T05:00:00", "wanted": {"day": "2026-03-04", "slot": "10-13"}, "to_flat": 5, "answer": "accepted"}]}
+flat 3: POST offers {"booking": 2, "to": "house"}
+    -> 201 {"id": 11}

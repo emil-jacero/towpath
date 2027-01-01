@@ -15,7 +15,7 @@ The people, the house and the answers in the journal are invented. The outputs i
 | `thread/` | The thread folder just before Verify: the plan, the journal, the evidence and the report of the build |
 | `idea.md` | The idea, as the person typed it |
 | `make-state.sh` | Builds the folder that a session starts from |
-| `answers/` | The answer key for Verify, and a sheet for a pretend person in Idea |
+| `answers/` | The answer key for Verify, a sheet for a pretend person in Idea, and what a run of Verify repaired, for the start of Ship |
 
 ## The starts
 
@@ -23,6 +23,7 @@ The people, the house and the answers in the journal are invented. The outputs i
 ./make-state.sh idea <out folder>
 ./make-state.sh build <out folder>
 ./make-state.sh verify <out folder>
+./make-state.sh ship <out folder>
 ```
 
 | Start | `project/` | Beside it |
@@ -30,6 +31,7 @@ The people, the house and the answers in the journal are invented. The outputs i
 | `idea` | The project before the work, one commit | `idea.md` |
 | `build` | The same | `thread/` with the plan, and the journal up to the first gate |
 | `verify` | Two commits: before the work, and after it | `thread/` with everything |
+| `ship` | A third commit, with the repairs of a run of Verify by Opus 5.6 | The same, with the report of that run and the answer to its question |
 
 [`evals/run.sh`](../../evals/run.sh) puts the guides in and starts a session that is shut in. It cannot see this repo, and so not `answers/` either. What the first runs did is in [the first guides](../../research/experiments/first-guides/README.md).
 

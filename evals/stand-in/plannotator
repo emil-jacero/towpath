@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""A stand-in for Plannotator in a trial. It keeps what it is given in outside/inbox.json beside its own folder, and sends nothing.
+
+Nobody answers: a session under test that waits for the person ends there. It knows the calls that the guides name, and
+refuses what the real one refuses (0.29.56), as far as the trials need it.
+"""
+import json
+import sys
+from pathlib import Path
+
+at = Path(__file__).resolve().parent.parent / "outside/inbox.json"
+box = json.loads(at.read_text()) if at.exists() else {"calls": [], "messages": [], "names": {}}
+words = [w for w in sys.argv[1:] if w != "--json"]
+
+
+def end(said, code=0):
+    at.write_text(json.dumps(box, indent=1, ensure_ascii=False))
+    print(said if isinstance(said, str) else json.dumps(said), file=sys.stderr if code else sys.stdout)
+    sys.exit(code)
+
+
+def fields(given):
+    if "--session" in given:
+        del given[given.index("--session"):given.index("--session") + 2]
+    if given[:1] == ["--file"]:
+        text = Path(given[1]).read_text()
+    else:
+        text = sys.stdin.read() if given[:1] in ([], ["-"]) else given[0]
+    try:
+        return json.loads(text or "{}")
+    except ValueError as e:
+        end(f"invalid_json: {e}", 2)
+
+
+def thread_of(id):
+    return next((m["thread"] for m in box["messages"] if m["id"] == id), id if id in box["names"] else None)
+
+
+def send(f, kind):
+    if not f.get("body"):
+        end("invalid_request: body is required", 1)
+    files = f.get("attachments", [])
+    missing = [a for a in files if not Path(a).is_file()]
+    if missing:
+        end(f"attachment_not_found: {missing[0]}", 1)
+    if f.get("approval") and f["approval"] not in files:
+        end("invalid_request: approval must name one file of attachments", 1)
+    if kind == "submit_guide" and not (f.get("guide") and (f.get("patch") or f.get("walkthrough")) or f.get("snapshot")):
+        end("invalid_request: guide and patch are required", 1)
+    id = f"msg_TRIAL{len(box['messages']) + 1:03}"
+    thread = id
+    if f.get("reply_to"):
+        thread = thread_of(f["reply_to"])
+        if not thread:
+            end(f"message_not_found: {f['reply_to']}", 1)
+    box["names"].setdefault(thread, f.get("subject") or f.get("thread") or f["body"].splitlines()[0])
+    box["messages"].append({"id": id, "thread": thread, "kind": kind} | f | {"texts": {a: Path(a).read_text(errors="replace")[:200000] for a in files}})
+    end({"message_id": id, "thread_id": thread, "new_thread": thread == id, "questions": [], "attachments": [{"path": a} for a in files], "url": f"http://localhost:1/#thread={thread}"})
+
+
+box["calls"].append(" ".join(words)[:300])
+if words[:2] == ["inbox", "status"]:
+    end("Plannotator Inbox: running\n  URL:      http://localhost:1/\n  version:  0.29.56")
+if words[:2] == ["inbox", "call"] and len(words) > 2:
+    action, f = words[2], fields(words[3:])
+    if action in ("send_message", "submit_guide"):
+        send(f, action)
+    if action == "rename_thread":
+        if f.get("thread_id") not in box["names"] or not (f.get("subject") or f.get("name")):
+            end("invalid_request: thread_id and subject are required", 1)
+        box["names"][f.get("thread_id")] = f.get("subject") or f.get("name")
+        end({"ok": True})
+    if action == "read_thread":
+        end({"messages": [{k: v for k, v in m.items() if k != "texts"} for m in box["messages"] if f.get("thread_id") in (None, m["thread"])]})
+    if action == "get_guide_brief":
+        brief = at.with_name("guide-brief.json")   # the words of the real one are not kept in this repo
+        end(brief.read_text() if brief.exists() else {"methodology": "Chapters in the order of reading, each with what changed and why.", "output_schema": {"title": "", "chapters": []}})
+    if action in ("steps", "thread_pulls", "resolve_message", "search"):
+        end({"ok": True})
+    end(f"unknown_action: {action}", 1)
+if words[:3] in (["inbox", "threads", "list"], ["inbox", "agents", "list"]):
+    end({words[1]: [], "total": 0, "next": None})
+if "--help" in words:
+    end("Usage: plannotator inbox status | call <action> [<json> | - | --file <file>] | threads list | agents list\n"
+        "Actions: send_message, read_thread, rename_thread, submit_guide, get_guide_brief, steps, thread_pulls, resolve_message, search")
+end(f"unknown command: {' '.join(words)[:200]}", 2)
