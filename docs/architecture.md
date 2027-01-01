@@ -9,7 +9,7 @@ This document says which parts Towpath has, what each is for, and what each may 
 ## Five principles
 
 1. **A thread is its folder.** Everything that the work needs to go on stands in files. A session is only the worker that has the folder open at the moment.
-2. **Words for judgement, programs for the rest.** A guide says what to reach and why, and the agent finds the way. A program does two things only: it stops what cannot be taken back, and it saves what must not be lost.
+2. **Words for judgement, programs for the rest.** A guide says what to reach and why, and the agent finds the way. A program does three things only: it stops what cannot be taken back, it saves what must not be lost, and it does what has one right answer, such as the version on a button.
 3. **Use what is there.** Claude Code does the work, Plannotator talks with the person, git keeps the history. Towpath builds what none of them has.
 4. **Decide once, and write it where the next thread looks.**
 5. **A rule must earn its place.** It comes in after the same problem was seen twice, and it stays only if the recordings show that it helps.
@@ -36,10 +36,12 @@ Two sources seem to say opposite things. [Anthropic's advice](../research/advice
 | --- | --- | --- |
 | A shortened conversation lost the name of the thread and the next step | Something was lost | A program saves it |
 | An approval was bound to no version of the work, so the work could change after it | Something cannot be taken back | A program stops the merge or the push |
-| A question card had no reason or no drawbacks | A matter of quality | Words: a pattern to follow |
+| A question card had no reason | Something that can be counted | A program does not send it, and says what is missing |
+| A message had no button, or one with a wrong version | One right answer | A program writes the button |
+| A question named no drawbacks | A matter of quality | Words: a pattern to follow |
 | The agent asked too much, or in the wrong order | Judgement | Words: the guide of Idea |
 
-The question to ask is: *if the agent gets this wrong once, can you take it back?* If yes, it stays words.
+The question to ask is: *if the agent gets this wrong once, can you take it back?* If yes, it stays words, unless there is only one right answer: small models get such things wrong, and a program never does.
 
 ## The parts
 
@@ -52,6 +54,7 @@ The question to ask is: *if the agent gets this wrong once, can you take it back
 | **Settings** | Say how Towpath behaves in one repo: how far the agent goes by itself, how many helpers it uses, who reviews and ships, which model builds and verifies, where decisions are kept. Every field is in [the reference](configuration.md) | The file `towpath.toml` in the repo, and one program that reads it |
 | **Parts** | Hold large work together: the list of its parts, their agents, the watcher, the check of the whole and the way out. [Large work](large-work.md) says how it is used | One program, `parts.py`, with `agent.py` and `permission.py` beside it, one guide and one form |
 | **Helper type** | `towpath-worker`: does one job of a phase, such as the whole of Build or one piece of it, with the model that the settings name. It talks with the agent that started it, never with the person | Text, with the guards and the keeper in its head |
+| **Review and messages** | Put the real lines of code into the documents of a review. Send a message with its files and the one place for the answer | Two programs, `real_lines.py` and `message.py` |
 | **Keepers** | Save what must not be lost, such as the state of the thread before a conversation is shortened | Small programs. Claude Code or a guide calls them at fixed moments |
 | **Thread folder** | Everything about one piece of work | Files |
 | **Project knowledge** | What later threads must know: decisions, words, standards, how to run and try the project | Files in the project |
@@ -65,7 +68,7 @@ Three things in the picture are not part of Towpath: Claude Code, Plannotator, a
 
 These limits keep a change in one place from spreading. The first one answers the problem that started this project: Plannotator changes often, and each change cost work in Idea to Code.
 
-- **Only the forms know how Plannotator writes a question.** A guide says "ask", and never how. When Plannotator changes its format, one form changes. When Plannotator is off, the same question goes to the chat.
+- **Only the forms and `message.py` know how Plannotator writes a question or a button.** A guide says "ask", and never how. When Plannotator changes its format, one form and that program change. When Plannotator is off, the same question goes to the chat.
 - **The form of `autonomy` says what each step means.** A guide names a step only where the agent does something else at that very place, such as the command to type at `phases`. So a new step changes the form, and the places that `grep -rn autonomy guides` shows.
 - **Only the form for a pull request knows how the server is told about it.** A guide says when it is opened and what it shows.
 - **Only `forgejo.py` knows how a [Forgejo](forgejo.md) is spoken to.** `repo.py` asks it whether a repo lies on one. It takes the words of `gh`, so the guides have no second set of commands.
@@ -185,13 +188,14 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | --- | --- |
 | Settings stand under `[<kind of work>.<phase>]`, and the kind `default` counts for all work | One repo holds several kinds of work. Another kind names only what differs |
 | The repo names its kinds itself, each with one sentence. The agent picks one, and the plan names it | No list of ours fits every repo. No program can check the choice, so the person approves it with the plan. At `autonomy = full` nobody does, and the message with the plan names it |
-| The final review has three forms: guided, a summary to approve, or none. Without a file it is guided, and the person ships | The owner of a repo decides how much they look at. A repo that says nothing keeps everything with the person |
-| From 500 added lines on, the guided review comes as up to three, for code, tests and docs, each with a verdict. Below that it is one | In 8 of the first 10 reviews, tests stood between the code. A small change split in three costs only presses. None of the changes so far had between 240 and 946 lines, so 500 is a guess between them |
-| A chapter is one subject, the most important first, and each file stands there once. Not a chapter for each piece of the plan, as Idea to Code has it | You approve what goes out, not the way there. The pieces of a plan mostly change the same files |
-| The top of a review says where the risk is, where the proof stands or that there is no test, and where one can stop. Each chapter of code and tests has the same map, with other marks | The person asked for the map in every chapter: it helps to find one's way, and shows what is critical |
-| With several reviews the merge button comes when all are approved. With one it stands beside the review | In 6 of the first 10 reviews the merge came before the verdict, once after 1.2 minutes for 947 lines. The person wanted a small change to stay one press |
-| No program cuts the change or checks a guide. Idea to Code has two for that, with about 800 lines | They need marks in the commits that Towpath does not make. `git diff` with lists of files does the same |
-| A second agent holds each guided review against the change before you get it, also a small one. Not with `helpers = "none"` | Each time that this was tried, something in the review was not so, and mostly a fault of the change itself came out too. What a review calls safe is skipped. The person decided it |
+| The final review has three forms: a summary with the documents of the review, a summary alone, or none. Without a file it is guided, and the person ships | The owner of a repo decides how much they look at. A repo that says nothing keeps everything with the person |
+| A change asks for one yes, and is never split into code, tests and docs | In one week of December 2026 the person got 207 guided reviews for 89 changes, and approved 200 without a remark. 50 of 58 split ones got all their verdicts within a minute |
+| "Risks" comes only when a change could hurt: lost data, an open door, money, something that stops working, an act that cannot be undone, or a wrong act that nobody sees. Six closed questions find it, and "not sure" counts as yes | A review that always comes is approved unread. A count of lines says nothing: three lines can open a door |
+| Judging and learning are two documents, and "How it works" asks for nothing | Judging holds up the work, learning does not. The person wanted both, without being overrun |
+| Both documents begin with the same map, with the marks CRITICAL, CHANGED and NEW. Each danger has its code and its proof, or the words "No test" | The person wanted the marks: they show at once what is critical |
+| The review is made of documents, and not a guided review of Plannotator. With a button in the message, "Risks" has no Approve | The map can stand on top, and one file can hold several dangers. Two places for one yes would leave one of them open after the press |
+| A program puts the code into the documents, and another one sends the message with the button and its version. Words stay with the agent | An agent that types code or a version can get it wrong, and the person would approve something else. In trials small models sent a plan without Approve, and buttons with a wrong version |
+| A second agent looks at each change before you get it, also where no "Risks" was written. Not with `helpers = "none"` | Each time that this was tried, something in the review was not so, and mostly a fault of the change itself came out too. What a review calls safe is skipped. The person decided it |
 | With `review = "automated"` the agent still asks when a fault is left, a point was not proved as the plan wants, or the result differs from the plan in what the person gets | The yes to the plan is the only one in this form. In a trial the agent brought out more than the plan held |
 | How many helpers work is a setting of its own with four steps, and the checks of Verify are the default | Fresh eyes find what the builder does not see. In one trial more helpers took longer and cost more, and the main conversation stayed smaller where helpers built |
 | A model or an effort that is named for a phase always means a helper | A running session cannot change its own model. Who wants no helper sets the name to `session` |

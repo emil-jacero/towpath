@@ -9,7 +9,7 @@ Work through the steps in their order. All files lie in the folder `review/` of 
 
 ## 1. Could this change hurt?
 
-Look through the whole change: `git diff <main branch>...<version>`. Answer each question with **yes**, **no** or **not sure**, and name the place in the code. Write the six answers into `review/could-hurt.md`.
+Look through the whole change: `git diff <main branch>...<version>`. Answer each question with **yes**, **no** or **not sure**, and name the place in the code. Write the table with your six answers and their places into `review/could-hurt.md`.
 
 | | Can a fault in this change … | Such as |
 | --- | --- | --- |
@@ -73,7 +73,7 @@ flowchart TD
   class yes,move critical
 ```
 
-**CRITICAL:** a danger below lies there. **CHANGED:** it was there before. **NEW:** it was not.
+**CRITICAL:** a fault there would hurt. **CHANGED:** it was there before. **NEW:** it was not.
 
 ## 1. Both flats think they have the same time
 
@@ -93,10 +93,11 @@ Only the flat that was asked may answer. The check looks at who is signed in, no
 ````
 
 - **Five dangers at most,** the worst first. Each has its number, two or three sentences, its proof, and its code.
-- **A test is a proof only when it fails as soon as the danger comes true.** Else write `No test`, and how you tried it. A known hole without a test is never left out.
+- **For the proof, search the tests for each danger, and read the one that you find.** It is a proof only when it fails as soon as the danger comes true. Say what it does, as in the example.
+- **No such test:** write `No test`, and how you tried it. Reading the code is no try: then write `No test. Not tried.` A known hole without a test is never left out.
 - **Where to look:** the places that you named in step 1, what Verify found, and what `findings.md` left alone.
 - **The map** has four to eight boxes, from top to bottom. Each box says in a few words what happens there, and has its mark as the last word. A box that did not change has none.
-- **How it works** begins with one sentence and `Nothing to approve.`, then the same map, letter by letter. Below it follows one real case through the change, with a heading for each box that is new or changed: two or three sentences, and its code.
+- **How it works** begins with one sentence and `Nothing to approve.`, then the same map and the same line about the marks, letter by letter. Below it follows one real case through the change, with a heading for each box that has a mark: two or three sentences, and its code.
 - **Say only what you saw** in the code, in the files of the thread or in a trial. The person skips what you call safe.
 - Plain words. 400 words at most in each, without the code.
 

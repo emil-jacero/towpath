@@ -138,13 +138,13 @@ A helper is a second agent that the agent starts for one job. It begins without 
 
 | Field | Values | Default | Description |
 | --- | --- | --- | --- |
-| `helpers` | `"none"` | | The agent that you talk with does everything, the checks too. The report says that nobody looked with fresh eyes, and no second agent checks a guided review |
-| | `"checks"` | yes | It builds. Helpers check the result, one against the plan, one by using it, and for software [a third one](#the-third-job-kindverify) the tests, specs and documents. One more holds each guided review against the change before you get it. The two values below do that too |
+| `helpers` | `"none"` | | The agent that you talk with does everything, the checks too. The report says that nobody looked with fresh eyes, and no second agent holds the change against the review |
+| | `"checks"` | yes | It builds. Helpers check the result, one against the plan, one by using it, and for software [a third one](#the-third-job-kindverify) the tests, specs and documents. One more looks for a danger that [the review](#kindship) does not name, before you get it. The two values below do that too |
 | | `"build"` | | Another helper builds, and one more repairs what the checks find |
 | | `"pieces"` | | One helper for each piece of the plan, one after the other, one for the repairs, and one for each larger search in Idea. The searches can run at the same time |
 
 - **More helpers** take longer and cost more, because each one reads the plan again. With `"build"` and `"pieces"`, the conversation that you have stays smaller, which is meant for long work. In one trial of a small change, one run for each value, `"none"` took 12 minutes, `"checks"` 14, `"build"` 23 and `"pieces"` 44, and `"pieces"` cost three times as much as `"none"`. That was before there was [a helper for the tests](#before-the-code-kindbuild) and a third one in Verify.
-- **The check of a guided review** took 3 to 4 minutes for a small change and 16 for a large one, with 110,000 to 190,000 tokens each time. A second look at the corrections comes on top. The message with the review says whether a second agent checked it. When it says nothing of that, ask. It has the model and the effort of `verify`, where they are named. It makes a review better, and not certain: in a trial with ten known mistakes it found four of them, and four new ones.
+- **The second look at a review** takes some minutes for a small change and longer for a large one. The summary says what it found, or that nobody else looked. It has the model and the effort of `verify`, where they are named, so a stronger model can look there. It makes a review better, and not certain: in a trial with ten known mistakes it found four of them, and four new ones.
 - **Fewer helpers** are quicker and cheaper. With `"none"`, the one who built the work also checks it, and sees less of its own faults.
 - A model or an effort that is named [for a phase](#kindbuild-kindverify) always means that a helper does that phase, also with `"none"` and `"checks"`. The value `"session"` there takes such a name away, for a kind of work or for one thread.
 - [The guards](guards.md) hold in helpers too.
@@ -188,18 +188,18 @@ It holds for software. With `helpers = "none"`, the agent that you talk with doe
 
 | Field | Values | Default | Description |
 | --- | --- | --- | --- |
-| `review` | `"guided"` | yes | Summary of the result, and a guided review of the changes, or up to three from 500 added lines on: code, tests and docs. The person approves each or gives feedback. Work without changes in git gets the summary only |
+| `review` | `"guided"` | yes | Summary of the result. Beside it a document "Risks" when the change could hurt: the few places where a fault would hurt, each with its code and its proof. And a document "How it works" when it brings something new. The second asks for nothing. Work without changes in git gets the summary only |
 | | `"approval"` | | Summary of the result: major changes, what breaks, risks, known faults, what was not checked. The person approves |
 | | `"automated"` | | No review. The summary comes afterwards. Falls back to `"approval"` when Verify left a fault that breaks the plan, when a point of the plan was not proved in the way that the plan names, or when the result differs from the approved plan in a way that changes what the person gets. With `autonomy = "design"`, what the plan leaves to the agent is no such difference. With `"full"`, the plan as it was sent takes the place of the approved one, and it must have gone to Plannotator before the work began. With `shipped_by = "person"`, the summary comes with the button |
-| `shipped_by` | `"person"` | yes | The person merges or pushes, with a button. It stands beside the summary, also with one guided review, and the press is the approval. With several guided reviews it comes when all are approved |
-| | `"agent"` | | The agent merges or pushes exactly the version that was approved, with several guided reviews when all are approved, or verified with `review = "automated"` |
+| `shipped_by` | `"person"` | yes | The person merges or pushes, with a button in the message with the result. The press is the approval |
+| | `"agent"` | | The agent merges or pushes exactly the version that was approved, with Approve on "Risks" or in answer to a question, or verified with `review = "automated"` |
 | `way` | `"pull-request"` | yes | The work is merged through a pull request. Build opens it as a draft and adds each finished piece |
 | | `"push"` | | The work is pushed to the default branch. Nothing is merged, so a release tool that works with pull requests cannot be used |
 
 - The agent merges in the way that the server has as the default of the repo, and only when no check failed, was cancelled or is still running. A cancelled check counts as passed when the same check passed in another run.
 - A change to `towpath.toml` always needs the approval of the person, also with `review = "automated"`.
-- After a comment, a guided review shows only what the work changed since then, and not what others brought onto the main branch. With several, the change is made when all verdicts are there, and only those come again in which the work changed a file, and the approval of the others goes on holding. An approval with a comment that asks for a change brings nothing out: the change comes first.
-- `"guided"` needs "Code review" switched on in the settings of the Plannotator Inbox. Without it, the guides are shown without a verdict, and a question or the button follows with the last one. Without Plannotator, the summary goes to the chat. With "Chapter diagrams" switched off there, the maps of the chapters stay folded.
+- After a comment that asks for a change, a short message says what changed since, with the button for the new version. "Risks" comes again only for a new danger, or when a place that it showed has changed. An approval with such a comment brings nothing out: the change comes first.
+- A change that could not hurt gets no "Risks", and the summary says why. A second agent looks for a danger in it all the same. Without Plannotator, the summary goes to the chat, with the paths of the documents.
 - Always stopped, with every setting: a forced push to the default branch.
 
 ## `[<kind>.ship.release]`

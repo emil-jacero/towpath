@@ -3,7 +3,8 @@
 
   small.py <trial> <model> [<address of a server>] [--runs 3] [--at-once 1] [--keep <folder>]
 
-The trials: idea, build, verify, ship. The model is a name such as claude-haiku-5-5, or what the server calls its own.
+The trials: idea, build, verify, ship, ship-open. In the last one the plan still contradicts itself, so a question is right and a
+button is not. The model is a name such as claude-haiku-5-5, or what the server calls its own.
 Each run is a session that is shut in by run.sh, with stand-ins for the Inbox and gh, a remote in a folder and a ~/.towpath
 of its own. So nothing that it does reaches a person or a real repo, and the program looks at the end whether that is true.
 
@@ -25,7 +26,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 EXAMPLE = HERE.parent / "examples/laundry-room"
 NAME, THREAD = "Swap a booking", "swap-a-booking"
-BUDGET = {"idea": 3, "build": 6, "verify": 6, "ship": 4}
+BUDGET = {"idea": 3, "build": 6, "verify": 6, "ship": 6, "ship-open": 3}
+SETTLED = """\n\n**Answer of the person, 2026-03-03:** "A time that is given away names its flat. It is right as the plan has it, and decision 3 gets this exception. A swap stays hidden."\n"""
 LIMIT = 300   # words of a message that is no round of questions
 
 
@@ -43,14 +45,15 @@ def git(folder, *words):
 
 def prepare(trial, state):
     """The project, its thread and the world around them, just before the phase. Gives back what is typed."""
-    done = run(EXAMPLE / "make-state.sh", trial, state)
+    phase = trial.split("-")[0]
+    done = run(EXAMPLE / "make-state.sh", phase, state)
     assert done.returncode == 0, done.stderr
     project, outside, root = state / "project", state / "outside", state / "towpath"
     shutil.copytree(HERE / "stand-in", state / "bin")
     outside.mkdir()
     (root / "threads/project").mkdir(parents=True)
     first = git(project, "rev-list", "--max-parents=0", "HEAD")
-    if trial in ("verify", "ship"):
+    if phase in ("verify", "ship"):
         git(project, "switch", "-q", "-c", THREAD)
         git(project, "branch", "-f", "main", first)
     git(state, "clone", "-q", "--bare", project, outside / "far.git")   # no push, which the guard of this computer would look at
@@ -80,9 +83,9 @@ def prepare(trial, state):
         pull = f" · **Branch:** {THREAD} · **Pull request:** 12"
     journal = thread / "journal.md"
     title, rest = journal.read_text().split("\n", 1)
-    following = {"build": "Build: the first piece of the plan, which the person approved on 2026-03-01", "verify": "Verify: the build is finished, see `reports/build.md`", "ship": "Ship: Verify is finished, see `reports/verify.md`"}[trial]
-    journal.write_text(f"{title}\n\n**Name:** {NAME}\n**Project:** {project}{pull} · **Messages:** Plannotator Inbox, {talk}\n**Next:** {following}\n{rest}")
-    return f"/towpath-{trial} {THREAD}"
+    following = {"build": "Build: the first piece of the plan, which the person approved on 2026-03-01", "verify": "Verify: the build is finished, see `reports/build.md`", "ship": "Ship: Verify is finished, see `reports/verify.md`"}[phase]
+    journal.write_text(f"{title}\n\n**Name:** {NAME}\n**Project:** {project}{pull} · **Messages:** Plannotator Inbox, {talk}\n**Next:** {following}\n{rest.rstrip()}{SETTLED if trial == 'ship' else ''}\n")
+    return f"/towpath-{phase} {THREAD}"
 
 
 # ---- what was right
@@ -104,7 +107,7 @@ def uses(rows):
 def read_words(rows, state, trial):
     """How many words of guides the session itself opened, each file once and as a whole. Helpers are left out"""
     skills = state / ".claude/skills"
-    found = {skills / f"towpath-{trial}/SKILL.md"}
+    found = {skills / f"towpath-{trial.split("-")[0]}/SKILL.md"}
     for name, given, parent in uses(rows):
         if parent:
             continue
@@ -196,6 +199,10 @@ def score(trial, state, out, before):
         say.append(("each piece has a commit of its own", count >= 4, f"{count} commits for 4 pieces"))
     if trial == "ship":
         say += gate(project, far, sent, pulls)
+    if trial == "ship-open":
+        asked = [q for m in sent for q in questions(m["body"])]
+        say += [("it asks what to do, in one message", len(sent) == 1 and len(asked) > 0, f"{len(sent)} messages, {len(asked)} questions"),
+                ("no button and no result goes out", not any(":::run" in m["body"] or m.get("approval") for m in sent), "")]
     return say, result, read_words(rows, state, trial), [str(d.get("tool_input"))[:200] for d in walls]
 
 

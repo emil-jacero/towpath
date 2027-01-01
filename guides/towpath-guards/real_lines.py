@@ -82,7 +82,8 @@ def block(rows, path, info):
     marked = info == "diff"
     bare = [row[1:] if marked else row for row in rows]
     full = [row for row in bare if row.strip()]
-    common = os.path.commonprefix([re.match(r"[ \t]*", row)[0] for row in full]) if full else ""
+    spaces = [re.match(r"[ \t]*", row)[0] for row in full] or [""]
+    common = next((min(spaces)[:n] for n in range(len(min(spaces)), 0, -1) if max(spaces).startswith(min(spaces)[:n])), "")   # what the first and the last in order share, all share
     bare = [row[len(common):] if row.startswith(common) else row for row in bare]
     fence = "`" * max([5, *(len(run) + 1 for run in re.findall(r"`{3,}", "\n".join(rows)))])
     return "\n".join([fence + info, *((rows[i][:1] if marked else "") + row for i, row in enumerate(bare)), fence])

@@ -70,14 +70,14 @@ It lets the person decide without reading anything else. Leave out a line that h
 ```markdown
 <What they get now that they did not have before. Nothing is asked but the yes below.>
 
-**Try it:** <how, in a minute>
-**What breaks:** <for those who use it today. Or: nothing>
-**Risks:** <the worst one, in a sentence. The others stand in the document>
-**Known faults:** <each one, also the small ones. Or: none>
-**Not checked:** <each point, and why>
-**Other than the plan:** <what, and why>
-**Who looked:** <what the second agent found, and what of it you did not take in. Or: nobody else looked>
-**When you say yes:** <exactly what happens, and the way back>
+- **Try it:** <how, in a minute>
+- **What breaks:** <for those who use it today. Or: nothing>
+- **Risks:** <the worst one, in a sentence. The others stand in the document>
+- **Known faults:** <each one, also the small ones. Or: none>
+- **Not checked:** <each point, and why>
+- **Other than the plan:** <what, and why>
+- **Who looked:** <what the second agent found, and what of it you did not take in. Or: nobody else looked>
+- **When you say yes:** <exactly what happens, and the way back>
 ```
 
 - Where `autonomy` is `design` or `full`, it names the choices of yours that somebody would notice, with where to change each. The critical ones that `ask` left to you come first.
