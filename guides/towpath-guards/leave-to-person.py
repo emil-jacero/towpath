@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Stops what git cannot check: a merge or a release on GitHub, a push that goes round git's own check (pre-push.py), and
+"""Stops what git cannot check: a merge or a release on GitHub or on a Forgejo, a push that goes round git's own check (pre-push.py), and
 the press that lets a thread go further than its repo, which is the person's.
 
 Claude Code calls it before a command runs (PreToolUse), only in a session in which a guide of Towpath was opened. The
 guide brings it in, and it notes that session in ~/.towpath/sessions. From then on the settings of Claude Code call it too
 (installer/settings), also in helpers and after a resume, and git asks pre-push.py before each push of the session.
-It reads the text of the command. So it catches the usual ways, and stops a call of GitHub whose act it cannot see.
+It reads the text of the command. So it catches the usual ways, and stops a call of GitHub or of a Forgejo whose act it
+cannot see. Any address with /api/v1/repos/ counts as one of a Forgejo.
 """
 import contextlib
+import functools
 import json
 import os
 import re
@@ -18,6 +20,22 @@ import time
 BEFORE = {"sudo", "env", "command", "exec", "nohup", "time", "timeout", "nice", "stdbuf", "xargs", "if", "then", "else", "elif", "do", "while", "until", "!", "{"}
 RUNS_TEXT = r"(?:^|[\s;&|(])(?:[^\s;&|(]*/)?(?:(?:ba|z|da|k|fi)?sh|eval|xargs|su|ssh|parallel|watch|tmux|screen|env\s+-S|script\s+-\S+|(?:python3?|node|perl|ruby)\s+-[ce])(?=[\s;&|)]|$)"
 CALLS_WEB = {"curl", "wget", "http", "https", "xh"}
+ITEMS = {"http", "https", "xh"}   # they take `put` as well, and what they send stands there as name=value
+CHANGES, READS = {"PUT", "POST", "PATCH", "DELETE"}, {"GET", "HEAD"}
+SENDS = {"--data", "--data-raw", "--data-binary", "--data-ascii", "--data-urlencode", "--json", "--form", "--form-string", "--upload-file", "--post-data", "--post-file", "--body-data", "--body-file"}
+CURL_TAKES = "AbcCdDeEFHKmoPQrtTuUwxXyYz"   # its short options that take a value. It can stand right behind them: -XPOST
+# What is left to the person on a Forgejo, by the program: its options that take a value, and then each group of words, the acts in it, and what they are
+FORGE = {
+    "forgejo.py": ({"-R", "--repo"}, [({"pr"}, {"merge"}, "a merge")]),
+    "fj": ({"-H", "--host", "-C", "--cwd", "-R", "--remote", "-r", "--repo", "--style"}, [
+        ({"pr"}, {"merge"}, "a merge"), ({"release"}, {"create", "edit", "delete", "asset"}, "a release on a Forgejo"), ({"tag"}, {"create", "delete"}, "a change to a tag on a Forgejo"), ({"repo"}, {"delete"}, "a change to the repo itself")]),
+    "tea": ({"-r", "--repo", "-R", "--remote", "-l", "--login", "-o", "--output"}, [
+        ({"pulls", "pull", "pr"}, {"merge", "m"}, "a merge"), ({"releases", "release", "r"}, {"create", "c", "edit", "e", "delete", "rm", "assets", "asset", "a"}, "a release on a Forgejo"),
+        ({"branches", "branch", "b"}, {"protect", "P", "unprotect", "U", "rename", "rn"}, "a change to a branch on a Forgejo"), ({"repos", "repo"}, {"delete", "rm"}, "a change to the repo itself")]),
+}
+IN_A_REPO = {"releases": "a release on a Forgejo", "tags": "a change to a tag on a Forgejo", "tag_protections": "a change to a tag on a Forgejo",
+             **dict.fromkeys(("contents", "diffpatch", "branches", "branch_protections", "sync_fork"), "a change to a branch on a Forgejo")}
+ONE_OF = {"comments", "issues", "pulls", "reviews", "labels", "milestones", "assets"}   # after these stands a number, and no act
 ELSEWHERE = {"sudo", "doas", "su", "runuser", "pkexec", "ssh", "docker", "podman", "distrobox", "toolbox", "flatpak-spawn", "nsenter", "systemd-run", "chroot", "jj", "tmux", "screen", "at", "batch", "crontab"}
 FEEDS = r"\|\s*(?:{0})\b|(?:^|[\n;&|])\s*(?:{0})\b[^\n;&|]*<<".format("ssh|su|tmux|screen|at|batch|crontab")   # they take commands as text, and run them elsewhere
 
@@ -27,6 +45,25 @@ class Unclear(Exception):
 
 
 # ---- the text as the shell sees it
+
+class Written(list):
+    """What a reader has written up to now, in pieces. `begin`: the piece in which the command begins that it is writing"""
+    begin = 0
+
+    def append(self, piece):
+        if re.search(r"[\n;&|]", piece):
+            self.begin = len(self)
+        super().append(piece)
+
+    def command(self):
+        """That command, and of a very long one its two ends: this is asked at every quote"""
+        long = len(self) - self.begin > 2000
+        return re.split(r"[\n;&|]", "".join([*self[self.begin:self.begin + 1000], " ", *self[-1000:]] if long else self[self.begin:]))[-1]
+
+    def last(self):
+        """The last letter, or an empty text"""
+        return next((piece for piece in reversed(self) if piece), "")[-1:]
+
 
 class Reader:
     """Takes comments, quotes and texts out of a piece of shell, and leaves the words that can be a command.
@@ -44,10 +81,13 @@ class Reader:
         self.parts += Reader(text, self.keep).parts
 
     def quoted(self, content, out):
-        segment = re.split(r"[\n;&|]", "".join(out))[-1]
+        segment = out.command()
         word = re.split(r"\s", segment)[-1]
-        one = re.search(r"\bgh\b.*\bapi\b", segment) or (CALLS_WEB | ELSEWHERE) & {os.path.basename(w) for w in segment.split()}
+        names = {w.rpartition("/")[2] for w in set(segment.split())}
+        one = re.search(r"\b(gh|tea)\b.*\bapi\b", segment) or (CALLS_WEB | ELSEWHERE) & names
         value = re.fullmatch(r"[\w.]+\+?=", word)
+        if CALLS_WEB & names and not ELSEWHERE & names and not re.search(RUNS_TEXT, segment):   # one argument of a web call. The words in it are none of the command
+            return re.sub(r"[\s;&|()]+", ",", content)
         if re.search(r"\s", content):
             if not (self.keep or one or value):
                 return "_"
@@ -79,7 +119,8 @@ class Reader:
                 j += 1
             if "$(" in s[i + 2:j] or "`" in s[i + 2:j]:
                 self.inner(s[i + 2:j - 1])
-            return "$_", j
+            named = re.match(r"\w+(?=[}%#:/])", s[i + 2:j])
+            return f"${named[0]}" if named and not re.match(r"\w", s[j:j + 1]) else "$_", j   # a letter right behind it would become a part of the name
         return "$", i + 1
 
     def double(self, i, end='"'):
@@ -129,14 +170,27 @@ class Reader:
         self.waiting = []
         return i
 
+    def word(self, texts):
+        """A whole word, put together from its texts: '…'"$N"'…' is one. Something may run it, so it is read as shell too"""
+        content = "".join(texts)
+        texts.clear()
+        if self.keep and re.search(r"\s", content) and len(content) < 50000:   # a longer one would take too long
+            with contextlib.suppress(Unclear):
+                self.parts += pieces(content)
+
     def read(self, i, end):
-        s, out, depth = self.s, [], 0
+        s, out, depth, texts = self.s, Written(), 0, []
+        alone = lambda text, i: not text and out.last() in ("", *" \t\n;&|(") and s[i:i + 1] in ("", *" \t\n;&|)")   # an empty argument, and not a part of a word
         while i < len(s):
             c = s[i]
+            if c in " \t\n;&|()<>":
+                self.word(texts)
             if c == end and not depth:
+                self.word(texts)
                 return "".join(out), i + 1
             if c == "\\":
                 out.append("" if s[i + 1:i + 2] == "\n" else re.sub(r"\s", "_", s[i + 1:i + 2]))
+                texts.append(s[i + 1:i + 2].strip("\n"))
                 i += 2
             elif c == "'" or s.startswith("$'", i):
                 if c == "'":
@@ -146,18 +200,23 @@ class Reader:
                     text, i = s[i + 1:j], j + 1
                 else:
                     text, i = self.until(i + 2, "'")
-                out.append(self.quoted(text, out))
+                    text = re.sub(r"\\(['\"\\])", r"\1", text)
+                texts.append(text)
+                out.append("_" if alone(text, i) else self.quoted(text, out))
             elif c == '"':
                 text, i = self.double(i + 1)
-                out.append(self.quoted(text, out))
+                texts.append(text)
+                out.append("_" if alone(text, i) else self.quoted(text, out))
             elif c == "$":
                 text, i = self.dollar(i)
+                texts.append(text)
                 out.append(text)
             elif c == "`":
                 text, i = self.until(i + 1, "`")
                 self.inner(re.sub(r"\\([\\$`])", r"\1", text))
+                texts.append("$_")
                 out.append("$_")
-            elif c == "#" and (not out or not "".join(out[-1:]) or out[-1][-1:] in " \t\n;&|()"):
+            elif c == "#" and (not out or not out[-1] or out[-1][-1:] in " \t\n;&|()"):
                 stop = s.find("\n", i)
                 i = len(s) if stop < 0 else stop
             elif s.startswith("<<", i) and not s.startswith("<<<", i):
@@ -180,18 +239,29 @@ class Reader:
             else:
                 depth += (c == "(") - (c == ")")
                 out.append(c)
+                if c not in " \t;&|()":
+                    texts.append(c)
                 i += 1
         if end or self.waiting:
             raise Unclear
+        self.word(texts)
         return "".join(out), i
+
+
+def pieces(text):
+    """A piece of shell, and each command that stands inside another one. A quoted text counts as shell when something here runs texts.
+
+    Then the piece itself stays as it is too, with its quotes off as far as they hold one word. A better reading comes beside a plain one, never in its place"""
+    parts = Reader(text, False).parts
+    if re.search(RUNS_TEXT, "\n".join(parts), re.M) or re.search(FEEDS, text):
+        parts = [re.sub(r"(?<![^\s=;&|(])(['\"])([^\s'\"]+)\1(?![^\s;&|)<>])", r"\2", part) for part in Reader(text, True).parts]
+    return parts
 
 
 def commands(text):
     """The commands in a piece of shell, each as a list of words"""
     try:
-        parts = Reader(text, False).parts
-        if re.search(RUNS_TEXT, "\n".join(parts), re.M) or re.search(FEEDS, text):
-            parts = Reader(text, True).parts
+        parts = pieces(text)
     except (Unclear, RecursionError):
         parts = [re.sub(r"['\"\\`]", " ", text.replace("\\\n", ""))]
     return [words for part in parts for segment in re.split(r"[\n;&|()]", part) if (words := segment.split())]
@@ -227,7 +297,7 @@ def acts(words, valued):
 
 def wrong_with_path(path, method, fields):
     """A change over GitHub's interface at this address"""
-    path = re.sub(r"^\w+://[^/]*", "", path).split("?")[0].strip("/")
+    path = re.sub(r"//+", "/", re.split(r"[?#]", re.sub(r"^\w+://[^/]*", "", path))[0]).strip("/")
     whole = "/" + path + "/"
     if re.search(r"/(merges?|merge-upstream|protection|rulesets)/|/git/(refs|tags)/|/contents/|/branches/", whole):
         return "a merge, or another change to a branch over GitHub's interface"
@@ -272,12 +342,17 @@ def wrong_with_api(words):
     return wrong_with_query(text) if path[0].strip("/") == "graphql" else wrong_with_path(path[0], method.upper(), text)
 
 
+def is_first(before):
+    """Whether what stands before a program leaves it the program that runs"""
+    return all(w in BEFORE or w.startswith("-") or re.match(r"\w+=|[\d.]+[smhd]?$", w) for w in before)
+
+
 def wrong_with_gh(words, before):
     if "--help" in words:
         return None
     act = acts(words, {"-R", "--repo", "--hostname"})
     group, name = (act + ["", ""])[:2]
-    first = all(w in BEFORE or w.startswith("-") or re.match(r"\w+=|[\d.]+[smhd]?$", w) for w in before)
+    first = is_first(before)
     if group == "api":
         return wrong_with_api(words[words.index("api") + 1:])
     if group == "pr" and name == "merge":
@@ -293,19 +368,128 @@ def wrong_with_gh(words, before):
     return None
 
 
+def web_call(words):
+    """Whether a web call changes something, and its method as far as it names one"""
+    names = [os.path.basename(word) for word in words]
+    program = min((name for name in names if name in CALLS_WEB), key=ITEMS.__contains__)   # `http` can be a name that stands before curl
+    rest = iter(words[names.index(program) + 1:])
+    method, sends, reads = "", False, False
+    for word in rest:
+        name, _, value = word.partition("=")
+        found = None
+        if program in ITEMS:
+            found = word if word.upper() in CHANGES | READS and not sends else None
+            sends = sends or word == "<" or name == "--raw" or bool(re.match(r"[\w.[\]][\w.[\]-]*(:?=[^=]|@.)", word))
+        elif name in ("--request", "--method"):
+            found = value or next(rest, "")
+        elif name in SENDS:
+            sends = True
+            value or next(rest, "")   # what is sent is no word of the call
+        elif program == "curl" and re.match(r"-[^-]", word):
+            for i, letter in enumerate(word[1:], 2):
+                reads = reads or letter in "GI"
+                if letter in CURL_TAKES:
+                    value = word[i:] or next(rest, "")
+                    sends, found = sends or letter in "dFT", value if letter == "X" else None
+                    break
+        else:
+            reads = reads or word in ("--get", "--head")
+            found = word if word in CHANGES else None
+        method = found.upper() if found and method in ("", *READS) else method   # one call can hold several, and any that changes something counts
+    return method not in READS if method else sends and not reads, method
+
+
 def wrong_with_web(words, whole):
     """A call of GitHub's interface without gh. Its address can stand in a variable: API=https://api.github.com"""
     held = [w for w in words if re.match(r"(\w+://)?\$", w)] if "api.github.com" in whole else []
     address = next((w for w in words if "api.github.com" in w), None) or next((w for w in held if "/" in w), None) or next(iter(held), None)
     if not address:
         return None
-    text, plain = " ".join(words), {"http", "https", "xh"} & {os.path.basename(w) for w in words}   # these take `put` as well
-    method = re.search(r"(?:^|\s|X|=)(PUT|POST|PATCH|DELETE|GET|HEAD)(?:\s|$)", text.upper() if plain else text)
-    sends = re.search(r"\s(-d|--data\S*|--json|-F|--form|-T)(\s|=|$)", text)
-    if (method and method[1] in ("GET", "HEAD")) or not (method or sends or re.search(r"\s(-\w*X|--request)", text)):
+    changes, method = web_call(words)
+    if not changes:
         return None
+    text = " ".join(words)
     address = address.split("api.github.com", 1)[-1]
-    return wrong_with_query(text) if address.startswith("/graphql") else wrong_with_path(address, method[1] if method else "", text)
+    return wrong_with_query(text) if address.startswith("/graphql") else wrong_with_path(address, method, text)
+
+
+def wrong_with_forge_path(path, method, text):
+    """A change over the interface of a Forgejo at this address, which begins with <owner>/<repo>"""
+    steps = re.sub(r"//+", "/", re.split(r"[?#]", path)[0]).strip("/").split("/")
+    in_repo = steps[1 if not seen(steps[0]) and steps[1:2] and (steps[1] in ONE_OF or steps[1] in IN_A_REPO) else 2:]   # both can stand in one variable
+    if not in_repo:
+        return "a change to the repo itself" if method == "DELETE" or "default_branch" in text else None
+    if in_repo[0] in IN_A_REPO:
+        return IN_A_REPO[in_repo[0]]
+    if in_repo[0] == "pulls" and in_repo[2:3] == ["merge"]:
+        return "a merge"
+    if any(not seen(step) and before not in ONE_OF for before, step in zip(["", *in_repo], in_repo)):
+        return "a call of a Forgejo whose act cannot be seen"
+    return None
+
+
+@functools.lru_cache(maxsize=4)
+def values(whole):
+    """What the command itself gives its variables, in its order: one can be made of others, or of itself"""
+    held = {}
+    for name, value in re.findall(r"(?:^|\s)(\w+)=(\S+)", whole):
+        held[name] = with_values(value, held)[:2000]
+    for name, value in held.items():   # and of others that come further down, as in a function that stands above its variables
+        held[name] = with_values(value, {other: more for other, more in held.items() if other != name})[:2000]
+    return held
+
+
+def with_values(text, held):
+    return re.sub(r"\$(\w+)", lambda m: held.get(m[1], m[0]), text)
+
+
+def filled(word, whole):
+    """A word with its variables in place. When it begins with one whose value cannot be seen, and goes on, that stands for the first that holds such an address"""
+    held = values(whole)
+    return re.sub(r"^\$\w+(?=/)", lambda m: next((v for v in held.values() if "/api/v1" in v), m[0]), with_values(word, held))
+
+
+def wrong_with_forge_web(words, whole):
+    """A web call that changes something on a Forgejo. Kubernetes and Prometheus have addresses with /api/v1/ too, and none with /repos/ after it"""
+    paths = [found[1] for w in words if (found := re.match(r"(?:(?:\w+://)?[^\s'\"{}]*/api/v1|\$\w+)/+repos/(.+)", filled(w, whole)))]
+    changes, method = web_call(words) if paths else (False, "")
+    if not changes:
+        return None
+    return next(filter(None, (wrong_with_forge_path(path, method, " ".join(words)) for path in paths)), None)
+
+
+def wrong_with_tea_api(words):
+    method, sends = "", False
+    for i, word in enumerate(words):
+        if named := re.fullmatch(r"(?:--method=?|-X)(.*)", word):
+            method = named[1] or "".join(words[i + 1:i + 2])
+        sends = sends or bool(re.match(r"-[fFd]|--([fF]ield|data)\b", word))
+    path = acts(words, {"-X", "--method", "-f", "--field", "-F", "--Field", "-d", "--data", "-H", "--header", "-r", "--repo", "-R", "--remote", "-l", "--login", "-o", "--output"})
+    if not path or method.upper() in ("GET", "HEAD") or not (method or sends):
+        return None
+    found = re.search(r"(?:^|/)repos/(.+)", path[0].replace("{owner}", "o").replace("{repo}", "r"))
+    return wrong_with_forge_path(found[1], method.upper(), " ".join(words)) if found else None if seen(path[0]) else "a call of a Forgejo whose act cannot be seen"
+
+
+def wrong_with_forge(words):
+    """What `forgejo.py`, `fj` and `tea` do on a Forgejo that is left to the person"""
+    for program, (valued, left) in FORGE.items():
+        rest, before = after(words, program)
+        if rest is None or "--help" in rest:
+            continue
+        group, name, file = (acts(rest, valued) + ["", "", ""])[:3]
+        if name in ("asset", "assets", "a") and file not in ("create", "c", "delete", "rm"):   # the files of a release, which can be read too
+            continue
+        if program == "tea" and group == "api":
+            return wrong_with_tea_api(rest[rest.index("api") + 1:])
+        if group and not seen(group) and is_first(before):
+            return "a call of a Forgejo whose act cannot be seen"
+        for groups, names, what in left:
+            if group in groups and (name in names or program != "tea" and name and not seen(name)):   # after `tea pr` a number can stand
+                return what if name in names else "a call of a Forgejo whose act cannot be seen"
+        if group in ("repo", "repos") and any(w.startswith("--default-branch") for w in rest):
+            return "a change to the repo itself"
+    return None
 
 
 def may_release(words, whole_command):
@@ -368,8 +552,9 @@ def wrong_with(text):
         found = wrong_with_gh(rest, before) if rest is not None else None
         if rest is None and re.search(r"(^|\s)\$\S+(\s+-\S+)*\s+pr(\s+-\S+)*\s+merge(\s|$)", " ".join(words)):
             found = "a merge"
+        found = found or wrong_with_forge(words)
         if not found and CALLS_WEB & names:
-            found = wrong_with_web(words, whole)
+            found = wrong_with_web(words, whole) or wrong_with_forge_web(words, whole)
         if found and not (found == "a release" and may_release(words, len(all_words) == 1)):
             return found
         rest, before = after(words, "git")

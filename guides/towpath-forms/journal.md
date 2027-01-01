@@ -40,7 +40,7 @@ The name in words stands in the head of the journal and is the subject of the co
 # <what the person will have at the end, in one line>
 
 **Name:** <the name in words, as the person picked it>
-**Project:** <folder, with its whole path> · **Branch:** <name> · **Pull request:** <its number, once there is one> · **Messages:** <where the thread talks with the person>
+**Project:** <folder, with its whole path> · **Branch:** <name> · **Pull request:** <its number, once there is one, and on a Forgejo its whole address> · **Messages:** <where the thread talks with the person>
 **Part of:** <only in a part, and `parts.py` writes it: its number, and the folder of the main thread>
 **Not understood in `towpath.toml`:** <each such line, else leave this out>
 **Next:** <the phase, and the very next act, so that a session that knows nothing can start>

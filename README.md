@@ -22,6 +22,8 @@ Then start Claude Code, or [Antigravity](docs/agy.md), in a project and type `/t
 
 Work that is too large for one thread, or that goes across several repos, gets [a main thread with parts](docs/large-work.md): start in the folder that holds the repos.
 
+The repo can lie at GitHub or on [a Forgejo](docs/forgejo.md). `towpath login <host>` gives the computer its login there.
+
 In such a session, [small programs](docs/guards.md) save work that git does not hold yet, and leave merges, releases and pushes to the main branch to you, unless the repo's own file `towpath.toml` says that the agent does them, or you allow it to one thread with a button. It also says how you review finished work, which model builds, and how many helpers the agent uses. Type `/towpath-setup` in a repo to get such a file, or to look after the one that is there. [The reference](docs/configuration.md) has every setting.
 
 ## Layout

@@ -6,6 +6,8 @@
 # towpath remove [--yes]     takes the guides and this command away. Plannotator stays
 # towpath agents [--json]    the agents of the parts of large work, --stop <id>, --wake <id> -,
 #                            --ready antigravity, --settings antigravity
+# towpath login <host>       takes a token for a Forgejo, for git, Towpath and the Inbox. Asks for it, or reads it from a pipe
+# towpath logout <host>      forgets it again
 #
 # Each part has a question, `ok_…`, and an action, `do_…`. An action runs only when the answer is no. So a second run
 # changes nothing, and a run that was cut off is finished by the next one.
@@ -41,8 +43,8 @@ number() { "$1" --version 2> /dev/null | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | 
 # ---- what is there now
 
 # Where agy is by the PATH of a login, which is where Plannotator looks for it too, and empty where it is not installed. Then
-# nothing is done for it.
-agy=$("${SHELL:-/bin/sh}" -lc 'command -v agy' 2> /dev/null | tail -n 1)
+# nothing is done for it. What such a shell starts may read, and the input can hold a token.
+agy=$("${SHELL:-/bin/sh}" -lc 'command -v agy' 2> /dev/null < /dev/null | tail -n 1)
 agy_old() { [ -n "$agy" ] && now=$(number "$agy") && ! at_least "$agy_min" "${now:-0}"; }
 
 ours() { grep -qs 'Put in place by Towpath' "$start"; }
@@ -90,6 +92,13 @@ say_plannotator() {
   if copies; then echo "  Messages      stay where they are, a copy is made first ($(du -sh "$data" 2> /dev/null | cut -f1))"; fi
 }
 copies() { [ -d "$data/inbox" ] && [ -n "$(version_now)" ] && [ "$(version_now)" != "$plannotator" ]; }
+
+# A login for a Forgejo stands in one file, and in no copy of it. A link in the copy leads to that file, and holds none itself.
+no_logins() {
+  copied=$box/messages/part/config.json
+  [ -L "$box/messages/part" ] || [ -L "$copied" ] || ! grep -q forgejoTokens "$copied" 2> /dev/null ||
+    setting "$copied" set 'forgejoTokens={}' 2> /dev/null || rm -f "$copied"  # it is damaged, and the person's own one stays as it is
+}
 
 # Fetches the program and the commands into $box, checked. Changes nothing that is in use.
 fetch() {
@@ -168,7 +177,7 @@ do_plannotator() {
     copy=$box/messages/$(date +%F-%H%M%S)-$(version_now)
     step "Your messages are copied to $copy"
     mkdir -p "$box/messages"
-    cp -a --reflink=auto "$data" "$box/messages/part" && mv "$box/messages/part" "$copy" || fail "Your messages could not be copied. Nothing was changed."
+    cp -a --reflink=auto "$data" "$box/messages/part" && no_logins && mv "$box/messages/part" "$copy" || fail "Your messages could not be copied. Nothing was changed."
   fi
 
   step "Plannotator $plannotator takes over"
@@ -197,7 +206,7 @@ do_plannotator() {
   former=${former:-$box/before/plannotator}
   if [ -n "$(inbox_pid)" ] && [ -x "$former" ]; then "$former" inbox stop > /dev/null 2>&1 9>&-; fi
   if [ -n "$copy" ]; then  # once more, now that nothing writes there
-    cp -a --reflink=auto "$data" "$box/messages/part" && mv "$copy" "$copy-first" && mv "$box/messages/part" "$copy" && rm -rf "${copy:?}-first"
+    cp -a --reflink=auto "$data" "$box/messages/part" && no_logins && mv "$copy" "$copy-first" && mv "$box/messages/part" "$copy" && rm -rf "${copy:?}-first"
   fi
   put_program
   exec 9>&-
@@ -428,8 +437,9 @@ install() {
 # One line for each part, and for each program of the computer that is too old
 row() {
   if "$1"; then mark=ok; else mark=differs bad=1; fi
-  printf '%-8s %-12s wanted: %-27s found: %s\n' "$mark" "$2" "$3" "${4:-nothing}"
+  line "$mark" "$2" "$3" "${4:-nothing}"
 }
+line() { printf '%-8s %-12s wanted: %-27s found: %s\n' "$@"; }
 found_plannotator() {
   now=$(version_now)
   if [ -z "$now" ]; then echo nothing; elif ours; then echo "$now in its container"; else echo "$now, not in a container"; fi
@@ -451,6 +461,9 @@ check() {
   old=$(too_old)
   if [ -n "$old" ]; then echo "$old"; bad=1; fi
   [ $bad = 0 ] || echo "To put it right: towpath install"
+  # An install does not put these right, and each says what does.
+  logins=$(python3 -B "$top/guides/towpath-guards/forgejo.py" auth status) || bad=1
+  [ -z "$logins" ] || echo "$logins" | while IFS=$(printf '\t') read -r mark host found; do line "$mark" Login "$host" "$found"; done
   return $bad
 }
 
@@ -488,6 +501,14 @@ newer() {
     echo "There is a newer Towpath: $(echo "$main" | cut -c1-7). Here is $(name). To get it: towpath update"
 }
 
+# The login for a Forgejo. The guides that are installed take it, because git asks that program from then on.
+forge() {
+  [ $# = 2 ] && [ -n "$2" ] || { echo "towpath $1 <host>, such as git.example.org. A token never goes there: it is asked for, or comes by a pipe" >&2; exit 2; }
+  program=$claude/skills/towpath-guards/forgejo.py
+  [ -x "$program" ] || fail "Towpath's guides are not on this computer yet. First: towpath install"
+  exec "$program" auth "$1" --hostname "$2"
+}
+
 update() {
   cd "$clone" || exit 1
   if [ -n "$(git status --porcelain)" ]; then echo "$clone has changes that are not committed. Nothing was changed." >&2; exit 2; fi
@@ -519,6 +540,7 @@ remove() {
   done
   # Then the settings: they name a program that goes away with the guides.
   guards drop || fail "$claude/settings.json could not be changed"
+  python3 -B "$top/guides/towpath-guards/forgejo.py" auth logout --only-git || fail "git's settings could not be changed"
   # Also when agy is gone by now.
   [ ! -e "$gemini/hooks.json" ] || setting "$gemini/hooks.json" agy drop || fail "$gemini/hooks.json could not be changed"
   [ ! -e "$gemini/mcp_config.json" ] || setting "$gemini/mcp_config.json" inbox drop "$own/agy-inbox" || fail "$gemini/mcp_config.json could not be changed"
@@ -544,5 +566,6 @@ case ${1:-} in
   update) update "${2:-}";;
   remove) remove "${2:-}";;
   agents) shift; exec python3 -B "$here/../guides/towpath-guards/agent.py" agents "$@";;
-  *) sed -n '2,8s/^# //p' "$0" >&2; exit 2;;
+  login|logout) forge "$@";;
+  *) sed -n '2,10s/^# //p' "$0" >&2; exit 2;;
 esac

@@ -15,7 +15,7 @@ Small work is one thread with one agent. Work that is too large for one plan, or
 
 **Your list in the Inbox shows one row for the whole work.** The parts have no threads there. Everything stands in the main thread, and what the agents say to each other stands behind its ghost.
 
-The checklist at the bottom of the main thread shows each part. The list itself has a box for each part, ticked when it is out. A part that you give up loses its box, so GitHub and OpenSpec count the work as complete at the end.
+The checklist at the bottom of the main thread shows each part. The list itself has a box for each part, ticked when it is out. A part that you give up loses its box, so the server and OpenSpec count the work as complete at the end.
 
 **To change something on the way,** write it into the main thread. When it changes what several parts agreed on, each part that uses it is told, and a part that you had approved asks you again.
 
@@ -84,7 +84,7 @@ After the end the agents, the watcher and the worktrees are gone. The branches a
 
 `guides/towpath-guards/parts.py` does all of this for the agents. Called with nothing, it prints what it can do. To see how a work stands in a terminal: `parts.py --thread <main thread> look`.
 
-[`tests/parts.py`](../tests/parts.py) tries it with stand-ins for Plannotator, GitHub, a store and agy, in a few minutes. [The experiment](../research/experiments/ways-to-work/README.md) shows the four ways to hold parts together that were compared with real agents.
+[`tests/parts.py`](../tests/parts.py) tries it with stand-ins for Plannotator, GitHub, a store and agy, in a few minutes. [`tests/forgejo.py`](../tests/forgejo.py) brings a large work out on a real Forgejo, with its list in an issue there. [The experiment](../research/experiments/ways-to-work/README.md) shows the four ways to hold parts together that were compared with real agents.
 
 ## Works that began before
 
@@ -125,6 +125,7 @@ The row of a part leaves the list when three things are true: the part is out or
 
 - **What the main thread names as the yes to the whole is not read.** `parts.py out approved=<id>` also takes a request for changes, or a verdict while other reviews are open. Only the guide says otherwise.
 - **A part that decides by itself can note its version as `approved` by mistake.** Then `parts.py check` no longer names it as unseen, and it can go out without the yes to the whole.
+- **`tests/parts.py` says little on a computer that is busy.** Its jobs that wait for the watcher end with "it did not happen in 20 s" or "in 60 s" then, and `watcher` often does so also when it runs alone.
 - **Parts of hours or days** were never tried. Every trial had a few parts, each of a few minutes.
 - **That a part waits for its turn, and that nobody saves a rule that approves,** is only said in the guides. No program checks it.
 - **A change by hand in an issue** can be lost when it falls into the same second as a write of the main agent. The history of the issue keeps it.

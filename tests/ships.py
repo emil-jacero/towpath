@@ -147,6 +147,7 @@ SHIPS = [
 RELEASES = [  # with `dedicated = "agent"`: what the text check lets pass, and what not
     ("gh release create v1 --generate-notes", True), ("gh release create v1 --target work", False), ("gh release create v1 -R a/b", False), ("cd ../on-main && gh release create v1", False),
     ("gh release create $V", False), ("gh release delete v0", False), ("gh release edit v0 --draft=false", False),
+    ("fj release create v1", False), ("tea releases create v1", False),   # on a Forgejo the page of a release is made by hand
 ]
 # The project of a case, from the one that tests/guards.py makes: the file is on the main branch, and `work` is one commit ahead of it.
 PREPARE = r"""set -e

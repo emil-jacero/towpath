@@ -196,7 +196,7 @@ It holds for software. With `helpers = "none"`, the agent that you talk with doe
 | `way` | `"pull-request"` | yes | The work is merged through a pull request. Build opens it as a draft and adds each finished piece |
 | | `"push"` | | The work is pushed to the default branch. Nothing is merged, so a release tool that works with pull requests cannot be used |
 
-- The agent merges in the way that GitHub has as the default of the repo, and only when no check failed, was cancelled or is still running. A cancelled check counts as passed when the same check passed in another run.
+- The agent merges in the way that the server has as the default of the repo, and only when no check failed, was cancelled or is still running. A cancelled check counts as passed when the same check passed in another run.
 - A change to `towpath.toml` always needs the approval of the person, also with `review = "automated"`.
 - After a comment, a guided review shows only what the work changed since then, and not what others brought onto the main branch. With several, the change is made when all verdicts are there, and only those come again in which the work changed a file, and the approval of the others goes on holding. An approval with a comment that asks for a change brings nothing out: the change comes first.
 - `"guided"` needs "Code review" switched on in the settings of the Plannotator Inbox. Without it, the guides are shown without a verdict, and a question or the button follows with the last one. Without Plannotator, the summary goes to the chat. With "Chapter diagrams" switched off there, the maps of the chapters stay folded.
@@ -213,8 +213,8 @@ It holds for software. With `helpers = "none"`, the agent that you talk with doe
 
 - In a pattern, `*` stands for any text. The case of the letters does not matter.
 - With both lists empty, no release is recognised. A tag and a release on GitHub are, in any case.
-- With `dedicated = "agent"`, a release needs no review. The agent merges it only when GitHub calls it ready to merge and all of its commits are from the release tool.
-- The agent makes a release on GitHub with one plain `gh release create <tag>`. Changing or deleting one stays with the person.
+- With `dedicated = "agent"`, a release needs no review. The agent merges it only when GitHub calls it ready to merge and all of its commits are from the release tool. On a Forgejo it always goes to the person.
+- The agent makes a release on GitHub with one plain `gh release create <tag>`. Changing or deleting one stays with the person. On a Forgejo there is only the tag.
 - A tag from the agent has to be new, and on work that the default branch has. For tags and releases on GitHub, `[default.ship.release]` counts.
 
 ## The end of a thread: `[<kind>]`
@@ -255,9 +255,9 @@ For [large work](large-work.md), a main thread starts an agent for each part and
 | | `"parts"` | | Each part asks by itself, in the main thread, with its number in front. Your answer goes straight to it |
 | `at_once` | number from 1 on | `2` | How many parts build and check at the same time. Parts that are designed or wait for you do not count |
 | `list` | `"file"` | yes | The list of the parts stands in the folder of the main thread |
-| | `"issue"` | | It stands in an issue on GitHub |
+| | `"issue"` | | It stands in an issue on GitHub or on [a Forgejo](forgejo.md) |
 | | `"store"` | | It stands in an entry of an OpenSpec store |
-| `place` | text | none | For `"issue"` the repo, `"owner/repo"`. For `"store"` the name of the store |
+| `place` | text | none | For `"issue"` the repo, `"owner/repo"`, and on a Forgejo `"git.example.org/owner/repo"`. For `"store"` the name of the store |
 
 - **Read from:** a folder that is a git repo with a server: its default branch, as everywhere. Any other folder: the file on the disk, and only this table of it.
 - `questions` can be another one for one piece of work or for a single part. Tell the main thread.

@@ -17,14 +17,14 @@ The order matters, because each stop has a price. A guard that reads the text of
 | Throwing away work that git does not hold yet: a hard reset, a clean, a checkout over changed files, a deleted file | 1 | The keeper `keep-work.sh` saves a copy before the command runs |
 | Pushing to the main branch, or pushing a tag | 2 and 3 | The last act of Ship is [a button that the person presses](../guides/towpath-forms/message.md#the-two-gates). Git asks `pre-push.py` before each push, and it stops the agent's own try |
 | A push that replaces work on the server | 3 | The same program stops it when this computer has never seen that work. Replacing the agent's own commits on its own branch goes through |
-| Merging a pull request, making a release, changing a branch over GitHub's interface | 2 and 3 | The same button. The guard `leave-to-person.py` stops the agent's own try |
+| Merging a pull request, making a release, changing a branch over the interface of GitHub or of a [Forgejo](forgejo.md) | 2 and 3 | The same button. The guard `leave-to-person.py` stops the agent's own try |
 | Letting a thread go further than its repo says | 2 and 3 | A button of its own, whatever the person said in words. `repo.py allow`, and `parts.py allow` for several parts, refuse when a session of Claude Code or agy stands above them, and `leave-to-person.py` stops the agent's own try |
 | Anything on a real system that cannot be undone, such as deleting data | 2 | The same button. No program checks it |
 | Losing what was said and done in a thread, because Claude Code deletes old sessions | 1 | The keeper `archive.py` copies the sessions and the messages into the thread folder when the thread ends |
 | A command of a part that needs a permission, in [large work](large-work.md) | 3 | `permission.py` puts it before the person as a card in the main thread. It runs only after "Allow once" on that card |
 | Losing the state of the thread when a conversation is shortened | 1 | The journal is written as things happen. Whether a keeper is needed too is open |
 
-They protect against mistakes and habits, not against intent. The note that a version was approved is the agent's word, and so is the kind of work. An agent that wants to get round them can. **What must hold in every case belongs where the act arrives, such as a protected main branch on GitHub.** For a private project that needs a paid plan there.
+They protect against mistakes and habits, not against intent. The note that a version was approved is the agent's word, and so is the kind of work. An agent that wants to get round them can. **What must hold in every case belongs where the act arrives, such as a protected main branch on the server.** At GitHub a private project needs a paid plan for that.
 
 ## The six programs
 
@@ -32,7 +32,7 @@ They stand in [`guides/towpath-guards/`](../guides/towpath-guards/) and are inst
 
 **`keep-work.sh`** never blocks anything. When a command looks as if it could throw work away, and there is something to lose, it saves the whole state of the project into git, in a place of its own: `refs/towpath/kept/<time>`. It looks into the folder in which the session stands, and into those that the command goes to with `cd` or `git -C`. The files, the index and the branches stay as they are. To list the copies: `git for-each-ref refs/towpath/kept`. To get a file back: `git show <name of the copy>:<file>`.
 
-**`leave-to-person.py`** reads the text of each command before it runs. It looks for what git cannot see: a merge or a release on GitHub, and a push that goes round git's check. It also stops `repo.py allow` and `parts.py allow`, and a command that changes what the person allowed a thread. It stops a call of GitHub whose act it cannot see, such as `gh pr $act`. A text that only names such an act, for example in the message of a commit, goes through. When it stops a command, it tells the agent what to do instead.
+**`leave-to-person.py`** reads the text of each command before it runs. It looks for what git cannot see: a merge, a release or a changed branch on GitHub or a Forgejo, and a push that goes round git's check. For a Forgejo it knows `forgejo.py`, `fj` and `tea`, and a call of any address with `/api/v1/repos/`. It also stops `repo.py allow` and `parts.py allow`, and a command that changes what the person allowed a thread. It stops a call whose act it cannot see, such as `gh pr $act`. A text that only names such an act, for example in the message of a commit, goes through. Beside something that runs texts, such as `bash x.sh`, it counts as a command and is stopped. When it stops a command, it tells the agent what to do instead.
 
 **`pre-push.py`** gets the real branches and commits from git, so the spelling of the command does not matter.
 
@@ -63,7 +63,7 @@ flowchart TD
   W -->|yes| O[out]
 ```
 
-- **A pull request** is merged in the way that the repo has as its default on GitHub, and only when no check failed, was cancelled or is still running. A pull request that holds only a release goes out without a note when `dedicated = "agent"`, all of it comes from the release tool, and GitHub calls it ready.
+- **A pull request** is merged in the way that the repo has as its default on the server, and only when no check failed, was cancelled or is still running. A pull request that holds only a release goes out without a note when `dedicated = "agent"`, all of it comes from the release tool, and GitHub calls it ready. On a Forgejo such a pull request goes to the person.
 - **A tag and `gh release create`** need `dedicated = "agent"`. The tag has to be new, and on work that the main branch has.
 - **A change to `towpath.toml`** always needs an approval, also where the repo or the thread wants none.
 - **The thread** is the one that noted the version. A tag, a release on GitHub and a pull request of the release tool have no note, so there it is the thread that the session worked on last. A session that is in no thread has the values of the repo.
@@ -92,7 +92,7 @@ It needs git 2.54. Where git does not ask, `leave-to-person.py` stops every push
 
 ## How it was tried
 
-[`tests/guards.py`](../tests/guards.py) lets commands really run, each on a copy of a throwaway project with a server beside it. It also tries a project with hooks of its own, other sessions, a button, and each part broken on purpose. [`tests/ships.py`](../tests/ships.py) holds the ways to ship that it tries, each with its settings, and [`tests/settings.py`](../tests/settings.py) tries how the settings are read, and [`tests/threads.py`](../tests/threads.py) how a thread differs from them. They need git, jq and Python, and take less than a minute.
+[`tests/guards.py`](../tests/guards.py) lets commands really run, each on a copy of a throwaway project with a server beside it. It also tries a project with hooks of its own, other sessions, a button, and each part broken on purpose. [`tests/ships.py`](../tests/ships.py) holds the ways to ship that it tries, each with its settings, and [`tests/settings.py`](../tests/settings.py) tries how the settings are read, and [`tests/threads.py`](../tests/threads.py) how a thread differs from them. They need git, jq and Python, and take a minute or two. [`tests/forgejo.py`](../tests/forgejo.py) has the guards on while whole threads run against a real Forgejo. It takes several minutes, and Docker for its first run.
 
 **Before 2026-12-22 one program read the commands and looked for pushes in them.** Of 14 ordinary spellings, 12 got past it, such as `git push origin 2>&1 | tail -3` on the main branch. Three sessions then tried about 1,300 commands against such a reader and found several hundred ways. The same commands against the programs of today:
 
@@ -112,12 +112,15 @@ agy has one hook before a tool, in `~/.gemini/config/hooks.json`. [`agy-hook`](.
 - **A session that was forked,** by `--fork-session`, `/fork` or `/branch`. It has the whole conversation and a new name, and nothing tells Towpath where it came from. No guard runs there until a guide is opened.
 - **The keeper in a helper that is not of the type `towpath-worker`, or after a resume.** What is on the disk is saved before a helper starts.
 - **The keeper, when a command names its folder in a variable,** such as `cd "$P" && git reset --hard`.
-- **An act hidden in a script file or in another language,** when it is not a push. Also a robot of the project that merges when it sees a label or a comment, and a release that starts by itself, such as `gh workflow run` or `npm publish`. Nor an alias of git that holds `--no-verify` already, or a merge by another program, such as `hub` or `glab`.
+- **An act hidden in a script file or in another language,** when it is not a push, such as a merge by a few lines of Python. Also a robot of the project that merges when it sees a label or a comment, and a release that starts by itself, such as `gh workflow run` or `npm publish`. Nor an alias of git that holds `--no-verify` already, or a merge by another program, such as `hub` or `glab`.
+- **A tool of an MCP server for a Forgejo** that writes a file or makes a release. One that merges is stopped on every server when `merge_pull_request` stands in its name, and `pull_request_write` of Gitea's own server does not say so.
+- **A web call whose options stand elsewhere:** in a variable, such as `curl $OPTIONS <address>`, in a function of the shell that hands them on, or, for `http` and `xh`, what comes through a pipe. Nor an address that a program makes, such as `U=$(…); curl -X POST $U/merge`, or one whose variable gets its value by `for`, `read` or `+=`, or gets another one further down, or that functions put together which are called in another order than they stand in. Also one call of `curl` that holds two requests, when one of them only reads: `curl -I <address> --next -d … <address>`, and `curl -G` together with `-F` or `-T`, which sends something all the same.
+- **A command behind a `\n` in `$'…'`,** such as `bash -c $'cd x\ngh pr merge 5'`, and one that holds quotes itself, inside a single text of 50,000 characters or more.
 - **A session that may not read `~/.towpath/sessions`,** because its sandbox hides the home folder. Git finds no note there, and does not ask.
 - **What the person allowed a thread, against intent.** The record is an ordinary file in their home folder, and a program that writes it by another way than a command, or that cuts itself loose from its session and makes a terminal of its own, is not seen.
 - **In the copies:** files that git is told to ignore, projects without git, and folders outside the project in which the session stands.
 
-They also stop some harmless things: `git push --dry-run` to the main branch, a push to the main branch of a throwaway server or of the person's own fork, the first push of a new project, and a command that writes about a merge and also runs a shell, such as a commit about `gh pr merge` followed by `bash tests/run.sh`.
+They also stop some harmless things: `git push --dry-run` to the main branch, a push to the main branch of a throwaway server or of the person's own fork, the first push of a new project, and a command that writes about a merge and also runs a shell, such as a commit about `gh pr merge` followed by `bash tests/run.sh`. And a call of `tea` with an option whose value stands in a variable, such as `tea --limit $L pr ls`: with the value written out it goes through. Beside the address of a Forgejo it stops a call that sends something and whose other address stands in a variable without a visible value and ends like one of a forge, such as `$HOOK/releases`.
 
 **Two things reach the person as well.** A push to the main branch that they type with `!` in a session of Towpath is stopped, and so is one of a tag or over unseen work. And the Inbox keeps the variables of the session that started it. When that was a session of Towpath, the button of another agent for such a push is stopped too, unless it has the form that [Towpath's own buttons](../guides/towpath-forms/message.md#the-two-gates) have. `env -u GIT_CONFIG_COUNT` in front of the command lets it out.
 
@@ -154,3 +157,5 @@ Settings of git that somebody hands to Claude Code in the variables `GIT_CONFIG_
 - **`repo.py ship` was never used against the real GitHub.** One merge by an agent was tried there, in a private repo, before this program was written. The tests use a stand-in for `gh`.
 - **Taking a yes back.** `repo.py` has no command for it. `git update-ref -d <name of the note>` does it.
 - **How long the copies are kept.** They take little room, but nobody clears them yet.
+- **The files of a release at GitHub.** `gh release upload` and `gh release delete-asset` go through. On a Forgejo the same is stopped.
+- **Other changes to a repo by a web call** go through at both, such as a transfer to another owner, or a mirror that pushes elsewhere. The account of the agents has no right to these on [a Forgejo](forgejo.md) when it is no administrator of a repo.

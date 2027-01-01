@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 
 GUARDS = Path(__file__).resolve().parent
-PROGRAMS = ("repo.py", "parts.py", "archive.py")
+PROGRAMS = ("repo.py", "parts.py", "archive.py", "forgejo.py")
 # agy judges each command of a line by itself, so it would ask the person about the one that stands before the pipe
 PIPED = re.compile(r"(?<!\|)\|&?\s*plannotator\s+inbox\s+call\b")
 QUOTED = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*\"""")
@@ -63,7 +63,7 @@ def unguarded():
         there = json.loads(hooks.read_text())["towpath"]
     except (OSError, ValueError, KeyError, TypeError):
         there = None
-    runs = ("agy-hook", "agy_hook.py", "leave-to-person.py", "keep-work.sh", "pre-push.py", "repo.py")
+    runs = ("agy-hook", "agy_hook.py", "leave-to-person.py", "keep-work.sh", "pre-push.py", "repo.py", "forgejo.py")
     if there != hook_entry(folder) or not all((folder / name).is_file() for name in runs) or not os.access(folder / "agy-hook", os.X_OK) or not answers(folder):
         return "Towpath's guards for agy are not there as they should be, so Towpath does not start agy. To put them back: towpath install"
 

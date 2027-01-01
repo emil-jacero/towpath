@@ -25,6 +25,10 @@ How the agents of one large work talk with each other, behind the ghost of the m
 The folder that holds the checkouts of several repos. A main thread stands there, and the table `[workspace]` in its `towpath.toml` says how the parts are held together.
 _Avoid_: Monorepo, project
 
+**Forge**:
+A server that holds repos with their pull requests and issues. In the documents of Towpath it is a Forgejo of one's own, and GitHub is called by its name.
+_Avoid_: Instance, git host
+
 **Agent program**:
 What runs the agent: Claude Code or Antigravity (`agy`). A thread can go from one to the other.
 _Avoid_: Harness, client, tool

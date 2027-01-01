@@ -36,6 +36,8 @@ import tomllib
 from pathlib import Path
 from urllib.parse import quote, unquote
 
+import forgejo
+
 FILE, NOTES = "towpath.toml", "refs/towpath/notes"
 # Where the values of a field stand in a row, they go from the careful one to the loose one: `looser` relies on that.
 WHO, LIST, PLACE, NUMBER, WHERE = ("person", "agent"), "a list of texts", "a path in the repo", "a number from 1 on", "a place"
@@ -54,7 +56,7 @@ FIELDS = {
 # What a thread can have different from the file. [workspace] is not among it: it belongs to the folder that holds the repos.
 ALL = {("" if table == "<kind>" else table + ".") + field: good for table, fields in FIELDS.items() if table != "workspace" for field, good in fields.items()}
 WORKSPACE = {"questions": "main", "at_once": 2, "list": "file"}
-PLACES = {"issue": (r"[\w.-]+/[\w.-]+", "owner/repo"), "store": (r"\w[\w.-]*", "the name of a store")}
+PLACES = {"issue": (r"([\w.-]+(:\d+)?/)?[\w.-]+/[\w.-]+", "owner/repo, or host/owner/repo on a Forgejo"), "store": (r"\w[\w.-]*", "the name of a store")}
 CAREFUL = {"ship.review": "guided", "ship.shipped_by": "person", "ship.release.dedicated": "person", "ship.release.unified": "person"}
 DEFAULTS = {"autonomy": "gates", "ask": ASK, "helpers": "checks", "archive": "ask", "build.openspec": "none", "build.tests": "separate", "verify.tests_and_docs": "helper"} | CAREFUL | {"ship.way": "pull-request", "ship.release.branches": [], "ship.release.titles": []}
 SLOW = {"autonomy": "phases", "ask": ASK}   # counts when one of the two, or what may have been meant as it, was not understood
@@ -198,7 +200,7 @@ def run(words, folder, good=(0,), timeout=60, **more):
     except OSError as e:
         raise Stop(f"{words[0]} could not be started: {e.strerror}: {e.filename}") from e
     if done.returncode not in good:
-        raise Stop(f"{words[0]} {words[1]} failed: {(done.stderr or done.stdout).strip()}")
+        raise Stop(f"{os.path.basename(words[0])} {words[1]} failed: {(done.stderr or done.stdout).strip()}")
     return done.returncode, done.stdout.strip()
 
 
@@ -290,7 +292,7 @@ def workspace(folder):
     if code == 0 and os.path.samefile(top, folder) and the_remote(folder):
         where, _, old = newest(folder)
         file = settings_in(folder, where) if where else Settings(None)
-        tell = [f"Not up to date, because the server did not answer: {old}"] if old else []
+        tell = [f"Not up to date, because the server could not be asked: {old}"] if old else []
     else:
         path = os.path.join(folder, FILE)
         text = open(path, "rb").read() if os.path.isfile(path) else None
@@ -669,18 +671,73 @@ def may_tag(folder, commit, was, now):
         raise Stop("the tag is on work that the main branch does not have")
 
 
-def on_github(folder):
-    """The repo of the remote, as gh takes it. gh by itself could choose another one, such as the original of a fork"""
+def address_of(folder):
+    """The address of the remote without a login that stands in it, or an empty text"""
     remote = the_remote(folder)
-    address = git(folder, "config", "--get", f"remote.{remote}.url") if remote else ""
+    return re.sub(r"^(https?://)[^/]*@", r"\1", run(["git", "config", "--get", f"remote.{remote}.url"], folder, good=(0, 1))[1]) if remote else ""
+
+
+def forge_of(folder):
+    """The repo of the remote as <host>/<owner>/<repo>, when it is on a Forgejo that this computer knows, else None"""
+    try:
+        there = forgejo.home(address_of(folder))
+    except forgejo.Wrong as e:
+        raise Stop(str(e)) from e
+    return "/".join(there) if there else None
+
+
+def repo_of(folder):
+    """The repo of the remote, as gh and forgejo.py take it. gh by itself could choose another one, such as the original of a fork"""
+    if there := forge_of(folder):
+        return there
+    address = address_of(folder)
     found = re.search(r"(?:^|//|@)([^/@:]+)(?::\d+)?[:/]+([^/:]+/[^/]+?)(?:\.git)?/?$", address)
     if not found:
         raise Stop(f"{address or 'this repo'} is no address on GitHub")
     return (found[1] + "/" if "." in found[1] else "") + found[2]   # a name without a dot stands for a host in the settings of ssh
 
 
+def program(where):
+    """The program that speaks to the server of a repo: gh, or for a Forgejo the one beside this, which takes the same words"""
+    there = forgejo.place(where)
+    try:
+        return [os.path.abspath(forgejo.__file__)] if there and there[0] != "github.com" and there[0] in forgejo.logins() else ["gh"]
+    except forgejo.Wrong as e:
+        raise Stop(str(e)) from e
+
+
+def stranger(where, folder):
+    """What to do when nobody here knows the server of a repo. Empty when it is GitHub, a Forgejo with a login, or one that gh knows.
+    `where`: the address of a remote, or <host>/<owner>/<repo>"""
+    there = forgejo.place(where)
+    if not there or there[0] in forgejo.GITHUB:
+        return ""
+    host, by_web = there[0], bool(re.match(r"https?://", where)) or "@" not in where and "://" not in where and where.count("/") == 2
+    if not by_web and forgejo.names_of(host) & forgejo.GITHUB or program("/".join(there)) != ["gh"]:
+        return ""
+    try:
+        run(["gh", "auth", "token", "--hostname", host], folder)   # it asks nobody, and what it prints goes nowhere
+        return ""
+    except (Stop, subprocess.TimeoutExpired):
+        return f"No program here has a login for {host}. When that is a Forgejo, the person connects this computer to it once: `towpath login {host if by_web else '<the host of its page>'}`"
+
+
+def ask_server(where, words, folder, address=None):
+    """What the server of a repo answers. `address`: that of the remote, which can say more than `where`"""
+    speaks = program(where)
+    try:
+        return run([*speaks, *words], folder, timeout=60 if speaks == ["gh"] else 180)[1]   # forgejo.py gives up by itself, and says what it knows then
+    except Stop as e:
+        raise Stop(f"{str(e).rstrip('.')}. {more}" if (more := stranger(address or where, folder)) else str(e)) from e
+
+
 def gh(folder, *words):
-    return run(["gh", *words, "-R", on_github(folder)], folder)[1]
+    where = repo_of(folder)
+    return ask_server(where, [*words, "-R", where], folder, None if forge_of(folder) else address_of(folder))
+
+
+def name_of_server(folder):
+    return (forge_of(folder) or "GitHub").split("/")[0]
 
 
 def checks_of(pull):
@@ -698,7 +755,8 @@ def checks_of(pull):
 
 
 def may_merge(folder, number, later=False):
-    """Raises Stop when a pull request may not be merged. Gives back what GitHub says about it. `later` as in may_go_out"""
+    """Raises Stop when a pull request may not be merged. Gives back what its server says about it. `later` as in may_go_out"""
+    server_name = name_of_server(folder)
     for _ in range(6):
         pull = json.loads(gh(folder, "pr", "view", number, "--json", "number,state,headRefOid,headRefName,title,baseRefName,author,isDraft,commits,mergeStateStatus,statusCheckRollup"))
         if pull["state"] != "OPEN" or pull["mergeStateStatus"] != "UNKNOWN":   # GitHub works it out when it is first asked
@@ -735,14 +793,14 @@ def may_merge(folder, number, later=False):
         if changes_settings(folder, head, now):
             raise Stop(f"it changes {FILE}, and that always needs the approval of the person", person=True)
         if pull["mergeStateStatus"] != "CLEAN":
-            raise Stop(f"it is a release, and GitHub does not call it ready to merge ({pull['mergeStateStatus'].lower()})")
+            raise Stop(f"it is a release, and {server_name} does not call it ready to merge ({pull['mergeStateStatus'].lower()})")
     if pull["isDraft"]:
         raise Stop("it is still a draft")
     bad = checks_of(pull)
     if bad:
         raise Stop(f"these checks did not end well: {', '.join(bad)}")
     if pull["mergeStateStatus"] not in ("CLEAN", "UNSTABLE", "HAS_HOOKS"):
-        raise Stop(f"GitHub does not let it be merged now ({pull['mergeStateStatus'].lower()})")
+        raise Stop(f"{server_name} does not let it be merged now ({pull['mergeStateStatus'].lower()})")
     return pull
 
 
@@ -774,7 +832,7 @@ def read(folder, kind):
     place = place or ("this computer" if old else "this repo, which has no main branch yet")
     head = [f"{FILE} on {place}" + (f", for work of the kind {kind}" if kind != "default" else "") if file.there else f"This folder is no git repo. So the defaults count here, and of a {FILE} in it only [workspace]" if failed and not in_git(folder) else f"No {FILE} could be read here, so the defaults count: {failed}" if failed else f"No {FILE} on {place}, so the defaults count"]
     if old:
-        head.append(f"Not up to date, because the server did not answer. It counts as it was last fetched. The error: {old}")
+        head.append(f"Not up to date, because the server could not be asked. It counts as it was last fetched. The error: {old}")
     return file, values, head
 
 
@@ -817,6 +875,13 @@ def show(folder, kind, thread=None, path=None):
     print("".join(line + "\n" for line in tell), end="")
     if {"default", kind} & file.careful and all(values[name] == value for name, value in CAREFUL.items()):   # the person can allow a thread more all the same
         print("Because of that the person reviews and ships this work")
+    try:
+        if in_git(folder) and (there := forge_of(folder)):
+            print(f"This repo is on a Forgejo, {there.split('/')[0]}. Where a guide says `gh`, write {program(there)[0]}: it takes the same words")
+        elif in_git(folder) and (more := stranger(address_of(folder), folder)):
+            print(more)
+    except Stop as e:
+        print(f"Whether this repo is on a Forgejo is not known: {e}")
     if waits:
         print(f"The card for the press. Send all of it as it stands, the table too:\n\n{card(folder, thread, kind, waits, len(file.kinds) > 1)}")
 
@@ -850,7 +915,7 @@ def ship(folder, what):
         gh(folder, "pr", "merge", what, f"--{how}", "--match-head-commit", pull["headRefOid"])
         after = json.loads(gh(folder, "pr", "view", what, "--json", "state,mergeCommit"))
         if after["state"] != "MERGED":
-            raise Stop(f"GitHub took the merge, and has not done it yet: the pull request is {after['state'].lower()}. Look again")
+            raise Stop(f"{name_of_server(folder)} took the merge, and has not done it yet: the pull request is {after['state'].lower()}. Look again")
         print(f"Merged: pull request {what} in the version {pull['headRefOid']}, as {(after.get('mergeCommit') or {}).get('oid', 'an unnamed commit')}")
         return
     try:
@@ -875,7 +940,8 @@ def ship(folder, what):
 
 
 def gh_repo(folder, field):
-    return run(["gh", "repo", "view", on_github(folder), "--json", field], folder)[1]
+    where = repo_of(folder)
+    return ask_server(where, ["repo", "view", where, "--json", field], folder, None if forge_of(folder) else address_of(folder))
 
 
 def join_the_inbox():

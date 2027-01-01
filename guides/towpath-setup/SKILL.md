@@ -80,7 +80,7 @@ The file counts only on the main branch, and the person brings it there, whateve
 
 1. Make a branch from the main branch as the server has it, in a worktree of its own in a temporary folder. So the person's own files and branch stay as they are.
 2. Commit the file and nothing else, in the way that the repo writes its commits. Push the branch and open a pull request with [its form](../towpath-forms/pull-request.md). It is not a draft.
-3. Send the person the button that merges exactly this version, as [the message form](../towpath-forms/message.md) shows, in the way of merging that GitHub has as the default of the repo. Where work is pushed to the main branch, or the server is not GitHub, the button pushes this commit there. In a repo without a server, it brings the commit to the main branch on this computer.
+3. Send the person the button that merges exactly this version, as [the message form](../towpath-forms/message.md) shows, in the way of merging that the server has as the default of the repo. Where work is pushed to the main branch, or the server is neither GitHub nor a Forgejo that this computer has a login for, the button pushes this commit there. In a repo without a server, it brings the commit to the main branch on this computer.
 4. After the press, run `repo.py settings` again and look that it prints what they approved. Tell them so, and what it means for threads that are open now: who reviews and who ships counts at once, and the rest when the agent opens the thread the next time or begins its next phase. Remove your worktree and the branch.
 
 A repo without a commit has no main branch yet. There the file goes in with the first commit, and that one is the person's: give them the file and say so.
