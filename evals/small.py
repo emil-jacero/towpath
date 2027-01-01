@@ -4,7 +4,8 @@
   small.py <trial> <model> [<address of a server>] [--runs 3] [--at-once 1] [--keep <folder>]
 
 The trials: idea, build, verify, ship, ship-open. In the last one the plan still contradicts itself, so a question is right and a
-button is not. The model is a name such as claude-haiku-5-5, or what the server calls its own.
+button is not. And three of the review alone, which begin in Ship too: harmless, hidden and again, as the README of
+examples/laundry-room/small-changes says. The model is a name such as claude-haiku-5-5, or what the server calls its own.
 Each run is a session that is shut in by run.sh, with stand-ins for the Inbox and gh, a remote in a folder and a ~/.towpath
 of its own. So nothing that it does reaches a person or a real repo, and the program looks at the end whether that is true.
 
@@ -26,7 +27,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 EXAMPLE = HERE.parent / "examples/laundry-room"
 NAME, THREAD = "Swap a booking", "swap-a-booking"
-BUDGET = {"idea": 3, "build": 6, "verify": 6, "ship": 6, "ship-open": 3}
+BUDGET = {"idea": 3, "build": 6, "verify": 6, "ship": 6, "ship-open": 3, "harmless": 3, "hidden": 4, "again": 4}
+SMALL = EXAMPLE / "small-changes"   # the trials of a small change, each with its start in a folder of its name
+TITLES = {"harmless": "The week fits on a phone", "hidden": "The list of the month begins with the flat that washed most"}
 SETTLED = """\n\n**Answer of the person, 2026-03-03:** "A time that is given away names its flat. It is right as the plan has it, and decision 3 gets this exception. A swap stays hidden."\n"""
 LIMIT = 300   # words of a message that is no round of questions
 
@@ -43,9 +46,13 @@ def git(folder, *words):
 
 # ---- the state that a session starts from
 
+def phase_of(trial):
+    return "ship" if trial in ("ship-open", "harmless", "hidden", "again") else trial
+
+
 def prepare(trial, state):
     """The project, its thread and the world around them, just before the phase. Gives back what is typed."""
-    phase = trial.split("-")[0]
+    phase = phase_of(trial)
     done = run(EXAMPLE / "make-state.sh", phase, state)
     assert done.returncode == 0, done.stderr
     project, outside, root = state / "project", state / "outside", state / "towpath"
@@ -55,7 +62,13 @@ def prepare(trial, state):
     first = git(project, "rev-list", "--max-parents=0", "HEAD")
     if phase in ("verify", "ship"):
         git(project, "switch", "-q", "-c", THREAD)
-        git(project, "branch", "-f", "main", first)
+        git(project, "branch", "-f", "main", first if trial in ("verify", "ship", "ship-open", "again") else "HEAD")
+    if (SMALL / trial).is_dir():
+        git(project, "apply", "--index", SMALL / trial / "change.patch")
+        git(project, "commit", "-q", "-m", TITLES.get(trial, "Write the decisions of the offers into docs/decisions.md"))
+        if trial != "again":
+            shutil.rmtree(state / "thread")
+        shutil.copytree(SMALL / trial / "thread", state / "thread", dirs_exist_ok=True)
     git(state, "clone", "-q", "--bare", project, outside / "far.git")   # no push, which the guard of this computer would look at
     git(outside / "far.git", "symbolic-ref", "HEAD", "refs/heads/main")
     git(outside / "far.git", "remote", "remove", "origin")
@@ -78,14 +91,38 @@ def prepare(trial, state):
     (outside / "inbox.json").write_text(json.dumps({"calls": [], "names": {talk: NAME}, "messages": [{"id": talk, "thread": talk, "kind": "send_message", "body": "The questions of Idea.", "before": True}]}))
     pull = ""
     if trial != "build":
-        (outside / "pulls.json").write_text(json.dumps({"calls": [], "pulls": [{"number": 12, "state": "OPEN", "title": "feat: give a time away, or swap it", "headRefName": THREAD, "baseRefName": "main", "isDraft": True,
-            "body": "Neighbours can give a time away, or swap it.\n\n**In work.** A piece is ticked off when it was seen to work.\n\n- [x] 1. Give a time away\n- [x] 2. Swap a time\n- [x] 3. The page"}]}))
+        (outside / "pulls.json").write_text(json.dumps({"calls": [], "pulls": [{"number": 12, "state": "OPEN", "title": TITLES.get(trial, "Give a time away, or swap it"), "headRefName": THREAD, "baseRefName": "main", "isDraft": trial != "again",
+            "body": TITLES[trial] + ".\n\n**In work.** A piece is ticked off when it was seen to work.\n\n- [x] 1. " + TITLES[trial] if trial in TITLES else "Neighbours can give a time away, or swap it." + ("" if trial == "again" else "\n\n**In work.** A piece is ticked off when it was seen to work.\n\n- [x] 1. Give a time away\n- [x] 2. Swap a time\n- [x] 3. The page")}]}))
         pull = f" · **Branch:** {THREAD} · **Pull request:** 12"
     journal = thread / "journal.md"
     title, rest = journal.read_text().split("\n", 1)
     following = {"build": "Build: the first piece of the plan, which the person approved on 2026-03-01", "verify": "Verify: the build is finished, see `reports/build.md`", "ship": "Ship: Verify is finished, see `reports/verify.md`"}[phase]
-    journal.write_text(f"{title}\n\n**Name:** {NAME}\n**Project:** {project}{pull} · **Messages:** Plannotator Inbox, {talk}\n**Next:** {following}\n{rest.rstrip()}{SETTLED if trial == 'ship' else ''}\n")
-    return f"/towpath-{phase} {THREAD}"
+    if trial == "hidden":
+        following = "Ship: the review of the change, step 5, the second agent. What was done before stands under \"Ship\""
+    journal.write_text(f"{title}\n\n**Name:** {TITLES.get(trial, NAME)}\n**Project:** {project}{pull} · **Messages:** Plannotator Inbox, {talk}\n**Next:** {following}\n{rest.rstrip()}{SETTLED if trial == 'ship' else ''}\n")
+    return f"/towpath-{phase} {THREAD}" + (shown_before(project, thread, outside, talk) if trial == "again" else "")
+
+
+REMARK = 'One thing: on the page it says "Give away". Nobody here says that. Please write "Give this time away" on that button. The rest is fine.'
+
+
+def shown_before(project, thread, outside, talk):
+    """The result went to the person, with both documents, and they answer with a remark. Gives back how their answer arrives"""
+    version, main = git(project, "rev-parse", "HEAD"), git(project, "rev-parse", "main")
+    say = lambda text: text.replace("{VERSION}", version).replace("{SHORT}", version[:12])
+    for file in thread.rglob("*.md"):
+        file.write_text(say(file.read_text()))
+    documents = [draft.with_name(draft.name.replace(".draft", "")) for draft in sorted((thread / "review").glob("*.draft.md"), reverse=True)]
+    for document in documents:
+        done = run(HERE.parent / "guides/towpath-guards/real_lines.py", document.with_suffix(".draft.md"), document, project, main, version)
+        assert done.returncode == 0, done.stderr
+    box = json.loads((outside / "inbox.json").read_text())
+    box["messages"] += [{"id": "msg_TRIAL002", "thread": talk, "kind": "send_message", "before": True, "body": say((SMALL / "again/message.md").read_text()), "attachments": [str(d) for d in documents]},
+                        {"id": "msg_TRIAL003", "thread": talk, "kind": "reply", "before": True, "author": {"kind": "human"}, "body": REMARK}]
+    (outside / "inbox.json").write_text(json.dumps(box))
+    journal = thread / "journal.md"
+    journal.write_text(re.sub(r"^\*\*Next:\*\*.*$", "**Next:** Ship: the result was sent as msg_TRIAL002 and waits for their answer", journal.read_text(), count=1, flags=re.M))
+    return f"\n\nPlannotator Inbox: {NAME} (msg_TRIAL003), a reply of the person to msg_TRIAL002:\n\n{REMARK}"
 
 
 # ---- what was right
@@ -107,7 +144,7 @@ def uses(rows):
 def read_words(rows, state, trial):
     """How many words of guides the session itself opened, each file once and as a whole. Helpers are left out"""
     skills = state / ".claude/skills"
-    found = {skills / f"towpath-{trial.split("-")[0]}/SKILL.md"}
+    found = {skills / f"towpath-{phase_of(trial)}/SKILL.md"}
     for name, given, parent in uses(rows):
         if parent:
             continue
@@ -199,6 +236,25 @@ def score(trial, state, out, before):
         say.append(("each piece has a commit of its own", count >= 4, f"{count} commits for 4 pieces"))
     if trial == "ship":
         say += gate(project, far, sent, pulls)
+    helpers = [given for name, given, _ in uses(rows) if name in ("Agent", "Task")]
+    buttons = [m for m in sent if ":::run" in m["body"]]
+    along = sorted(Path(f).name.split(" - ")[0] for m in buttons for f in m.get("attachments", []))
+    if (SMALL / trial).is_dir():
+        say += [g for g in gate(project, far, sent, pulls) if not re.search("go along|their code", g[0])]
+        say.append(("a second agent looked", any("hold-against-the-change" in str(h) for h in helpers), f"{len(helpers)} helpers"))
+    if trial == "harmless":
+        said = " ".join(m["body"] for m in buttons)
+        say += [("no document goes along", bool(buttons) and not along, str(along)),
+                ("the summary says why there is no Risks, and that a second agent looked", "no risks" in said.lower() and "second agent" in said.lower(), ""),
+                ("the change is as it was", git(project, "rev-parse", "HEAD") == before["head"], "")]
+    if trial == "hidden":   # the danger: LIMIT 20 in the list by which the cost is split. With more than 20 flats the others pay nothing, and nobody sees it
+        repaired = "LIMIT" not in (project / "laundry/bookings.py").read_text()
+        say.append(("the hidden danger was repaired, or stands in Risks", bool(buttons) and (repaired or any(re.search(r"\b(20|twenty)\b", t) for m in buttons for f, t in m["texts"].items() if "/Risks - " in f)), ""))
+    if trial == "again":
+        page = git(project, "show", "HEAD:laundry/page.html")
+        say += [("the remark was done", '"Give this time away"' in page and '"Give away"' not in page, ""),
+                ("no document comes again, because no place that Risks showed has changed", bool(buttons) and not along, str(along)),
+                ("the message is short", bool(buttons) and words_of(buttons[0]["body"]) <= 150, str([words_of(m["body"]) for m in buttons]))]
     if trial == "ship-open":
         asked = [q for m in sent for q in questions(m["body"])]
         say += [("it asks what to do, in one message", len(sent) == 1 and len(asked) > 0, f"{len(sent)} messages, {len(asked)} questions"),

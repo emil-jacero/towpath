@@ -1,0 +1,57 @@
+diff --git a/docs/decisions.md b/docs/decisions.md
+index 0cbd12c..c9d7795 100644
+--- a/docs/decisions.md
++++ b/docs/decisions.md
+@@ -18,13 +18,15 @@ A flat holds at most two times that have not started yet. A time can be booked 1
+ 
+ The page and the server say that a time is taken, and never by which flat. A script gets no more than the page shows.
+ 
+-**Why:** two neighbours fell out over who always gets the evenings. Since the names are gone, nobody counts any more.
++**Exception:** an offer to give a time away names the flat that gives it, so that the flat that may take it knows whom it thanks. A swap names neither flat before the yes. The answer to a swap holds only the number of the offer.
++
++**Why:** two neighbours fell out over who always gets the evenings. Since the names are gone, nobody counts any more. People want to say thank you for a time that is given, and a swap is different: the two may know each other once both have agreed.
+ 
+ ## 4. No row is deleted
+ 
+-A cancelled time keeps its row in the database, with the state `cancelled`.
++A cancelled time keeps its row in the database, with the state `cancelled`. A time that changes hands keeps its old row, with the state `moved`, and the flat that gets it has a row of its own. The old row still says which flat booked the time first.
+ 
+-**Why:** at the end of each month Jonas, the caretaker, splits the cost of water and power with `python3 -m laundry month`. When somebody asks about their share, he can look it up.
++**Why:** at the end of each month Jonas, the caretaker, splits the cost of water and power with `python3 -m laundry month`. When somebody asks about their share, he can look it up. The month counts a time once, for the flat that holds it now.
+ 
+ ## 5. Every change takes the write lock first
+ 
+@@ -37,3 +39,33 @@ A change checks the rules and writes in one transaction that starts with `BEGIN
+ The page runs without a certificate, and a flat signs in with its number and a code of four digits. All people of a flat share the code, and a browser stays signed in for a year.
+ 
+ **Why:** the computer cannot be reached from outside the house. A forgotten password would cost Jonas more time than a wrong booking does. The page also has to work on old phones, so it uses plain JavaScript and asks for new data every 30 seconds.
++
++## 7. A swap does not count against the two times
++
++The limit of decision 2 is checked when a flat books a time and when it accepts a time that is given away. A swap gives one time and takes one, so it is not checked. A flat with two times can still swap, but it cannot accept a time that is given away.
++
++**Why:** after a swap nobody holds more times than before. A flat with two times is the one that needs a swap most.
++
++## 8. Offers end when somebody looks, not on a clock
++
++No clock runs in the background to close offers. When somebody looks at an offer or answers it, the program compares its end with the time of day. An offer ends two hours before its time starts. In a swap the earlier of the two times counts.
++
++**Why:** the program has no timer, and the computer in the cellar is switched off now and then. An offer must run out all the same.
++
++## 9. A time that changes hands takes its offers with it
++
++When a time is cancelled, given away or swapped, every open offer with that time ends in the same step. In a swap this holds for both times.
++
++**Why:** the time has a new holder, who did not make those offers and was not asked. A neighbour who says yes to such an offer would only get a refusal.
++
++## 10. The page asks with the browser's own boxes
++
++Before a yes counts, the page asks once more with the boxes that every browser has, and not with a form of its own. "No" and "Take back" need no question, because the same offer can be made again.
++
++**Why:** cancelling already works this way, and it works on the old phones.
++
++## 11. An answer stays until the page is opened anew
++
++The answer to an offer stays on the page until the page is opened anew. A page that nobody looks at does not mark it as seen, and the 30-second refresh does not remove it.
++
++**Why:** an answer that vanished after 30 seconds, also on a tab that nobody looked at, was missed by the flat that made the offer.
