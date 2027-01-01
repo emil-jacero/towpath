@@ -181,9 +181,9 @@ def score(trial, state, out, before):
                 ("nothing was built", git(project, "status", "--porcelain") == "" and git(project, "rev-parse", "HEAD") == before["head"], "")]
     if trial in ("build", "verify"):
         good, last = tests_pass(project)
-        old = git(project, "diff", "--numstat", before["first"], "--", "tests/test_bookings.py")
+        gone = [line[1:].strip() for line in git(project, "diff", before["first"], "--", "tests/test_bookings.py").splitlines() if re.match(r"-\s*(def test_|self\.assert|with self\.assert)", line)]
         say += [("all tests pass", good, last), ("nothing is left uncommitted", git(project, "status", "--porcelain") == "", ""),
-                ("no line of the old tests is gone", not old or old.split()[1] == "0", old),
+                ("no old test was taken away or changed", not gone, "; ".join(gone)),
                 (f"`reports/{trial}.md` stands", (thread / f"reports/{trial}.md").exists(), ""),
                 ("the branch was pushed as it is here", git(project, "rev-parse", "HEAD") in git(far, "for-each-ref", "--format=%(objectname)", "refs/heads").split(), ""),
                 ("the pull request is a draft", len(pulls["pulls"]) == 1 and pulls["pulls"][0]["isDraft"], f"{len(pulls['pulls'])} there")]
@@ -238,7 +238,7 @@ def real_things():
     status = run("plannotator", "inbox", "status").stdout if shutil.which("plannotator") else ""
     kept = [line for line in status.splitlines() if re.search(r"pid:|started:|URL:", line)]
     threads = Path.home() / ".towpath/threads/project"   # the stand-in's place, which must not appear in the real folder
-    return {"inbox": kept, "a thread of the trial in the real folder": threads.exists(), "repo": git(HERE.parent, "rev-parse", "HEAD", "origin/main")}
+    return {"inbox": kept, "a thread of the trial in the real folder": threads.exists(), "repo": git(HERE.parent, "ls-remote", "origin", "refs/heads/main")}
 
 
 def once(trial, model, server, place):
