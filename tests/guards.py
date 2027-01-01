@@ -361,7 +361,7 @@ def around(top):
     copy.ask("ls")
     said = expect("a button without the right form", copy, False)
     copy.guards = Path("/nowhere")
-    expect("the command that the check gives for the button", copy, True, command=said.split("two gates:\n")[1].splitlines()[0].strip())
+    expect("the command that the check gives for the button", copy, True, command=said.split(" shows:\n")[1].splitlines()[0].strip())
 
     # A project with hooks of its own
     for name, place, answer in (("own", ".git/hooks", 0), ("own-folder", ".husky", 0), ("own-refuses", ".git/hooks", 1)):

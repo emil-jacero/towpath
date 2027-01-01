@@ -37,44 +37,87 @@ Decisions and words go where the settings of this thread say, under `design`. Wh
 
 ## Gate 2
 
-Write the summary first. It lets the person decide without reading anything else:
+Do these steps in their order.
 
-- what they get now that they did not have before, with a picture when it can be seen, and how to try it in a minute,
-- the major changes, and **what breaks** for those who use it today,
-- the risks,
-- **every known fault and every point that was not checked,** also the small ones. They approve the result as it is, so they must know it as it is,
-- when the report of Verify begins with it, that nobody looked with fresh eyes,
-- with a guided review, whether [a second agent checked it](../towpath-forms/guided-review.md#a-second-agent-checks-it), and what of its report you did not take in,
-- where it departs from the plan they approved,
-- the choices that somebody who uses it would notice and that were not the person's own, with where to change each, when `autonomy` is `design` or `full`. First among them each critical decision that `ask` left to you,
-- exactly what happens when they say yes, and the way back.
+### 1. Does a known fault break the plan?
 
-When the thread has a pull request, push the final version to it, give it the summary as its text and take the mark "draft" away, as [its form](../towpath-forms/pull-request.md) shows.
+Go through "what is left" in `reports/verify.md`, and through `findings.md`. Hold each fault against "What must hold" and the decisions of the plan. Write the answer for each into the journal.
 
-What the person gets is said by `ship.review` in the settings:
+| The fault | You do |
+| --- | --- |
+| breaks a point or a decision, and you can repair it | Repair it now, as [Verify](../towpath-verify/SKILL.md) does, and push it. Then go on |
+| breaks one, and you cannot repair it, or the repair would change what the person gets | Send no result. Ask what to do, with `message.py questions`, and stop until they answer |
+| breaks nothing in the plan | Name it in the summary |
 
-- **`guided`:** the summary, and with it a guided review of exactly the version that would go out, or up to three of them when the change is large. [A second agent checks each](../towpath-forms/guided-review.md#a-second-agent-checks-it) before it goes out. Work without changes in git gets the summary only.
-- **`approval`:** the summary.
-- **`automated`:** nothing before it is out, and the summary afterwards. This holds only when all of these are true. Else it is as `approval`, and the first line says why.
-  - Verify left no fault that breaks the plan, and saw every point of "What must hold" in the way that the plan wants it proved.
-  - The result differs from the approved plan in nothing that changes what the person gets. Their yes to the plan is the only one here. At `autonomy = full` the plan as it was sent counts as the approved one. What you or a helper added beyond the plan, also as a repair, has no yes. A choice that the plan names as left to you is no such addition. Other words for the same thing, or a part inside that nobody notices, are no such difference: name them in the summary.
-  - At `autonomy = full`, the plan went to Plannotator before the work began. When it was only written in the chat, the person may not have seen it, and could stop nothing.
-  - The work does not change `towpath.toml`, and `ship.shipped_by` is `agent`.
+**A result with a fault that breaks the plan never goes out with a button,** also when the summary names it. They approved the plan, and would get something else.
 
-[The message form](../towpath-forms/message.md) shows how each is sent. The yes holds for the result as it was shown, so write it into the journal with the exact version, such as the commit. With several guided reviews, write down each verdict when it comes, with the version that its review showed. The yes to the result is there when all are approved and no comment is open.
+### 2. Push the version that would go out
 
-### When they have remarks
+Commit everything, and push the branch. With `ship.way = push` nothing is pushed yet.
 
-Answer what is a question. Sort the rest, each remark by itself, and tell them which way you propose for it and why:
+### 3. Make what the person reads
 
+| `ship.review` | You make |
+| --- | --- |
+| `guided` | the documents that [the review](../towpath-forms/review.md) asks for, and the summary. Work without changes in git: the summary only |
+| `approval` | the summary |
+| `automated` | nothing before it is out, and the summary afterwards. First look whether [nobody has to look](#when-nobody-has-to-look) |
+
+### 4. Write the summary
+
+It lets the person decide without reading anything else. Leave out a line that has nothing to say, but never the faults.
+
+```markdown
+<What they get now that they did not have before. Nothing is asked but the yes below.>
+
+**Try it:** <how, in a minute>
+**What breaks:** <for those who use it today. Or: nothing>
+**Risks:** <the worst one, in a sentence. The others stand in the document>
+**Known faults:** <each one, also the small ones. Or: none>
+**Not checked:** <each point, and why>
+**Other than the plan:** <what, and why>
+**Who looked:** <what the second agent found, and what of it you did not take in. Or: nobody else looked>
+**When you say yes:** <exactly what happens, and the way back>
+```
+
+- Where `autonomy` is `design` or `full`, it names the choices of yours that somebody would notice, with where to change each. The critical ones that `ask` left to you come first.
+- When the report of Verify begins with it, it says that nobody looked with fresh eyes.
+
+### 5. Make the pull request ready
+
+Give it the summary as its text, and take the mark "draft" away, as [its form](../towpath-forms/pull-request.md) shows.
+
+### 6. Send it
+
+```sh
+"SKILLS_FOLDER/towpath-guards/message.py" result --thread <name> <file with the summary>
+```
+
+It adds the documents, the version, and the one place for the yes. Write into the journal what you wait for, and end your turn.
+
+### 7. When they answer
+
+[The message form](../towpath-forms/message.md#when-they-answer) has a table for it. Write their yes into the journal with the exact version, such as the commit.
+
+A comment that asks for a change is one of two things. Tell them which one you take it for, and why:
+
+- **A repair,** mostly. Do it at once, as Verify does its repairs. Then do [what the review says](../towpath-forms/review.md#when-something-changes-after-they-saw-it) for a change after they saw it, and send it with `message.py again`. The text says what changed since, in a few lines.
 - **Back to Idea,** when it changes a point of "What must hold" or a decision. Go there only when they agree. Then the plan is changed and approved again.
-- **A repair,** for everything else. Do it at once, as Verify does its repairs, unless a remark that goes back to Idea could undo it. While other guided reviews of the same version are open, it waits for them, as [the message form](../towpath-forms/message.md#a-guided-review) says.
 
-**After any change they review again, in the same form,** however small the change is. An earlier yes does not count for the new version. Only with several guided reviews does the approval of one go on holding, as long as this work changed none of its files, as [the message form](../towpath-forms/message.md#a-guided-review) says.
+**An earlier yes never counts for a new version,** however small the change is.
+
+### When nobody has to look
+
+`automated` holds only when all of these are true. Else it is as `approval`, and the first line of the summary says why.
+
+- Verify left no fault that breaks the plan, and saw every point of "What must hold" in the way that the plan wants it proved.
+- The result differs from the approved plan in nothing that changes what the person gets. Their yes to the plan is the only one here. At `autonomy = full` the plan as it was sent counts as the approved one. What you or a helper added beyond the plan, also as a repair, has no yes. A choice that the plan names as left to you is no such addition. Other words for the same thing, or a part inside that nobody notices, are no such difference: name them in the summary.
+- At `autonomy = full`, the plan went to Plannotator before the work began. When it was only written in the chat, the person may not have seen it, and could stop nothing.
+- The work does not change `towpath.toml`, and `ship.shipped_by` is `agent`.
 
 ## The card of the end
 
-Where the settings of this thread say `archive = ask` and Plannotator runs, their **last yes** is followed by one message, a reply in the conversation of the thread: your approval of theirs where you ship, their press of the button where they do, the last approval of several reviews. Do not wait for the answer. Go on with what is left.
+Where the settings of this thread say `archive = ask` and Plannotator runs, their yes is followed by one message. Send it with `message.py questions`, do not wait for the answer, and go on with what is left.
 
 ````markdown
 :::question
@@ -97,7 +140,7 @@ Archive this thread when the work is done?
 
 Prepare everything up to the last act. What can be undone in a minute is yours. Who does the last act is said by `ship.shipped_by`:
 
-- **`person`:** leave it to their own hand, as the message form shows. Also when they say now that you may do it: the button is one press, as the one that would allow it to you.
+- **`person`:** the button that `message.py` sent does it. Also when they say now that you may do it: the button is one press, as the one that would allow it to you.
 - **`agent`:** it is yours once the person said yes to this version, or at once where `automated` holds. Note the version with `../towpath-guards/repo.py note approved --thread <name> --kind <kind> <commit>`, or `note verified` when nobody was asked. It lists every commit that goes out: when one stands there that the person did not hear of, ask. Then `repo.py ship <commit>` pushes it, or `repo.py ship <number>` merges the pull request, as `ship.way` says. When it refuses, it says why. Put that right, or give the person the button when it calls the act theirs. Nothing else brings the work out.
 
 **A release of its own** is a tag, a release on GitHub, or a pull request that only a release tool made. When the work needs one, `ship.release.dedicated` says who does it. `agent`: push a new tag on work of the main branch, use one plain `gh release create <tag>`, or give `repo.py ship` the number of the pull request. No note is needed. `person`: a button. On a Forgejo it is the tag alone: the page of a release is made there by hand. Do not start one that nobody asked for.

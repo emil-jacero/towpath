@@ -44,9 +44,9 @@ try:
             check(line, server)
         except repo.Stop as e:
             _, commit, there, _ = line.rstrip("\n").rsplit(" ", 3)
-            form = os.path.join(os.path.dirname(here), "towpath-forms", "message.md")
+            form = os.path.join(os.path.dirname(here), "towpath-forms", "by-hand.md")
             sys.exit(f"Towpath stopped this push: {e}. Nothing of the push went out." + (
-                " This is the person's own act. When the work is ready for it, give them this command "
-                f"on a button, as {form} shows under the two gates:\n  env -u GIT_CONFIG_COUNT git push {remote} {commit if commit.strip('0') else ''}:{there}" if e.person else ""))
+                f" This is the person's own act. When the work is ready for it, `{os.path.join(here, 'message.py')} result` gives them the button. "
+                f"For a tag, and without a thread, write the button yourself, as {form} shows:\n  env -u GIT_CONFIG_COUNT git push {remote} {commit if commit.strip('0') else ''}:{there}" if e.person else ""))
 except Exception as e:  # noqa: BLE001  whatever went wrong, the push does not go out unchecked
     sys.exit(f"Towpath stopped this push: the check itself failed ({type(e).__name__}: {e}).")

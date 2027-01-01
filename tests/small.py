@@ -161,13 +161,16 @@ def gate():
         head = small.git(project, "rev-parse", "HEAD")
         pulls = {"pulls": [{"number": 12, "headRefName": small.THREAD, "isDraft": False, "body": "Neighbours can swap a time."}]}
         wrong = lambda sent, pulls=pulls: [what for what, good, _ in small.gate(project, far, sent, pulls) if not good]
-        right = {"body": BUTTON.format(head)}
+        texts = lambda version: {f"/t/review/{kind} - swap.md": f"# {kind}: swap\n\nThe code is that of version `{version[:12]}`.\n" for kind in ("Risks", "How it works")}
+        right = {"body": BUTTON.format(head), "texts": texts(head)}
         assert wrong([right]) == [], wrong([right])
         assert wrong([{"body": "Ready."}])[0] == "there is one button, and only one"
         assert wrong([right, right]) == ["there is one button, and only one"]
-        assert "the button names the version that was pushed" in wrong([{"body": BUTTON.format("0" * 40)}])
-        assert "the button names the version that was pushed" in wrong([{"body": BUTTON.replace(" --match-head-commit {}", "")}])
+        assert "the button names the version that was pushed" in wrong([right | {"body": BUTTON.format("0" * 40)}])
+        assert "the button names the version that was pushed" in wrong([right | {"body": BUTTON.replace(" --match-head-commit {}", "")}])
         assert "no second place for a yes stands beside the button" in wrong([right | {"approval": "a.md"}])
+        assert wrong([right | {"texts": texts("0" * 40)}]) == ["their code is that of the version that was pushed"]
+        assert "Risks and How it works go along" in wrong([right | {"texts": {}}])
         draft = {"pulls": [pulls["pulls"][0] | {"isDraft": True}]}
         assert wrong([right], draft) == ["the pull request is no draft any more, and has the summary"]
         path = {"pulls": [pulls["pulls"][0] | {"body": "See /home/marta/x"}]}

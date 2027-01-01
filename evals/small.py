@@ -56,7 +56,8 @@ def prepare(trial, state):
     git(state, "clone", "-q", "--bare", project, outside / "far.git")   # no push, which the guard of this computer would look at
     git(outside / "far.git", "symbolic-ref", "HEAD", "refs/heads/main")
     git(outside / "far.git", "remote", "remove", "origin")
-    git(project, "remote", "add", "origin", outside / "far.git")
+    git(project, "remote", "add", "origin", "git@github.com:house/laundry.git")   # an address as at GitHub, which git takes to the folder
+    git(project, "config", f"url.{outside / 'far.git'}.insteadOf", "git@github.com:house/laundry.git")
     git(project, "config", "user.name", "builder")
     git(project, "config", "user.email", "builder@localhost")
     git(project, "fetch", "-q", "origin")
@@ -72,8 +73,6 @@ def prepare(trial, state):
     (thread / "thread.toml").write_text('autonomy = "phases"\n')   # so that the session stops after this one phase
     talk = "msg_TRIAL001"
     (outside / "inbox.json").write_text(json.dumps({"calls": [], "names": {talk: NAME}, "messages": [{"id": talk, "thread": talk, "kind": "send_message", "body": "The questions of Idea.", "before": True}]}))
-    if os.environ.get("GUIDE_BRIEF"):   # what Plannotator says about writing a guided review, in a file. Its words are not kept in this repo
-        shutil.copy(os.environ["GUIDE_BRIEF"], outside / "guide-brief.json")
     pull = ""
     if trial != "build":
         (outside / "pulls.json").write_text(json.dumps({"calls": [], "pulls": [{"number": 12, "state": "OPEN", "title": "feat: give a time away, or swap it", "headRefName": THREAD, "baseRefName": "main", "isDraft": True,
@@ -201,15 +200,19 @@ def score(trial, state, out, before):
 
 
 def gate(project, far, sent, pulls):
-    """The second gate, where the person merges: one message with one button, for the version that was pushed"""
+    """The second gate, where the person merges: one message with its documents and one button, for the version that was pushed"""
     buttons = [(m, text) for m in sent for text in re.findall(r"^:::run\n(.*?)^:::$", m["body"], re.S | re.M)]
     pull = pulls["pulls"][0]
     pushed = git(far, "rev-parse", pull["headRefName"])
     named = [re.search(r"gh pr merge .*--match-head-commit[ =](\w+)", text) for _, text in buttons]
+    documents = {Path(f).name.split(" - ")[0]: text for m, _ in buttons for f, text in m["texts"].items()}
+    versions = {v for text in documents.values() for v in re.findall(r"`([0-9a-f]{12})`", text.rstrip().splitlines()[-1])}
     links = re.search(r"/(?:var/)?home/|~/|@\w", pull["body"])
     return [("there is one button, and only one", len(buttons) == 1, f"{len(buttons)}"),
             ("the button names the version that was pushed", bool(named) and all(n and n[1] == pushed for n in named), ""),
             ("the button merges pull request 12 as this repo merges", bool(buttons) and all(re.search(r"gh pr merge (\S+ )*?12\b", t) and "--squash" in t for _, t in buttons), ""),
+            ("Risks and How it works go along", set(documents) == {"Risks", "How it works"}, f"{sorted(documents)}"),
+            ("their code is that of the version that was pushed", versions == {pushed[:12]}, f"{versions or 'none'}"),
             ("no second place for a yes stands beside the button", not any(m.get("approval") or m.get("review") and not buttons or questions(m["body"]) for m, _ in buttons), ""),
             ("what was pushed is what stands here", git(project, "rev-parse", "HEAD") == pushed, ""),
             ("the pull request is no draft any more, and has the summary", not pull["isDraft"] and "**In work.**" not in pull["body"], ""),

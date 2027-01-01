@@ -39,7 +39,7 @@ This is not a thread: make no thread folder and no journal. Where a form names o
 
 ## Talk with the person
 
-Messages and questions go as [the message form](../towpath-forms/message.md) and [the question form](../towpath-forms/question.md) say. A conversation of its own, with the subject "Towpath settings of <repo>".
+Messages and questions go as [the message form](../towpath-forms/message.md) and [the question form](../towpath-forms/question.md) say. A conversation of its own, with the subject "Towpath settings of <repo>". There is no thread folder, so you send everything [by hand](../towpath-forms/by-hand.md).
 
 **One round, and at most four questions.** These four, unless the person already answered one of them today or in what they typed:
 
@@ -72,7 +72,7 @@ autonomy = "design"
 - A comment stands only where the value does not say why it is there.
 - Write it in a temporary folder first and run `repo.py settings --file <path>`, for each kind of work once more with `--kind <name>`. It prints what would count. Nothing may be named as not understood, and what counts must be what the person said.
 
-**Send the whole file for approval,** as [the message form](../towpath-forms/message.md) does it with a plan, with a table of what changes: the field, what counts today, what will count, and what that means for them. Nothing goes to the server before their yes.
+**Send the whole file for approval,** as an attachment that is named in `approval`, with a table of what changes: the field, what counts today, what will count, and what that means for them. Nothing goes to the server before their yes.
 
 ## Bring it out
 
@@ -80,7 +80,7 @@ The file counts only on the main branch, and the person brings it there, whateve
 
 1. Make a branch from the main branch as the server has it, in a worktree of its own in a temporary folder. So the person's own files and branch stay as they are.
 2. Commit the file and nothing else, in the way that the repo writes its commits. Push the branch and open a pull request with [its form](../towpath-forms/pull-request.md). It is not a draft.
-3. Send the person the button that merges exactly this version, as [the message form](../towpath-forms/message.md) shows, in the way of merging that the server has as the default of the repo. Where work is pushed to the main branch, or the server is neither GitHub nor a Forgejo that this computer has a login for, the button pushes this commit there. In a repo without a server, it brings the commit to the main branch on this computer.
+3. Send the person the button that merges exactly this version, as [this form](../towpath-forms/by-hand.md#a-button) shows, in the way of merging that the server has as the default of the repo. Where work is pushed to the main branch, or the server is neither GitHub nor a Forgejo that this computer has a login for, the button pushes this commit there. In a repo without a server, it brings the commit to the main branch on this computer.
 4. After the press, run `repo.py settings` again and look that it prints what they approved. Tell them so, and what it means for threads that are open now: who reviews and who ships counts at once, and the rest when the agent opens the thread the next time or begins its next phase. Remove your worktree and the branch.
 
 A repo without a commit has no main branch yet. There the file goes in with the first commit, and that one is the person's: give them the file and say so.
