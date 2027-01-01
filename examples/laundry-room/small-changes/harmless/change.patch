@@ -1,0 +1,15 @@
+diff --git a/laundry/page.html b/laundry/page.html
+index 36d93d4..774d096 100644
+--- a/laundry/page.html
++++ b/laundry/page.html
+@@ -15,6 +15,10 @@
+   li { margin: .3rem 0; }
+   #message { min-height: 1.5rem; font-weight: bold; }
+   [hidden] { display: none; }
++  @media (max-width: 30rem) {
++    body { margin: .5rem auto; padding: 0 .5rem; }
++    th, td { padding: .2rem; font-size: .85rem; }
++  }
+ </style>
+ </head>
+ <body>

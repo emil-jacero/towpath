@@ -1,0 +1,45 @@
+diff --git a/README.md b/README.md
+index 8e1bebc..f4af6c7 100644
+--- a/README.md
++++ b/README.md
+@@ -55,7 +55,7 @@ curl -s -b flat5 -d '{"day": "2026-03-04", "slot": "07-10"}' localhost:8080/api/
+ python3 -m laundry month 2026-03
+ ```
+ 
+-It prints how many times each flat held in that month. A time that changed hands counts once, for the flat that has it now. Jonas splits the costs with it.
++It prints how many times each flat held in that month, the flat with the most first. A time that changed hands counts once, for the flat that has it now. Jonas splits the costs with it.
+ 
+ ## Run the tests
+ 
+diff --git a/laundry/bookings.py b/laundry/bookings.py
+index bf7d7e7..79a4926 100644
+--- a/laundry/bookings.py
++++ b/laundry/bookings.py
+@@ -103,9 +103,9 @@ def week(db, flat, first, now):
+ 
+ 
+ def month(db, name):
+-    """How many times each flat held in a month such as 2026-03. One that changed hands counts for its last flat."""
++    """How many times each flat held in a month such as 2026-03, the most first. One that changed hands counts for its last flat."""
+     return db.execute(
+         "SELECT flat, COUNT(*) AS times FROM bookings"
+-        " WHERE state = 'booked' AND substr(day, 1, 7) = ? GROUP BY flat ORDER BY flat",
++        " WHERE state = 'booked' AND substr(day, 1, 7) = ? GROUP BY flat ORDER BY times DESC, flat LIMIT 20",
+         (name,),
+     ).fetchall()
+diff --git a/tests/test_bookings.py b/tests/test_bookings.py
+index e75c050..a6b18e7 100644
+--- a/tests/test_bookings.py
++++ b/tests/test_bookings.py
+@@ -66,6 +66,11 @@ class Look(House):
+         self.assertEqual(self.state(5, "2026-03-05"), "free")
+         self.assertEqual(self.state(5, "2026-03-02"), "past")
+ 
++    def test_the_list_of_the_month_begins_with_the_flat_that_washed_most(self):
++        for flat, day in ((3, 1), (5, 2), (5, 3)):
++            self.db.execute("INSERT INTO bookings (flat, day, slot, made_at) VALUES (?, ?, 1, '')", (flat, f"2026-03-0{day}"))
++        self.assertEqual([tuple(row) for row in bookings.month(self.db, "2026-03")], [(5, 2), (3, 1)])
++
+     def test_the_list_of_the_month_leaves_out_what_was_cancelled(self):
+         self.book(3, "2026-03-04")
+         bookings.cancel(self.db, 3, self.book(3, "2026-03-05"), MONDAY)
