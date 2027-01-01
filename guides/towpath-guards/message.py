@@ -13,11 +13,19 @@ The text is yours, and what has one right answer is the program's: the files, th
 conversation. It refuses a text that lacks something, and says what to do. --show prints the message and sends nothing.
 --file, as often as you like, sends one more file along, such as a picture. With `plan` the first one that is a text in
 Markdown takes the place of plan.md. --kind is the kind of work that this is, where the settings list some.
+
+A part of a large work and its main thread use the same command. A yes to a part brings nothing out, so there is no button.
+Where a part asks through the main agent, its text goes there, with the command that sends it. In the main thread, `result`
+is about the whole, and has the button of `parts.py button`. A part that decides by itself asks only what `ask` in its
+settings names, and its question begins with that name, such as `security: ...`.
 """
+import contextlib
 import hashlib
+import io
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -34,6 +42,19 @@ from repo import Stop  # noqa: E402
 
 KINDS = ("plan", "result", "again", "questions", "news")
 LIMIT = 300   # words, without the questions and what the program adds
+PATTERN = """A question has this form, with one decision in it:
+
+:::question
+<the question>
+
+<what happens today, and what the answer changes>
+
+- [ ] <a few words> — <what it leads to>
+- [ ] <a few words> — <what it leads to>
+
+Recommended: <the few words of one choice, and nothing more>
+Why: <the reason>
+:::"""
 BLOCK = re.compile(r"^:::([\w-]+)[^\n]*\n(.*?)^:::[ \t]*$", re.S | re.M)
 
 
@@ -50,15 +71,17 @@ def check_question(kind, text):
     labels = choices(text)
     if kind == "question-text" or sorted(labels) == sorted(archive.CARD):   # one wants words in answer, the other is the card of the end
         return
+    wanted, wrong = re.search(r"^Recommended:[ \t]*(\S.*)$", text, re.M), []
     if len(labels) < 2:
-        raise Stop(f"{where} has fewer than two choices. Write each one as `- [ ] <a few words> — <what it leads to>`")
-    wanted = re.search(r"^Recommended:[ \t]*(\S.*)$", text, re.M)
+        wrong.append("has fewer than two choices")
     if not wanted:
-        raise Stop(f"{where} has no line `Recommended: <one of the choices>`")
-    if wanted[1].strip() not in labels:
-        raise Stop(f"{where} recommends \"{wanted[1].strip()}\", and no choice has these words. Copy the words of a choice up to its dash: {' / '.join(labels)}")
+        wrong.append("has no line `Recommended: <one of the choices>`")
+    elif labels and wanted[1].strip() not in labels:
+        wrong.append(f"recommends \"{wanted[1].strip()}\", and no choice has these words. Copy the words of a choice up to its dash: {' / '.join(labels)}")
     if not re.search(r"^Why:[ \t]*\S", text, re.M):
-        raise Stop(f"{where} does not say the reason for what you recommend. Add a line `Why: <the reason>`")
+        wrong.append("does not say the reason for what you recommend, in a line `Why:`")
+    if wrong:   # all at once and with the pattern: a small model else repairs one and sends the next
+        raise Stop(f"{where} {'. It '.join(wrong)}\n\n{PATTERN}")
 
 
 def check(kind, text):
@@ -93,16 +116,29 @@ class Talk:
             raise Stop(f"{self.file} cannot be read: {e.strerror}") from e
         self.head = self.text.split("\n## ", 1)[0]
         self.name = self.field("Name")
-        found = re.search(r"\bmsg_\w+", self.field("Messages") or "")
-        self.id = found and found[0]
+        self.part, self.main = None, None   # the number of the part, and the folder of its main thread
+        beside = thread.at / "part-of.md"   # of a thread that was there before it became a part. What it says counts
+        for text in [beside.read_text() if beside.exists() else "", self.head]:
+            if not self.part and (found := re.search(r"\*\*Part of:\*\*[ \t]*part (\d+) of the main thread `?(/[^`\n]*?)`?(?:\. |\.?$)", text, re.M)):
+                self.part, self.main = int(found[1]), Path(found[2])
+        named = [re.search(r"\*\*Messages:\*\*[^\n]*?\b(msg_\w+)", text) for text in ([beside.read_text()] if beside.exists() else []) + [self.head]]
+        self.id = next((found[1] for found in named if found), None)
+        if self.part and not self.id:
+            self.id = Talk(repo.Thread(".", str(self.main))).id
+            if not self.id:
+                raise Stop(f"the head of {self.main}/journal.md names no conversation, and the parts ask there")
+        branch = [re.search(r"\*\*Branch:\*\*[ \t]*`?([^\s`,·]+)", text) for text in ([beside.read_text()] if beside.exists() else []) + [self.head]]
+        self.branch = next((found[1] for found in branch if found), "HEAD")
+        kept = thread.at / "parts.json"
+        self.leads = kept.exists() and bool(json.loads(kept.read_text()).get("parts"))
 
     def field(self, name):
         found = re.search(rf"\*\*{name}:\*\*[ \t]*(.*?)(?= · \*\*|$)", self.head, re.M)
         return found and found[1].strip()
 
-    def note(self, kind, message, conversation, version):
+    def note(self, kind, message, conversation, versions):
         """Writes down what went out. Programs look for the last line of a thread that is closed, so that one stays the last"""
-        line = f"**Sent {time.strftime('%Y-%m-%d %H:%M')}:** `{kind}`, {message}" + (f", version `{version}`" if version else "")
+        line = f"**Sent {time.strftime('%Y-%m-%d %H:%M')}:** `{kind}`, {message}" + (f", version {' and '.join(f'`{v}`' for v in versions)}" if versions else "")
         text = self.text
         if not self.id:
             to = f"**Messages:** Plannotator Inbox, {conversation}"
@@ -174,6 +210,21 @@ def button(says, command):
     return f":::run\n{says}\n\n```sh\n{command}\n```\n:::"
 
 
+def the_whole(talk):
+    """Of a main thread: the versions that were checked together, the button for what the person ships, and whether the agent ships some"""
+    import parts   # noqa: PLC0415  only here, because it takes the lock of the list
+    thread = parts.Thread(str(talk.thread.at))
+    thread.only_main()
+    with contextlib.redirect_stdout(io.StringIO()) as said:
+        left = parts.bring_out(thread, ship=False)
+    if not left or not left.button and not left.agent:
+        raise Stop("nothing is left to bring out. " + said.getvalue().strip())
+    top = Path(thread.project).expanduser().resolve() / ".towpath" / thread.folder.name / "whole"
+    laid = [repo.git(at, "rev-parse", "HEAD") for at in sorted(top.glob("*")) if (at / ".git").exists()]
+    act = left.button and button(f"Bring out part {parts.said(left.person)}\nAs they were checked together. It stops at the first one that is refused.", left.button)
+    return list(left.versions.values()), laid, act, left.agent
+
+
 def last_act(talk, values, folder):
     """The versions that would go out, and the button that brings them out"""
     back = "The way back is one more commit that undoes it."
@@ -204,23 +255,44 @@ Why: {why}
 :::"""
 
 
+RIGHT = """:::question
+Is the result of part {n} right?
+
+{what}
+
+- [ ] It is right
+- [ ] Not yet
+
+Recommended: It is right
+Why: nothing that is known speaks against it. What is not checked stands above.
+:::"""
+
+
 def result(kind, talk, values, folder, asked):
-    """What goes along with a result: the files, the one that gets Approve, what stands below the text, and the version"""
-    versions, act = last_act(talk, values, folder)
-    there = documents(talk.thread) if values["ship.review"] == "guided" else []
-    fits = [d for d in there if all(any(v.startswith(own) for v in versions) for own in d[2])]
+    """What goes along with a result: the files, the one that gets Approve, what stands below the text, and the versions"""
+    person, laid = values["ship.shipped_by"] == "person" and not talk.part, []
+    if talk.leads:
+        versions, laid, act, agent = the_whole(talk)
+        person = not agent
+    elif talk.part and values["ship.way"] == "push":   # nothing of it is pushed by this yes
+        versions, act = [repo.git(folder, "rev-parse", "--verify", f"{talk.branch}^{{commit}}")], ""
+    else:
+        versions, act = last_act(talk, values, folder)
+    there = documents(talk.thread) if talk.leads or values["ship.review"] == "guided" else []
+    fits = [d for d in there if all(any(v.startswith(own) for v in versions + laid) for own in d[2])]
     if kind == "result" and (old := [d for d in there if d not in fits]):
         raise Stop(f"{old[0][1].name} shows the code of {old[0][2][0]}, and {versions[0][:12]} would go out. Run real_lines.py again for this version. When line numbers moved, correct the draft first")
     files = [str(file) for _, file, _ in fits]
     risks = next((str(file) for name, file, _ in fits if name == "Risks"), None)
-    person = values["ship.shipped_by"] == "person"
-    if asked and (person or risks):
+    if asked and (person or risks or talk.part):
         raise Stop("a question stands beside the yes to the result, and then nobody knows what their answer means. Send it alone first, with `questions`, and send the result when it is settled")
     if person:
         return files, None, act, versions
     if risks:
         return files, risks, "", versions
-    ask = ASK.format(what=f"Version {versions[0][:12]} is ready, and I bring it out when you say so.", why="nothing that is known speaks against it. What is not checked stands above.")
+    if talk.part:
+        return files, None, RIGHT.format(n=talk.part, what=f"It is version {versions[0][:12]}. Nothing goes out by your yes: all parts go out together, after a check of the whole."), versions
+    ask = ASK.format(what=f"{'The whole' if talk.leads else f'Version {versions[0][:12]}'} is ready, and I bring it out when you say so." + (" A button for the rest comes after that." if talk.leads and act else ""), why="nothing that is known speaks against it. What is not checked stands above.")
     return files, None, "" if asked else ask, versions
 
 
@@ -251,6 +323,33 @@ def send(fields):
         return said["message_id"], said["thread_id"]
     except (ValueError, KeyError, TypeError) as e:
         raise Stop(f"the Plannotator Inbox gave an answer that cannot be read: {said}") from e
+
+
+def by_part(talk, kind, again, asked, change):
+    """For a part: what it tells the main agent, and whether the person hears it from the part itself"""
+    import parts   # noqa: PLC0415  as above
+    thread = parts.Thread(str(talk.main))
+    itself = thread.questions(talk.part) == "parts"
+    if not itself:
+        talk.id = thread.inbox   # also in a work from before, where a part has a conversation that nobody reads then
+    if thread.me == "main":   # the main agent sends it for the part
+        return None, True
+    if thread.me != str(talk.part):
+        raise Stop(f"you are the agent of part {thread.me}, and this is the thread of part {talk.part}")
+    first = next((row.strip() for row in asked[0][1].splitlines() if row.strip()), "") if asked else ""
+    what = {"plan": "PLAN", "result": "RESULT", "again": "RESULT"}.get(kind) or first
+    if kind == "news" and not asked:
+        what = None
+    how = parts.decides(thread, talk.part)
+    if how and not change:   # an OpenSpec change that the person wants to approve goes to them all the same
+        may = list(dict.fromkeys([*parts.own_way(thread, talk.part)[0]["ask"], *(["decided"] if how == "design" else [])]))
+        if kind in ("plan", "result", "again"):
+            raise Stop("you decide by yourself, so nobody is asked about a plan or a result. " + ("Say PLANNED: <path of plan.md> to the main agent" if kind == "plan" else "Note the version as verified, and say READY to the main agent"))
+        if what and not re.match(rf"({'|'.join(may) or '$^'})\b", what):
+            raise Stop(f"you decide by yourself, and the person hears only critical decisions. When it is one, the question begins with its name, such as `security: ...`: {', '.join(may) or 'there is none'}. Else decide it, and name it in reports/summary.md")
+    if not itself:
+        what = f"{what or 'news for the person'}. Look at the text, then send it with {again}"
+    return (lambda: parts.tell(thread, "main", f"ASK: {what}")) if what else None, itself
 
 
 def main(words):
@@ -291,25 +390,40 @@ def main(words):
         plan = next((f for f in more if f.suffix == ".md"), talk.thread.at / "plan.md")
         if not plan.exists():
             raise Stop(f"there is no {plan}")
-        files, approve = [str(plan)], str(plan) if values["autonomy"] != "full" else None   # there nobody waits for a yes
+        files, approve = [str(plan)], str(plan) if values["autonomy"] != "full" or talk.part else None   # there nobody waits for a yes, but for the plan of a part
     elif kind in ("result", "again"):
         files, approve, below, versions = result(kind, talk, values, folder, asked)
     files += [str(f) for f in more if str(f) not in files]
     if not talk.id and not talk.name:
         raise Stop(f"the head of {talk.file} has no `**Name:**`, and the conversation begins with it")
 
+    tell, itself = None, True
+    if talk.part:
+        if not re.match(rf"\W*Part {talk.part}\b", text):
+            text = f"**Part {talk.part}:**" + ("\n\n" if text.startswith(":::") else " ") + text   # a block begins a line
+        again = shlex.join([os.path.realpath(__file__), kind, "--thread", str(talk.thread.at), *(w for f in more for w in ("--file", str(f))), *(["--kind", work] if "--kind" in named else []), str(Path(file).resolve())])
+        tell, itself = by_part(talk, kind, again, asked, kind == "plan" and plan.name != "plan.md" and values["build.openspec"] == "approve")
     body = f"{text}\n\n{below}".strip() + "\n"
     fields = {"body": body} | ({"reply_to": talk.id} if talk.id else {"subject": talk.name, "project_path": str(repo.main_folder(folder))}) | ({"attachments": files} if files else {}) | ({"approval": approve} if approve else {})
     yes = f"Approve on {Path(approve).name}" if approve else "the button" if ":::run" in below else "a question" if asked or below else "none, it asks for nothing"
     if show:
         print(f"Not sent, only shown. Kind: {kind}. Conversation: {talk.id or 'a new one, ' + talk.name}\nFiles: {', '.join(files) or 'none'}\nThe place for their answer: {yes}\n\n{body}")
         return
+    if not itself:
+        tell()
+        print("The person did not get it yet: you ask through the main agent, and it has the command that sends this. Their answer comes back through it. Write into the journal what you wait for, and end your turn.")
+        return
     # The same message twice, as after an answer that got lost, is one message.
     key = hashlib.sha256(json.dumps([str(talk.thread.at), fields, [hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in files], versions]).encode()).hexdigest()[:32]
     message, conversation = send(fields | {"idempotency_key": f"towpath-{key}"})
     if f"{message}" not in talk.text:
-        talk.note(kind, message, conversation, versions[0] if versions else None)
+        talk.note(kind, message, conversation, versions)
     print(f"Sent: {message}. Files: {', '.join(Path(f).name for f in files) or 'none'}. The place for their answer: {yes}")
+    try:
+        if tell:
+            tell()
+    except (Stop, subprocess.TimeoutExpired) as e:
+        print(f"The person has it. But the main agent does not know that you wait: {e}. Say it again with parts.py tell main")
     print("Now write into the journal what you wait for, in the line `**Next:**`, and end your turn. Their reply starts the next one." if yes != "none, it asks for nothing" else "It asks for nothing, so go on.")
 
 

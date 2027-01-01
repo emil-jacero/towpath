@@ -38,7 +38,7 @@ You settle the high level, and see the work again when the whole is ready.
 - **One press starts it.** The main thread sends a card: each part, what its repo says today, what the part may do afterwards, and what you are still asked about. In a repo with several kinds of work it holds for the kind that the card names. The press covers the parts on that card and no other. A part that comes later needs its own. Where the file of a repo gives this freedom already, no press is needed.
 - **It covers your yes to OpenSpec changes too.** Where a repo says `openspec = "approve"`, the card has a line for it, and such a part writes its changes without waiting for you. Where the repo does not ask for it and you wanted it for that one part, it stays, and the card says that.
 - **You hear from such a part only about [critical decisions](configuration.md#how-far-the-agent-goes-kind)** that `ask` names, such as security or money. Everything else it decides, and writes down.
-- **You review it with the whole.** The summary at the end names what the parts decided and a user would notice. Where the repo wants a guided review, there is one over all repos of these parts, or one each for code, tests and docs when there is much to see. Your yes or your press is the first one for them, and nothing goes out before it.
+- **You review it with the whole.** The summary at the end names what the parts decided and a user would notice. Where the repo wants the documents of the review, there is one "Risks" and one "How it works" over all repos of these parts. The parts that you approved are not shown again. Your yes or your press is the first one for them, and nothing goes out before it.
 - **For less freedom,** say which decisions should still come to you, or `design` in place of `full`: then also what changes the plan of the whole.
 - **To take it back,** tell the main agent. That needs no press, and the part asks you from then on.
 
@@ -58,7 +58,7 @@ Name them in your idea, such as `/towpath-idea Lead the threads step-files and g
 
 A small program, the watcher, compares the list with what the agents do. When an agent stands still while its part is at work by the list, it tells the main agent within two minutes. An agent whose helper is at work does not count as standing still. The watcher does the same when a part waits for you and nothing is open for you any more, and when only the main agent can go on and does not. The part goes on from its files, with the same agent or a new one. When the main agent does not help either, the watcher writes to you, once.
 
-**A guided review is open for you** until it has your verdict, you pressed the button in its message, or a newer round of it is there. A verdict on one of several leaves the others open, and so does anything else that you write.
+**What waits for you:** a question, a document with Approve, or a button. Works that began before January 2027 can also have a guided review. It is open for you until it has your verdict, you pressed the button in its message, or a newer round of it is there. A verdict on one of several leaves the others open, and so does anything else that you write.
 
 **After you closed the terminal of the main agent,** or the next day, type `/towpath-lead <name of the thread>` in a new session in the folder of the workspace. It goes on from the list.
 

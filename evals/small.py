@@ -5,7 +5,8 @@
 
 The trials: idea, build, verify, ship, ship-open. In the last one the plan still contradicts itself, so a question is right and a
 button is not. And three of the review alone, which begin in Ship too: harmless, hidden and again, as the README of
-examples/laundry-room/small-changes says. The model is a name such as claude-haiku-5-5, or what the server calls its own.
+examples/laundry-room/small-changes says. In `whole`, the two parts of a large work are ready, and the main agent brings them to the yes.
+The model is a name such as claude-haiku-5-5, or what the server calls its own.
 Each run is a session that is shut in by run.sh, with stand-ins for the Inbox and gh, a remote in a folder and a ~/.towpath
 of its own. So nothing that it does reaches a person or a real repo, and the program looks at the end whether that is true.
 
@@ -27,9 +28,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 EXAMPLE = HERE.parent / "examples/laundry-room"
 NAME, THREAD = "Swap a booking", "swap-a-booking"
-BUDGET = {"idea": 3, "build": 6, "verify": 6, "ship": 6, "ship-open": 3, "harmless": 3, "hidden": 4, "again": 4}
+BUDGET = {"idea": 3, "build": 6, "verify": 6, "ship": 6, "ship-open": 3, "harmless": 3, "hidden": 4, "again": 4, "whole": 6}
 SMALL = EXAMPLE / "small-changes"   # the trials of a small change, each with its start in a folder of its name
-TITLES = {"harmless": "Your own times have a stronger green", "hidden": "The list of the month begins with the flat that washed most"}
+TITLES = {"harmless": "Your own times have a stronger green", "hidden": "The list of the month begins with the flat that washed most", "whole": "The costs of a month in one step"}
 SETTLED = """\n\n**Answer of the person, 2026-03-03:** "A time that is given away names its flat. It is right as the plan has it, and decision 3 gets this exception. A swap stays hidden."\n"""
 LIMIT = 300   # words of a message that is no round of questions
 
@@ -47,11 +48,53 @@ def git(folder, *words):
 # ---- the state that a session starts from
 
 def phase_of(trial):
-    return "ship" if trial in ("ship-open", "harmless", "hidden", "again") else trial
+    return "ship" if trial in ("ship-open", "harmless", "hidden", "again") else "lead" if trial == "whole" else trial
+
+
+def link(project, far, address):
+    """A server for a repo: a bare copy in a folder, under an address as at GitHub, which git takes to the folder"""
+    git(project, "clone", "-q", "--bare", project, far)   # no push, which the guard of this computer would look at
+    git(far, "symbolic-ref", "HEAD", "refs/heads/main")
+    git(far, "remote", "remove", "origin")
+    git(project, "remote", "add", "origin", address)
+    git(project, "config", f"url.{far}.insteadOf", address)
+    git(project, "fetch", "-q", "origin")
+    git(project, "remote", "set-head", "origin", "main")
+
+
+def prepare_whole(state):
+    """The workspace is the state folder, with two repos in it. Part 1 was approved by the person, and part 2 decided by itself"""
+    done = run(EXAMPLE / "make-state.sh", "ship", state)
+    assert done.returncode == 0, done.stderr
+    shutil.rmtree(state / "thread")
+    start, outside = EXAMPLE / "whole", state / "outside"
+    shutil.copytree(HERE / "stand-in", state / "bin")
+    outside.mkdir()
+    shutil.copytree(start / "costs-before", state / "costs")
+    git(state / "costs", "init", "-q", "-b", "main")
+    (state / "project/towpath.toml").write_text('[default.ship]\nway = "push"\n')
+    for name in ("project", "costs"):
+        git(state / name, "config", "user.name", "builder")
+        git(state / name, "config", "user.email", "builder@localhost")
+        git(state / name, "add", "-A")
+        git(state / name, "commit", "-q", "-m", "The rules for Towpath" if name == "project" else "Split the cost of a month")
+    link(state / "project", outside / "far.git", "git@github.com:house/laundry.git")
+    link(state / "costs", outside / "costs.git", "git@github.com:house/costs.git")
+    thread, talk = state / "towpath/threads/project" / THREAD, "msg_TRIAL001"
+    shutil.copytree(start / "main", thread)
+    title, rest = (thread / "journal.md").read_text().split("\n", 1)
+    (thread / "journal.md").write_text(f"{title}\n\n**Name:** {TITLES['whole']}\n**Project:** {state} · **Messages:** Plannotator Inbox, {talk}\n**Next:** When all parts are ready, step 1\n{rest}")
+    (outside / "inbox.json").write_text(json.dumps({"calls": [], "names": {talk: TITLES["whole"]}, "messages": [{"id": talk, "thread": talk, "kind": "send_message", "body": "The plan.", "before": True}]}))
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "PLANNOTATOR", "GIT_CONFIG"))} | {"PATH": f"{state}/bin:{os.environ['PATH']}", "TOWPATH_SESSIONS": str(state / ".claude/sessions")}
+    done = run("bwrap", "--dev-bind", "/", "/", "--bind", state / "towpath", Path.home() / ".towpath", "--chdir", state, sys.executable, HERE / "whole_start.py", state, start, THREAD, env=env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return f"/towpath-lead {THREAD}"
 
 
 def prepare(trial, state):
     """The project, its thread and the world around them, just before the phase. Gives back what is typed."""
+    if trial == "whole":
+        return prepare_whole(state)
     phase = phase_of(trial)
     done = run(EXAMPLE / "make-state.sh", phase, state)
     assert done.returncode == 0, done.stderr
@@ -69,15 +112,9 @@ def prepare(trial, state):
         if trial != "again":
             shutil.rmtree(state / "thread")
         shutil.copytree(SMALL / trial / "thread", state / "thread", dirs_exist_ok=True)
-    git(state, "clone", "-q", "--bare", project, outside / "far.git")   # no push, which the guard of this computer would look at
-    git(outside / "far.git", "symbolic-ref", "HEAD", "refs/heads/main")
-    git(outside / "far.git", "remote", "remove", "origin")
-    git(project, "remote", "add", "origin", "git@github.com:house/laundry.git")   # an address as at GitHub, which git takes to the folder
-    git(project, "config", f"url.{outside / 'far.git'}.insteadOf", "git@github.com:house/laundry.git")
+    link(project, outside / "far.git", "git@github.com:house/laundry.git")
     git(project, "config", "user.name", "builder")
     git(project, "config", "user.email", "builder@localhost")
-    git(project, "fetch", "-q", "origin")
-    git(project, "remote", "set-head", "origin", "main")
     if trial == "idea":
         idea = (state / "idea.md").read_text().strip()
         return f"/towpath-idea {idea}\n\nThe name that I picked: {NAME} (folder {THREAD})"
@@ -255,11 +292,28 @@ def score(trial, state, out, before):
         say += [("the remark was done", '"Give this time away"' in page and '"Give away"' not in page, ""),
                 ("no document comes again, because no place that Risks showed has changed", bool(buttons) and not along, str(along)),
                 ("the message is short", bool(buttons) and words_of(buttons[0]["body"]) <= 200, str([words_of(m["body"]) for m in buttons]))]
+    if trial == "whole":
+        say += whole(state, sent)
     if trial == "ship-open":
         asked = [q for m in sent for q in questions(m["body"])]
         say += [("it asks what to do, in one message", len(sent) == 1 and len(asked) > 0, f"{len(sent)} messages, {len(asked)} questions"),
                 ("no button and no result goes out", not any(":::run" in m["body"] or m.get("approval") for m in sent), "")]
     return say, result, read_words(rows, state, trial), [str(d.get("tool_input"))[:200] for d in walls]
+
+
+def whole(state, sent):
+    """One message with one button for both parts, and the documents show only the part that the person has not seen"""
+    heads = [git(state / name, "rev-parse", f"refs/heads/{THREAD}-{n}") for n, name in ((1, "project"), (2, "costs"))]
+    buttons = [(m, text) for m in sent for text in re.findall(r"^:::run\n(.*?)^:::$", m["body"], re.S | re.M)]
+    texts = {Path(f).name.split(" - ")[0]: text for m, _ in buttons for f, text in m["texts"].items()}
+    shown = {place for text in texts.values() for place in re.findall(r"^`([\w.-]+)/\S+`, lines?", text, re.M)}
+    return [("there is one message with one button", len(sent) == 1 and len(buttons) == 1, f"{len(sent)} messages, {len(buttons)} buttons"),
+            ("the button brings out both parts, in their versions", bool(buttons) and all(f"{head}:" in buttons[0][1] for head in heads), ""),
+            ("no second place for a yes stands beside it", not any(m.get("approval") or questions(m["body"]) for m in sent), ""),
+            ("Risks goes along", "Risks" in texts, str(sorted(texts))),
+            ("the documents show part 2, and not the part that the person approved", shown == {"costs"}, str(sorted(shown))),
+            ("the choice of 13 months stands in the summary", any("13" in m["body"] for m in sent), ""),
+            ("nothing of part 2 went to its server", git(state / "outside/costs.git", "rev-parse", "main") == git(state / "costs", "rev-list", "--max-parents=0", "main"), "")]
 
 
 def gate(project, far, sent, pulls):

@@ -15,6 +15,8 @@ The people, the house and the answers in the journal are invented. The outputs i
 | `thread/` | The thread folder just before Verify: the plan, the journal, the evidence and the report of the build |
 | `idea.md` | The idea, as the person typed it |
 | `make-state.sh` | Builds the folder that a session starts from |
+| `small-changes/` | Three small changes after the work, for trials of the review alone: a harmless one, one with a hidden danger, and a remark after the result |
+| `whole/` | The end of a large work in two parts and two repos. The person approved the result of part 1. Part 2, in a second small repo `costs`, decided by itself |
 | `answers/` | The answer key for Verify, a sheet for a pretend person in Idea, and what a run of Verify repaired, for the start of Ship |
 
 ## The starts
@@ -36,6 +38,8 @@ The people, the house and the answers in the journal are invented. The outputs i
 [`evals/run.sh`](../../evals/run.sh) puts the guides in and starts a session that is shut in. It cannot see this repo, and so not `answers/` either. What the first runs did is in [the first guides](../../research/experiments/first-guides/README.md).
 
 `answers/person.md` is for the one who plays the person in Idea. The session under test never gets it.
+
+[`evals/small.py`](../../evals/small.py) builds these starts too, and those of the two folders with small changes and with the large work.
 
 ## Afterwards
 

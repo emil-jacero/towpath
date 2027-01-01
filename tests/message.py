@@ -338,11 +338,13 @@ def bad_questions():
     """a question without two choices, a recommendation or its reason is refused, also when it is the second one"""
     w = World("bad-questions")
     one_choice = re.sub(r"- \[ \] Everybody.*?\n\n", "\n", QUESTION, flags=re.S)
-    for bad, says in ((one_choice, "choice"), (QUESTION.replace("Recommended: One flat\n", ""), "recommend"), (QUESTION.replace("Why: most people know who needs it.\n", ""), "why|reason"), (QUESTION.replace("most people know who needs it.", ""), "why|reason")):
+    for bad, says in ((one_choice, "fewer than two"), (QUESTION.replace("Recommended: One flat\n", ""), "no line .Recommended"), (QUESTION.replace("Why: most people know who needs it.\n", ""), "does not say the reason"), (QUESTION.replace("most people know who needs it.", ""), "does not say the reason")):
         assert bad != QUESTION
         for text in (bad, QUESTION + "\n" + bad):
             w.refuse("questions", text, says)
-    w.refuse("news", one_choice, "choice")
+    w.refuse("news", one_choice, "fewer than two")
+    # all faults at once, with the form that it wants
+    w.refuse("questions", ":::question\nWhat now?\n\n- [ ] One\n\nRecommended: One, because it is easy\n:::\n", r"(?s)fewer than two.*no choice has these words.*does not say the reason.*:::question\n<the question>")
 
 
 def not_pushed():

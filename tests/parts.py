@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Tries the list of the parts, as the agent of a main thread uses it.   python3 tests/parts.py [name of a job ...]
 
+`WAIT=4` before it makes each wait four times as long, for a computer that is busy with other work. The quiet time of the watcher
+grows with it: when one round takes longer than that, the watcher believes that the computer slept, and never says a word.
+
 The jobs `agy_...` try the parts that agy does, with stand-ins for agy and for systemd.
 
 Every call runs in a throwaway home folder, with a stand-in for Plannotator. It keeps the checklist that it is given, and
@@ -27,6 +30,8 @@ from types import SimpleNamespace
 sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
 PROGRAM = REPO / "guides/towpath-guards/parts.py"
+WAIT = float(os.environ.get("WAIT", 1))
+WATCH = " ".join(f"{seconds * WAIT:g}" for seconds in (0.1, 0.5, 2))   # the watcher looks, calls an agent quiet, and waits for one that it woke
 sys.path.insert(0, str(PROGRAM.parent))
 import parts as program  # noqa: E402
 
@@ -93,7 +98,8 @@ elif a[:2] == ["call", "send_message"]:
         now.setdefault("cards", []).append(card)
         answer({"message_id": card["id"]})
     else:
-        answer({"ok": True})
+        now["said"][-1]["id"] = id = f"msg_said{len(now['said'])}"
+        answer({"ok": True, "message_id": id, "thread_id": given.get("reply_to") or id})
 elif a[:2] == ["call", "resolve_message"]:
     now["open"].pop(json.loads(a[2])["message_id"])
     answer({"ok": True})
@@ -302,13 +308,16 @@ class Try:
         (self.home / "text.md").write_text(text)
         self.list, self.session = self.folder / "parts.md", "s-main"
 
+    def env(self):
+        env = {"PATH": f"{self.home / 'bin'}:{os.environ['PATH']}", "HOME": str(self.home), "GIT_CONFIG_GLOBAL": str(self.home / "gitconfig"), "TOWPATH_WATCH": WATCH}
+        if self.session:
+            env |= {"CLAUDE_CODE_SESSION_ID": self.session, "PLANNOTATOR_SESSION_TAG": f"claude-code:{self.session}", "PLANNOTATOR_SESSION_PROJECT": "x"}
+        return {k: v for k, v in (env | self.more).items() if k not in self.unset}
+
     def call(self, *words, at=None):
         if words[0] == "make" and len(words) == 2:
             words = (*words, "approved=msg_yes")
-        env = {"PATH": f"{self.home / 'bin'}:{os.environ['PATH']}", "HOME": str(self.home), "GIT_CONFIG_GLOBAL": str(self.home / "gitconfig"), "TOWPATH_WATCH": "0.1 0.5 2"}
-        if self.session:
-            env |= {"CLAUDE_CODE_SESSION_ID": self.session, "PLANNOTATOR_SESSION_TAG": f"claude-code:{self.session}", "PLANNOTATOR_SESSION_PROJECT": "x"}
-        done = subprocess.run([PROGRAM, "--thread", "greetings", *words], cwd=at or self.home, env={k: v for k, v in (env | self.more).items() if k not in self.unset}, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        done = subprocess.run([PROGRAM, "--thread", "greetings", *words], cwd=at or self.home, env=self.env(), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
         kept = self.folder / "parts.json"
         if words[0] == "make" and not self.own and kept.exists():   # as a work looks that began before Towpath started the agents
             kept.write_text(json.dumps({k: v for k, v in json.loads(kept.read_text()).items() if k != "way"}))
@@ -411,6 +420,7 @@ class Try:
         return sh(self.home, f"git -C {name}.git show HEAD:work 2> /dev/null || true")
 
     def until(self, name, true, seconds=60):
+        seconds *= WAIT
         for _ in range(int(seconds * 10)):
             if true():
                 return
@@ -1071,7 +1081,9 @@ def by_themselves():
     t.no("before the rest, without a yes", "out", "1", "why=the plan says so", says="the person has seen nothing of it")
     t.no("before the rest, with a yes from before it was ready", "out", "1", "why=the plan says so", "approved=msg_early", says="msg_early is older")
     t.ok("before the rest", "out", "1", "why=the plan says so", "approved=msg_yes", says=["Part 1 is out"])
-    t.ok("check", "check", says=["The person has seen nothing of part 2", "greetings-2/reports/summary.md"])
+    said = t.ok("check", "check", says=["The person has seen nothing of part 2", "greetings-2/reports/summary.md"])
+    if wanted(said) != (set(), {}):   # its repo wants no such review, and the part of the one that does is out
+        wrong.append(f"documents are wanted for {wanted(said)}: {said}")
     t.ok("the button looks only", "button", says=["is brought out by you"])
     t.no("without a yes", "out", says="with the yes of the person")
     t.no("with a yes from before the check", "out", "approved=msg_early", says="older than the check")
@@ -1079,7 +1091,10 @@ def by_themselves():
 
     t = ready({"greeter": '[default]\nautonomy = "full"\n', "page": '[default]\nautonomy = "full"\n'}, verified=(1, 2, 4))
     t.ok("the files allow it", "alone", "1,2,4", steps=False)
-    said = t.ok("check", "check", says=["part 1, 2 and 4", "wants a guided review", "evidence/whole.patch"])
+    said = t.ok("check", "check", says=["part 1, 2 and 4"])
+    ns, repos = wanted(said)
+    if ns != {1, 2, 4} or set(repos) != {"greeter", "page"} or "guided review" in said:
+        wrong.append(f"the documents of the whole are wanted for part {ns}, with the repos {repos}: {said}")
     patch = (t.folder / "evidence/whole.patch").read_text()
     if "+++ b/greeter/work\n@@ -0,0 +1 @@\n+part 1\n" not in patch or "+++ b/page/work\n@@ -0,0 +1,2 @@\n+part 2\n+part 4\n" not in patch or "bot" in patch:
         wrong.append(f"the patch of what the person has not seen: {patch}")
@@ -1658,7 +1673,7 @@ def own_watcher():
     more({"id": "msg_ask", "author": {"kind": "agent", "session": None}, "body": "", "created_at": "2099-01-01T00:00:00Z", "questions": [{"prompt": "May part 2 run this command? (question 1)", "state": "open"}]})
     t.claude(c2={"status": "waiting"})
     t.ok("look", "look", says=["agent: waits for the person, who is asked for a permission in the main thread"])
-    time.sleep(1.5)
+    time.sleep(1.5 * WAIT)
     if said():
         wrong.append(f"parts that work or wait for the person are called quiet: {said()}")
     more()
@@ -1686,7 +1701,7 @@ def own_watcher():
     more(ask, answer | {"delivery": {"state": "delivered", "session": "own-1"}})
     t.until("the main agent hears what the person said to a part", lambda: said("msg_direct", "gave it to the agent of part 1"))
     t.claude(c1={"status": None})
-    time.sleep(0.6)
+    time.sleep(0.6 * WAIT)
     if t.claude()["c1"]["times"] != 2:
         wrong.append("a part is started for an answer that it has")
     # nobody gets the answer: its agent was replaced, or its part is finished
@@ -1700,7 +1715,7 @@ def own_watcher():
     more(ask | {"author": {"kind": "agent", "session": "own-2"}}, answer | {"id": "msg_finished"})
     t.until("the part is finished", lambda: said("msg_finished", "no agent has got it"))
     more(*[{"id": f"msg_{i}", "author": {"kind": "agent", "session": "s-main"}, "body": "", "created_at": "2099-01-01T00:00:00Z"} for i in range(1)], answer | {"id": "msg_working", "reply_to": "msg_part2"}, ask | {"id": "msg_part2"})
-    time.sleep(1.5)
+    time.sleep(1.5 * WAIT)
     if said("msg_working"):
         wrong.append("the main agent hears of an answer that the part gets when it has done what it does")
     # the watcher was away while the person answered
@@ -1709,7 +1724,7 @@ def own_watcher():
     t.until("it is killed", lambda: not program.watched(t))
     more(ask | {"id": "msg_part3"}, answer | {"id": "msg_away", "reply_to": "msg_part3", "created_at": program.datetime.now().astimezone().isoformat(), "delivery": {"state": "delivered", "session": "own-1"}},
          answer | {"delivery": {"state": "delivered", "session": "own-1"}})
-    time.sleep(1.1)
+    time.sleep(1.1 * WAIT)
     before = len(gap("msg_direct"))
     t.ok("the next call starts one", "look")
     t.until("the main agent hears of what came meanwhile", lambda: gap("msg_away"))
@@ -1724,7 +1739,7 @@ def own_watcher():
     card = {"id": "msg_card", "author": {"kind": "agent", "session": None}, "body": "", "created_at": "2099-01-01T00:00:00Z", "questions": [{"prompt": "May part 3 run this command? (question 9)", "state": "open"}]}
     closed = lambda: [x for x in t.inbox()["said"] if "msg_card" in json.dumps(x)]
     more(card)
-    time.sleep(1)
+    time.sleep(1 * WAIT)
     if closed():
         wrong.append("the card of a part that runs is taken back")
     t.claude(c3={"status": None, "state": "stopped"})
@@ -1737,7 +1752,7 @@ def own_watcher():
     t.claude(c4={"status": "waiting"})
     more(card | question | {"id": "msg_dropped", "created_at": "2026-01-01T00:00:00Z"}, card | question | {"id": "msg_closes"})   # the second one it asks to close its thread
     t.until("the card of a dropped part goes", lambda: [x for x in t.inbox()["said"] if "msg_dropped" in json.dumps(x)])
-    time.sleep(1)
+    time.sleep(1 * WAIT)
     if any("msg_closes" in json.dumps(x) for x in t.inbox()["said"]):
         wrong.append("a part that is dropped cannot close its thread: what it asks for that is taken back")
     t.claude(c4={"status": "idle"})
@@ -1785,7 +1800,7 @@ def own_watcher():
             t.until("it is killed", lambda: not program.watched(t))
         t.ok(f"the old watcher is {how}", "look")
         t.until(f"a new watcher after one that was {how}", lambda: lock.read_text().split()[:1] not in ([], [old]) and program.watched(t))
-        if pace() != ["TOWPATH_WATCH=0.1 0.5 2"]:
+        if pace() != [f"TOWPATH_WATCH={WATCH}"]:
             wrong.append(f"the new watcher has not the pace of the one that was {how}: {pace()}")
     t.unset = set()
     del t.more["COLUMNS"]
@@ -1830,6 +1845,7 @@ def who_waits():
                 "attachments": [{"id": "a", "path": "/p", "needs_approval": True}] if file else []}
     person = lambda text, to, id=None, **more: {"id": id or f"m{next(n)}", "author": {"kind": "person"}, "body": text, "reply_to": to} | more
     old, plan = agent("own-1", "**Part 1:** which language?", "open", id="old"), agent("own-1", "**Part 1:** my plan", id="plan", file=True)
+    risks, by_main = agent("own-1", "**Part 1:** it is done.", id="risks", file=True), agent("s-main", "**Part 2:** it is done.", id="risks2", file=True)
     for name, said_there, waits in (
             ("its card", [old], {"1"}),
             ("a card of the main agent for it", [agent("s-main", "**Part 2:** yes?", "open")], {"2", "main"}),
@@ -1845,6 +1861,11 @@ def who_waits():
             ("the yes on a file, and a review beside it", [review("code", "x-1: One greeting", session="own-1"), plan, person("", "plan", attachment_verdict={"attachment_id": "a"})], {"1"}),
             ("the yes on a file, and an old card beside it", [old, plan, person("", "plan", attachment_verdict={"attachment_id": "a"})], set()),
             ("the yes on a file, and a review of another part", [review("page", "x-2: The page", session="own-2"), plan, person("", "plan", attachment_verdict={"attachment_id": "a"})], {"2"}),
+            ("the Risks of a part, sent by itself", [risks], {"1"}),
+            ("the Risks of a part, sent by the main agent for it", [by_main], {"2", "main"}),
+            ("the yes on them", [by_main, person("", "risks2", attachment_verdict={"attachment_id": "a"})], set()),
+            ("the yes on them, and a guided review of today that is still open", [review("code", "x-1: One greeting", session="own-1"), by_main, person("", "risks2", attachment_verdict={"attachment_id": "a"})], {"1"}),
+            ("the verdict on that guided review, and the Risks are still open", [review("code", "x-1: One greeting", session="own-1"), by_main, verdict("code")], {"2", "main"}),
             ("a thread that cannot be read", None, set())):
         got = {who for who in ("1", "2", "main") if program.open_for_part(kept, said_there, who)}
         if got != waits:
@@ -1921,7 +1942,7 @@ def reviews_wait(own):
         t.claude(c1={"status": "idle"}) if own else t.agent("lch_1", state="idle")
         t.agent("lch_0", state="idle")
     def silent(name, words):
-        time.sleep(2)   # four times as long as an agent may rest here
+        time.sleep(2 * WAIT)   # four times as long as an agent may rest here
         if heard(words):
             wrong.append(f"{way}, {name}: a false alarm: {heard(words)[0]}")
         return not heard(words)
@@ -1964,23 +1985,23 @@ def rows_leave():
     (t.home / "msg_part3.json").write_text(json.dumps({"extra": [{"id": "msg_x", "author": {"kind": "person"}, "body": "and one more thing"}]}))
     t.ok("out", "set", "1", "state=out")
     t.agent("lch_1", state="idle")
-    time.sleep(1.5)
+    time.sleep(1.5 * WAIT)
     if archived():
         wrong.append("the row of a part left that has not closed its thread")
     t.inbox(helpers={"msg_part1": ["working"]})
     t.close()
-    time.sleep(1.5)
+    time.sleep(1.5 * WAIT)
     if archived():
         wrong.append("the row of a part left whose helper works")
     t.agent("lch_1", state="working")
-    time.sleep(4)   # a round of the watcher that saw it at rest is over by then, also when the computer is busy
+    time.sleep(4 * WAIT)   # a round of the watcher that saw it at rest is over by then, also when the computer is busy
     t.inbox(helpers={})
-    time.sleep(1.5)
+    time.sleep(1.5 * WAIT)
     if archived():
         wrong.append(f"rows of parts that are not finished left: {archived()}")
     for n in "23":
         t.ok("out", "set", n, "state=out")
-    time.sleep(1.5)
+    time.sleep(1.5 * WAIT)
     if archived():
         wrong.append(f"rows of parts that still work left: {archived()}")
     t.agent("lch_1", state="idle")
@@ -1997,7 +2018,7 @@ def rows_leave():
     (t.home / "msg_part2.json").write_text(json.dumps({"unread": False}))
     t.until("when it was read it leaves", lambda: "2" in archived())
     (t.home / "msg_part1.json").write_text(json.dumps({"state": "quiet"}))
-    time.sleep(6)
+    time.sleep(6 * WAIT)
     if "1" in archived():
         wrong.append("a row that the person took back is taken away again")
     t.ok("the last one", "set", "4", "state=dropped: x")
@@ -2016,9 +2037,367 @@ def rows_leave():
     t.ok("out", "set", "1", "state=out")
     t.close()
     t.agent("lch_1", state="idle")
-    time.sleep(3)
+    time.sleep(3 * WAIT)
     if (t.home / "msg_part1.json").exists():
         wrong.append("a row left although the settings say that it stays")
+
+
+# ---- what a part and the main thread send with message.py
+
+MESSAGE = PROGRAM.parent / "message.py"
+AGENT = '[default.ship]\nshipped_by = "agent"\n'
+WORDS = "The greeting is there in two languages, för alla.\n\n- **Not checked:** the third one.\n"
+ASK = """:::question
+Which language comes first?
+
+- [ ] Swedish — most of them speak it
+- [ ] English — everybody reads it
+
+Recommended: Swedish
+Why: the page is for the house.
+:::
+"""
+
+
+def holds(name, true, shown=""):
+    """One thing that has to be true. The others are looked at all the same"""
+    global count
+    count += 1
+    if not true:
+        wrong.append(f"{name}: {str(shown)[:400]}")
+
+
+def one_part(questions="parts", settings="", own=True, before=None):
+    """Part 1 is at work in a worktree of its own, its work is pushed, and it has its plan and both documents of its review. `t.session` is its agent"""
+    t = Try(TWO, own=own)
+    t.more = {"TOWPATH_WATCH": "1 900 5"}   # the watcher has nothing to say meanwhile
+    t.repos("greeter", "page")
+    sh(t.space / "greeter", f"git pull -q origin main; printf '%s' '{settings}' > towpath.toml; git add .; git commit -qm settings; git push -q origin main; git remote set-url origin git@github.invalid:house/greeter.git")
+    t.inbox(swarm=own)
+    t.ok("make", "make", str(t.home / "text.md"), "approved=msg_yes", f"questions={questions}")
+    if before:
+        before(t)
+    t.ok("start", "start", "1")
+    mine = json.loads((t.folder / "parts.json").read_text())["parts"]["1"]
+    t.thread, t.tree, t.session = Path(mine["folder"]), {1: Path(mine["tree"])}, "own-1" if own else "s-1"
+    if own:
+        t.ok("join", "join")
+    (t.home / "pulls.json").write_text(json.dumps({"greeter": {"pulls": {"1": {"branch": "greetings-1"}}}}))
+    t.build(1, "part 1", noted=False)
+    journal = t.thread / "journal.md"
+    journal.write_text(journal.read_text().replace("**Pull request:** none yet", "**Pull request:** 1"))
+    (t.thread / "plan.md").write_text("# The plan of part 1\n")
+    its_documents(t)
+    return t
+
+
+def document(thread, title, versions):
+    """One of a review, with its last line as real_lines.py writes it"""
+    at = thread / "review" / f"{title} - one greeting.md"
+    at.parent.mkdir(exist_ok=True)
+    at.write_text(f"# {title}: one greeting\n\nThe code is that of version {versions}.\n")
+    return str(at)
+
+
+def its_documents(t):
+    version = sh(t.tree[1], "git rev-parse HEAD").strip()
+    return [document(t.thread, title, f"`{version[:12]}`") for title in ("Risks", "How it works")]
+
+
+def ran(t, words, at):
+    """A command of the agent `t.session`. What it gave back, what the person got of it, and what the main agent heard"""
+    before = len(t.inbox()["said"])
+    done = subprocess.run(words, cwd=at, env=t.env(), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    new = [x for x in t.inbox()["said"][before:] if x["by"] == t.session]   # not those of the watcher
+    holds("message.py broke", "Traceback" not in done.stderr, done.stderr[-900:])
+    return SimpleNamespace(code=done.returncode, said=done.stdout + done.stderr, person=[x for x in new if x["how"] == "person"], main=[x["text"] for x in new if x["how"] == "ghost"])
+
+
+def sends(t, kind, text=WORDS, *more, thread=None, at=None):
+    """message.py, called by `t.session`, with the path of the text as it is seen from there"""
+    at, file = at or t.tree[1], (thread or t.thread) / "text.md"
+    file.write_text(text)
+    return ran(t, [MESSAGE, kind, "--thread", thread or t.thread, *more, os.path.relpath(file, at)], at)
+
+
+def buttons(body):
+    """The words of each command under a button"""
+    return [shlex.split(c.replace("\\\n", " ")) for text in re.findall(r"^:::run\n(.*?)^:::$", body, re.S | re.M) for c in re.findall(r"^```\w*\n(.*?)^```$", text, re.S | re.M)]
+
+
+def places(m):
+    """Where a message asks for a yes"""
+    return ["button"] * m["body"].count(":::run") + [Path(a).name.partition(" - ")[0] for a in [m.get("approval")] if a] + ["question"] * len(re.findall(r"^:::question", m["body"], re.M))
+
+
+def waiting_for(t, m, approved=False):
+    """For whom this message waits for the person, as the watcher sees it"""
+    there = [{"id": "m", "author": {"kind": "agent", "session": m["by"]}, "body": m["body"], "questions": [{"state": "open", "prompt": q} for q in re.findall(r"^:::question\n(.*)", m["body"], re.M)],
+              "attachments": [{"id": f, "path": f, "needs_approval": f == m.get("approval")} for f in m.get("attachments", [])]}]
+    if approved:
+        there.append({"id": "yes", "author": {"kind": "person"}, "body": "", "reply_to": "m", "attachment_verdict": {"attachment_id": m["approval"]}})
+    kept = json.loads((t.folder / "parts.json").read_text())
+    return {who for who in ("1", "2", "main") if program.open_for_part(kept, there, who)}
+
+
+def came(t, name, got, files=(), yes=(), into="msg_1", text=WORDS):
+    """One message of part 1 came to the person: into this conversation, with its number in front, these files and this one place for the yes"""
+    holds(f"{name}: one message", got.code == 0 and len(got.person) == 1, (got.code, got.said, got.person))
+    if len(got.person) != 1:
+        return None
+    m = got.person[0]
+    holds(f"{name}: the conversation", m.get("reply_to") == into and not m.get("subject"), m)
+    holds(f"{name}: it says once whose it is", re.match(r"\*\*Part 1:\*\*\s", m["body"]) and m["body"].count("**Part 1:**") == 1 and text.strip() in m["body"], m["body"])
+    holds(f"{name}: the files", m.get("attachments", []) == list(files), m.get("attachments"))
+    holds(f"{name}: the place for the yes", places(m) == list(yes), (places(m), m["body"]))
+    holds(f"{name}: its journal names the message, and that of the main thread does not", m["id"] in (t.thread / "journal.md").read_text() and m["id"] not in (t.folder / "journal.md").read_text(), got.said)
+    return m
+
+
+def nothing_came(name, got, says=None, main=()):
+    """The person got nothing. `says`: it was refused, with these words. Then the main agent heard nothing either"""
+    holds(f"{name}: the person got something", not got.person, got.person)
+    if says:
+        holds(f"{name}: it is refused, and says why", got.code and re.search(says, got.said, re.I), (got.code, got.said))
+        holds(f"{name}: the main agent heard of it", not got.main, got.main)
+
+
+def a_part_asks(settings):
+    """A part that asks by itself: one message in the main thread, never with a button, also where the person ships. The main agent hears each time that it waits"""
+    t, who = one_part(settings=settings), "the agent ships" if settings else "the person ships"
+    plan, (risks, how) = str(t.thread / "plan.md"), its_documents(t)
+
+    def asks(kind, name, word, files=(), yes=(), text=WORDS):
+        got = sends(t, kind, text)
+        m = came(t, f"{who}, {name}", got, files, yes, text=text)
+        holds(f"{who}, {name}: what the main agent hears", len(got.main) == 1 and got.main[0].startswith(f"Part 1: ASK: {word}"), got.main)
+        if m:
+            holds(f"{who}, {name}: the watcher knows that part 1 waits", waiting_for(t, m) == {"1"}, waiting_for(t, m))
+            if m.get("approval"):
+                holds(f"{who}, {name}: after Approve nothing waits", waiting_for(t, m, approved=True) == set(), waiting_for(t, m, approved=True))
+        return m
+
+    asks("plan", "the plan", "PLAN", [plan], ["plan.md"])
+    asks("result", "the result", "RESULT", [risks, how], ["Risks"])
+    asks("questions", "two questions", "Which language comes first?", yes=["question", "question"], text=WORDS + "\n" + ASK + "\n" + ASK.replace("first", "last"))
+    got = sends(t, "news")
+    came(t, f"{who}, news", got)
+    holds(f"{who}, news: the main agent hears of it", not got.main, got.main)
+    came(t, f"{who}, with the number in the text", sends(t, "news", "**Part 1:** It is done.\n"), text="It is done.")
+
+    # something changed after they saw it
+    t.build(1, "more", noted=False)
+    its_documents(t)
+    asks("again", "the new version", "RESULT", [risks, how], ["Risks"])
+    # without Risks the yes is a question about this part, and nothing is brought out by it
+    Path(risks).unlink()
+    for kind, files in (("result", [how]), ("again", [])):
+        if not files:
+            Path(how).unlink()
+        if m := asks(kind, f"{kind} without Risks", "RESULT", files, ["question"]):
+            asked = (re.findall(r"^:::question\n(.*?)^:::$", m["body"], re.S | re.M) or ["no question"])[0]
+            holds(f"{who}, {kind} without Risks: what it asks", re.search(r"\bpart 1\b.*\bright\b", asked.splitlines()[0], re.I) and asked.count("- [ ] ") >= 2, asked)
+
+
+def a_part_asks_through_main():
+    """A part whose questions come from the main agent sends the person nothing. The main agent gets the command that does, and it runs as it stands, from anywhere"""
+    t = one_part("main")
+    plan, (risks, how), picture = str(t.thread / "plan.md"), its_documents(t), t.tree[1].parent / "page.png"
+    picture.write_bytes(b"x")
+    for kind, name, files, yes, text, more in (
+            ("plan", "the plan", [plan], ["plan.md"], WORDS, ()),
+            ("result", "the result", [risks, how], ["Risks"], WORDS, ()),
+            ("again", "the new version", [risks, how], ["Risks"], WORDS, ()),
+            ("questions", "a question", [], ["question"], WORDS + "\n" + ASK, ()),
+            ("news", "news with a picture", [str(picture)], [], WORDS, ("--file", "../page.png"))):
+        name, t.session = f"through the main agent, {name}", "own-1"
+        before = (t.thread / "journal.md").read_text()
+        got = sends(t, kind, text, *more)
+        nothing_came(name, got)
+        holds(f"{name}: the journal says that something was sent", (t.thread / "journal.md").read_text() == before, before)
+        command = re.search(r"\"?[^\s\"`]*message\.py\"?[^\n`]*", "\n".join(got.main))
+        holds(f"{name}: the main agent hears of it once, with the command", got.code == 0 and len(got.main) == 1 and got.main[0].startswith("Part 1: ASK") and command, (got.code, got.said, got.main))
+        if not command:
+            continue
+        words = shlex.split(command[0])
+        holds(f"{name}: the command", words[1:4] == [kind, "--thread", str(t.thread)], words)
+        t.session = "s-main"
+        got = ran(t, ["bash", "-c", command[0]], t.space)
+        m = came(t, f"{name}, sent by the main agent", got, files, yes, text=text)
+        holds(f"{name}: the main agent told itself", not got.main, got.main)
+        if m and yes:
+            holds(f"{name}: the watcher knows that part 1 waits", waiting_for(t, m) == {"1", "main"}, waiting_for(t, m))
+
+
+def where_a_part_writes():
+    """The conversation is that of part-of.md, else of its journal, else of the main thread, and never a new one"""
+    def was_there(t):   # a thread that had a conversation of its own before it became a part
+        at = t.home / ".towpath/threads/greeter/step-files"
+        at.mkdir(parents=True)
+        (at / "journal.md").write_text(f"# Step files\n\n**Name:** Step files\n**Project:** {t.space / 'greeter'} · **Branch:** step-files · **Pull request:** none yet · **Messages:** Plannotator Inbox, msg_before\n**Next:** Build.\n\n## Idea\nx\n")
+        sh(t.space / "greeter", "git branch step-files")
+        t.ok("take", "take", "1", "step-files")
+
+    t = one_part(before=was_there)
+    for kind, yes in (("news", []), ("result", ["Risks"])):
+        came(t, f"a thread that was there before, {kind}", sends(t, kind), its_documents(t) if yes else [], yes)
+    holds("a thread that was there before: its head stays", "Plannotator Inbox, msg_before" in (t.thread / "journal.md").read_text(), "")
+
+    t = one_part()
+    journal = t.thread / "journal.md"
+    journal.write_text(re.sub(r"\*\*Messages:\*\*.*", "**Messages:** none", journal.read_text(), count=1))
+    for kind in ("news", "news"):   # the second one too: nothing new may have begun
+        came(t, "a journal that names no conversation", sends(t, kind))
+
+    t = one_part(own=False)
+    came(t, "a work from before, where a part has a conversation of its own", sends(t, "result"), its_documents(t), ["Risks"], into="msg_part1")
+
+
+def a_part_is_refused(questions):
+    """What is refused in an ordinary thread is refused here, in both ways to ask. Neither the person nor the main agent gets anything"""
+    t = one_part(questions)
+    (risks, how), journal, run = its_documents(t), (t.thread / "journal.md").read_text(), ":::run\nMerge it\n\n```sh\ngh pr merge 1\n```\n:::\n"
+    for name, kind, text, says in (("a button of its own", "result", WORDS + "\n" + run, "button"), ("too many words", "news", "word " * 301, "300"),
+                                   ("a question without a reason", "questions", ASK.replace("Why: the page is for the house.\n", ""), "why|reason"), ("a question beside Risks", "result", WORDS + "\n" + ASK, "question")):
+        nothing_came(f"questions={questions}, {name}", sends(t, kind, text), says)
+    got = sends(t, "result", WORDS, "--show")
+    nothing_came(f"questions={questions}, --show", got)
+    holds(f"questions={questions}, --show: it shows the message, and sends nothing", got.code == 0 and not got.main and f"**Part 1:** {WORDS.strip()}" in got.said and ":::run" not in got.said, (got.main, got.said))
+    Path(risks).unlink()
+    got = sends(t, "result", WORDS + "\n" + ASK)
+    nothing_came(f"questions={questions}, a question of its own in place of the one about the result", got, "question")
+    its_documents(t)
+    sh(t.tree[1], "echo x >> work; git add .; git commit -qm 'not pushed'")
+    nothing_came(f"questions={questions}, a version that was not pushed", sends(t, "result"), "push")
+    t.build(1, "pushed", noted=False)
+    nothing_came(f"questions={questions}, documents of the version before", sends(t, "result"), "Risks.*real_lines")
+    holds(f"questions={questions}: the journal says that something was sent", (t.thread / "journal.md").read_text() == journal, "")
+
+
+def a_part_at_full():
+    """The plan of a part waits for a yes at each step of its repo, also at `full`. A part that the person lets decide by itself asks only what `ask` names"""
+    t = one_part(settings='[default]\nautonomy = "full"\n')
+    came(t, "the plan at full", sends(t, "plan"), [str(t.thread / "plan.md")], ["plan.md"])
+    t.session = "s-main"
+    t.ok("it may decide", "alone", "1", says=["Part 1 may decide by itself already"], steps=False)
+    t.session = "own-1"
+    nothing_came("a question that is its own", sends(t, "questions", ASK), "decide by yourself")
+    critical = ASK.replace("Which language", "security: may the page keep which language")
+    got = sends(t, "questions", critical)
+    came(t, "a critical decision", got, yes=["question"], text=critical)
+    holds("a critical decision: the main agent hears its name", len(got.main) == 1 and got.main[0].startswith("Part 1: ASK: security: may the page"), got.main)
+
+
+def whole_says(t, kind="result", text=WORDS):
+    """message.py for the main thread, from the folder of the workspace"""
+    return sends(t, kind, text, thread=t.folder, at=t.space)
+
+
+def the_button(t):
+    """What `parts.py button` prints now, as words"""
+    return shlex.split(t.ok("button", "button").split("Exactly this command:\n\n")[1].split("\n\n")[0].replace("\\\n", " "))
+
+
+def of_whole(t, name, got, files=(), yes="button"):
+    """One message about the whole, in the main thread, with one place for the yes. A button has the command that parts.py prints"""
+    holds(f"{name}: one message", got.code == 0 and len(got.person) == 1, (got.code, got.said, got.person))
+    for m in got.person[:1]:
+        holds(f"{name}: in the main thread, with no number of a part", m.get("reply_to") == "msg_1" and m["body"].startswith(WORDS.strip()), m)
+        holds(f"{name}: the files", m.get("attachments", []) == list(files), m.get("attachments"))
+        holds(f"{name}: the place for the yes", places(m) == [yes], (places(m), m["body"]))
+        holds(f"{name}: the journal names it", m["id"] in (t.folder / "journal.md").read_text(), got.said)
+        if yes == "button":
+            holds(f"{name}: the command", buttons(m["body"]) == [the_button(t)], m["body"])
+    return got.person[0]["body"] if got.person else None
+
+
+def the_result_of_the_whole():
+    """The person ships all parts: one message, and its button brings out the versions that were checked. What they approved part by part does not come again"""
+    t = ready({})
+    nothing_came("nobody has checked the whole", whole_says(t), "check")
+    said = t.ok("check", "check")
+    holds("the person approved each part, and documents are wanted", wanted(said) == (set(), {}), said)
+    whole = t.space / ".towpath/greetings/whole"
+    at = lambda folder: sh(folder, "git rev-parse HEAD").strip()[:12]
+    its = document(t.home / ".towpath/threads/bot/greetings-3", "Risks", f"`{at(t.tree[3])}`")
+    of_whole(t, "without documents", whole_says(t))
+    risks, how = document(t.folder, "Risks", f"`{at(whole / 'greeter')}` of greeter and `{at(whole / 'page')}` of page"), document(t.folder, "How it works", f"`{at(t.tree[3])}` of bot")
+    body = of_whole(t, "with documents of the whole and of a part", whole_says(t), [risks, how])
+    holds("the documents of a part that they approved came again", its not in json.dumps(t.inbox()["said"]), its)
+    nothing_came("a question beside the button", whole_says(t, text=WORDS + "\n" + ASK), "question")
+    nothing_came("a button of its own", whole_says(t, text=WORDS + "\n:::run\nMerge\n\n```sh\ngh pr merge 1\n```\n:::\n"), "button")
+
+    # each version that a document names has to be one that goes out
+    old = sh(t.space / "greeter", "git rev-parse main").strip()[:12]
+    document(t.folder, "Risks", f"`{old}` of greeter and `{at(whole / 'page')}` of page")
+    nothing_came("a document of an old version", whole_says(t), "Risks.*real_lines")
+    of_whole(t, "again, without that document", whole_says(t, "again"), [how])
+
+    # a part has a new version
+    t.build(3, "more")
+    nothing_came("a version that nobody has checked", whole_says(t), "check")
+    t.ok("check", "check")
+    nothing_came("the documents from before that check", whole_says(t), "real_lines")
+    Path(risks).unlink()
+    document(t.folder, "How it works", f"`{at(whole / 'bot')}` of bot")
+    body = of_whole(t, "the new version", whole_says(t, "again"), [how])
+    if body and (found := buttons(body)):
+        done = subprocess.run(["bash", "-c", re.search(r"^```\w*\n(.*?)^```$", body, re.S | re.M)[1]], cwd=t.home, env=t.env(), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        holds("the press brings all of it out", done.returncode == 0 and (t.home / "merges").read_text().split() == ["greeter#1", "bot#3", "page#4"] and t.server("bot") == "part 3\nmore\n", (found, done.stderr))
+        nothing_came("nothing is left to bring out", whole_says(t), "already|nothing (is )?left")
+
+
+def the_whole_by_both():
+    """The agent ships some of the parts: first the yes, on Risks or as a question, and no button. Afterwards the button for the rest"""
+    t = ready({"greeter": AGENT, "bot": AGENT})
+    t.ok("check", "check")
+    version = sh(t.space / ".towpath/greetings/whole/page", "git rev-parse HEAD").strip()[:12]
+    risks, how = (document(t.folder, title, f"`{version}` of page") for title in ("Risks", "How it works"))
+    of_whole(t, "with Risks", whole_says(t), [risks, how], "Risks")
+    nothing_came("a question beside Risks", whole_says(t, text=WORDS + "\n" + ASK), "question")
+    Path(risks).unlink()
+    of_whole(t, "without Risks", whole_says(t), [how], "question")
+    holds("something went out by a message", not (t.home / "merges").exists(), "")
+    t.ok("the yes came", "out", "approved=msg_yes", says=["Part 1 is out", "Part 3 is out", "The person brings out part 2 and 4"])
+    if body := of_whole(t, "the rest", whole_says(t), [how]):
+        holds("the rest: only what the person ships", [w for b in buttons(body) for w in b if w.startswith("github.invalid/")] == ["github.invalid/house/page"], body)
+
+
+def wanted(said):
+    """For which parts `check` wants the documents of a review, and the repos in its command: {name: (folder, base, version)}"""
+    after = said.partition("They lie beside each other")[2]
+    told = [s for s in re.split(r"(?<=[.:])\s|\n", after) if re.search(r"\bdocuments?\b", s, re.I) and "real_lines.py" not in s]
+    ns = {int(n) for s in told for found in re.findall(r"\b[Pp]arts? (\d+(?:(?:, | and )\d+)*)", s) for n in re.findall(r"\d+", found)}
+    command = re.search(r"^.*real_lines\.py.*$", after.replace("\\\n", " "), re.M)
+    words = shlex.split(command[0]) if command else []
+    first = next((i for i, w in enumerate(words) if re.match(r"[\w.-]+=/", w)), len(words))
+    groups = [words[i:i + 3] for i in range(first, len(words), 3)]
+    return ns, {name: (folder, *rest) for (name, _, folder), *rest in ((g[0].partition("="), *g[1:]) for g in groups)}
+
+
+def documents_of_the_whole():
+    """`check` says for which parts the documents are wanted: those that decided by themselves, where the repo wants the review. Its command makes them, and they go out with the whole"""
+    full = '[default]\nautonomy = "full"\n'
+    t = ready({"greeter": full, "page": full + '[default.ship]\nreview = "approval"\n', "bot": full}, verified=(1, 2, 4))
+    t.ok("the files allow it", "alone", "1,2,4", steps=False)
+    said = t.ok("check", "check", says=["part 1, 2 and 4"])
+    ns, repos = wanted(said)
+    holds("for which parts", ns == {1} and "guided review" not in said, (ns, said))
+    holds("which repos", list(repos) == ["greeter"], (repos, said))
+    patch = t.folder / "evidence/whole.patch"
+    holds("the patch stays as it is", patch.exists() and "+++ b/greeter/work" in patch.read_text() and "+++ b/page/work" in patch.read_text() and "bot" not in patch.read_text(), said)
+    if list(repos) != ["greeter"]:
+        return
+    folder, base, version = repos["greeter"]
+    main = sh(t.home, "git -C greeter.git rev-parse main").strip()
+    holds("the versions in the command", (Path(folder), version) == (t.space / ".towpath/greetings/whole/greeter", "HEAD") and len(base) >= 7 and main.startswith(base), repos)
+    (t.folder / "review").mkdir(exist_ok=True)
+    draft, made = t.folder / "review/Risks - one greeting.draft.md", t.folder / "review/Risks - one greeting.md"
+    draft.write_text("# Risks: one greeting\n\n```mermaid\nflowchart TD\n  a[\"The greeting<br/>CRITICAL\"]\n```\n\n## 1. Nobody is greeted\n\nThe page stays empty.\n\n**Proof:** No test. Not tried.\n\n{{greeter/work:1 changed}}\n")
+    done = ran(t, [PROGRAM.parent / "real_lines.py", draft, made, *(w for name, (at, *rest) in repos.items() for w in (f"{name}={at}", *rest))], t.home)
+    holds("the command makes the document", done.code == 0 and made.exists() and "+part 1" in made.read_text(), done.said)
+    if made.exists():
+        of_whole(t, "the document that was made goes out", whole_says(t), [str(made)])
 
 
 # ---- the end of a large work: one card in the main thread, and its press covers the whole
@@ -2326,42 +2705,42 @@ def watcher():
     for n in "12":
         t.ok("start", "start", n)
     said = lambda *words: [x for x in t.inbox()["said"] if all(w in json.dumps(x) for w in words)]
-    time.sleep(1.2)
+    time.sleep(1.2 * WAIT)
     if said():
         wrong.append(f"agents that work are called quiet: {said()}")
     t.agent("lch_1", state="idle", run="stopped")
     t.until("a stopped agent", lambda: said("part 1 is designing", "it is stopped"))
     if said() and (said()[0]["by"] or said()[0]["to"] != "msg_1" or t.inbox()["agents"]["lch_0"]["state"] != "working"):
         wrong.append(f"the watcher writes under the name of a session, or does not wake the main agent: {said()}")
-    time.sleep(2.5)
+    time.sleep(2.5 * WAIT)
     if len(said()) != 1:
         wrong.append(f"it is said more than once, or the person is asked, although the main agent works: {said()}")
     t.agent("lch_0", state="idle")
     t.until("the main agent is done, and nothing is better", lambda: said("Part 1 still stands still"))
     t.agent("lch_1", state="working", run=None)
-    time.sleep(0.5)
+    time.sleep(0.5 * WAIT)
     t.agent("lch_1", state="idle", run="failed")
     t.until("a turn that ended with an error", lambda: said("part 1 is designing", "broken off by an error"))
     t.agent("lch_1", state="working", run=None)
-    time.sleep(0.5)
+    time.sleep(0.5 * WAIT)
     t.agent("lch_1", state="idle")
     t.until("the same agent once more", lambda: said("part 1 is designing", "it is idle"))
     t.agent("lch_2", blocked="permission")
     t.until("a question in its own window", lambda: said("part 2 is designing", "where nobody sees it"))
     t.agent("lch_2", blocked=None, state="waiting")
     t.ok("one that waits, as the list says", "set", "2", "state=waits for you: its plan")
-    time.sleep(0.3)
+    time.sleep(0.3 * WAIT)
     count = len(said())
-    time.sleep(1.2)
+    time.sleep(1.2 * WAIT)
     if len(said()) != count:
         wrong.append(f"a part that waits for the person is called quiet: {said()[count:]}")
     # the person has answered, and nobody took the part up again
     t.agent("lch_1", state="working")
     t.agent("lch_0", state="waiting")
     t.agent("lch_2", state="idle")
-    time.sleep(0.3)
+    time.sleep(0.3 * WAIT)
     count = len(said())
-    time.sleep(1.2)
+    time.sleep(1.2 * WAIT)
     if len(said()) != count:
         wrong.append(f"a part whose question stands open in the main thread is called quiet: {said()[count:]}")
     t.agent("lch_0", state="idle")
@@ -2373,12 +2752,12 @@ def watcher():
     message = {"id": "msg_change", "author": {"kind": "person"}, "body": "It is wrong", "created_at": "2099-01-01T00:00:00Z", "delivery": {"session": "s-2"}}
     (t.home / "more").write_text(json.dumps([message | {"id": "msg_own", "delivery": {"session": "s-main"}}, message | {"id": "msg_soon", "delivery": {"state": "waiting"}}, message | {"id": "msg_old", "created_at": "2020-01-01T00:00:00Z"}, message]))
     t.until("a message that went to a part reaches the main agent", lambda: said("msg_change", "agent of part 2"))
-    time.sleep(0.5)
+    time.sleep(0.5 * WAIT)
     # the person changes the list by hand
     t.list.write_text(t.list.read_text().replace("- [ ] 4. page: a switch for the language\n  - State: designing", "- 4. page: a switch for the language\n  - State: dropped: not needed"))
     t.until("the overview follows the hand of the person", lambda: json.loads((t.home / "steps.json").read_text())[3]["status"] == "dropped")
     t.until("and the main agent hears of it", lambda: said("Somebody changed the list by hand"))
-    time.sleep(0.5)
+    time.sleep(0.5 * WAIT)
     if len(said("Somebody changed the list by hand")) != 1:
         wrong.append("a change by hand is told more than once")
     t.ok("the main agent looks", "show", says=["dropped: not needed"])
@@ -2389,14 +2768,14 @@ def watcher():
     (t.home / "deaf").touch()
     t.agent("lch_0", state="idle")
     t.agent("lch_1", state="working")
-    time.sleep(0.5)
+    time.sleep(0.5 * WAIT)
     t.agent("lch_1", state="ended")
     t.until("the person hears of it", lambda: [x for x in said("Part 1 stands still") if x["how"] == "person" and x["reply_to"] == "msg_1"])
     (t.home / "deaf").unlink()
     # the Inbox refuses it
     (t.home / "refuses").touch()
     t.agent("lch_1", state="working")
-    time.sleep(0.5)
+    time.sleep(0.5 * WAIT)
     t.agent("lch_1", state="idle", run="stopped")
     t.until("a refusal is kept", (t.folder / "watch.trouble").exists)
     t.ok("and shown at the next call", "look", says=["THE WATCHER COULD NOT REACH THE MAIN AGENT", "unknown_session"])
@@ -2406,7 +2785,7 @@ def watcher():
     (t.home / "refuses").unlink()
     # neither the main agent nor the person can be reached for a moment
     t.agent("lch_1", state="working", run=None)
-    time.sleep(4)   # until the watcher has surely seen it work: else it stopped only once, and that was said
+    time.sleep(4 * WAIT)   # until the watcher has surely seen it work: else it stopped only once, and that was said
     before = len(said("part 1 is designing", "it is stopped"))
     (t.home / "refuses").touch()
     (t.home / "mute").touch()
@@ -2418,7 +2797,7 @@ def watcher():
     # the agent of a part with a thread of its own is gone while the person is asked there
     t.ok("its own thread", "set", "2", "questions=parts")
     t.agent("lch_2", state="waiting")
-    time.sleep(0.5)
+    time.sleep(0.5 * WAIT)
     t.agent("lch_2", state="ended")
     t.until("nobody would read the answer", lambda: said("part 2 is waits for you: its plan", "its agent is gone, so nobody reads"))
     # it is killed, and comes back
@@ -2431,9 +2810,9 @@ def watcher():
     t.agent("lch_1", state="working", run=None)
     t.agent("lch_2", state="idle", run=None)
     t.inbox(helpers={"msg_part2": ["done", "working"]})
-    time.sleep(1)
+    time.sleep(1 * WAIT)
     before = len(said("part 2 is designing", "it is idle"))
-    time.sleep(1.5)
+    time.sleep(1.5 * WAIT)
     if len(said("part 2 is designing", "it is idle")) != before:
         wrong.append("an agent whose helper is at work is called quiet")
     t.inbox(helpers={"msg_part2": ["done"]})
@@ -2441,7 +2820,7 @@ def watcher():
     # nobody can help: the person hears it once, and then it is quiet
     t.until("the person hears of part 2", lambda: [x for x in said("Part 2 stands still") if x["how"] == "person"])
     before = len(said())
-    time.sleep(4)
+    time.sleep(4 * WAIT)
     if len(said()) != before:
         wrong.append(f"the watcher goes on although nothing changes: {said()[before:]}")
     # an agent writes a checklist of its own over the overview
@@ -2462,7 +2841,7 @@ def watcher():
     button = {"id": "msg_button", "author": {"kind": "agent"}, "body": "x\n\n:::run\nBring it out", "created_at": "2099-01-01T00:00:00Z"}
     (t.home / "more").write_text(json.dumps([button]))
     t.agent("lch_0", state="idle")
-    time.sleep(1.2)
+    time.sleep(1.2 * WAIT)
     if said("all parts are ready"):
         wrong.append("the main agent is called quiet while a button waits for the person")
     (t.home / "more").write_text(json.dumps([button, {"id": "msg_pressed", "author": {"kind": "person"}, "body": "Command you asked for", "reply_to": "msg_button", "created_at": "2099-01-01T00:00:01Z"}]))
@@ -2470,7 +2849,7 @@ def watcher():
     t.agent("lch_2", state="working")
     t.ok("the last one is out", "set", "3", "state=out")
     t.agent("lch_0", state="idle")
-    time.sleep(1.2)
+    time.sleep(1.2 * WAIT)
     if said("the work is not ended"):
         wrong.append("the main agent is called quiet while a part still closes its thread")
     t.agent("lch_2", state="idle")
@@ -2656,6 +3035,7 @@ class Gone(AssertionError):
 
 def need(name, true, seconds=20):
     """What has to happen before the job can go on"""
+    seconds *= WAIT
     end = time.time() + seconds
     while time.time() < end:
         if found := true():
@@ -2759,7 +3139,7 @@ def first_prompt(t, n, *how):
 def as_part(t, first, *words):
     """parts.py as the agy agent of a part calls it: with what agy has, and the conversation that agy gives each command"""
     env = first["env"] | {"ANTIGRAVITY_CONVERSATION_ID": first["session"], "ANTIGRAVITY_ROOT_CONVERSATION_ID": first["session"], "PATH": f"{t.home / 'bin'}:{os.environ['PATH']}",
-                          "GIT_CONFIG_GLOBAL": str(t.home / "gitconfig"), "TOWPATH_WATCH": "0.1 0.5 2"}
+                          "GIT_CONFIG_GLOBAL": str(t.home / "gitconfig"), "TOWPATH_WATCH": WATCH}
     return subprocess.run([PROGRAM, "--thread", str(t.folder), *words], cwd=t.home, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
 
 
@@ -2836,7 +3216,7 @@ def agy_words():
     first = first_prompt(t, 1)
     t.ok("agy: tell one that works", "tell", "1", "first word about the greeting")
     t.ok("agy: and more, with words that look like a setting", "tell", "1", 'state=x\n"second" word')
-    time.sleep(0.8)
+    time.sleep(0.8 * WAIT)
     must("agy: words in the middle of a turn", len([m for m in noted(t, "agy-heard") if m.get("method") == "session/prompt"]) == 1, noted(t, "agy-heard"))
     (t.home / "hold").unlink()
     both = lambda: "".join(p["text"] for p in prompts(t)[1:])
@@ -2847,7 +3227,7 @@ def agy_words():
     before = len(prompts(t))
     t.ok("agy: tell one that rests", "tell", "1", "third word")
     need("agy: it gets that", lambda: [p for p in prompts(t)[before:] if "third word" in p["text"]])
-    time.sleep(0.8)
+    time.sleep(0.8 * WAIT)
     must("agy: once", len(prompts(t)) == before + 1 and "first word" not in prompts(t)[-1]["text"], prompts(t)[before:])
     must("agy: the words to it do not go through the swarm or a thread", not [x for x in t.inbox()["said"] if x.get("to") != "Main"], t.inbox()["said"])
 
@@ -2862,7 +3242,7 @@ def agy_permission():
     card = need("agy: the card", lambda: cards(t))[0]
     must("agy: the card is in the main thread, with the command and the folder", card["reply_to"] == "msg_1" and "```\nrm -r build" in card["body"] and str(tree) in card["body"]
          and card["questions"][0]["prompt"].startswith("May part 1 run this command?"), card["body"])
-    time.sleep(0.6)
+    time.sleep(0.6 * WAIT)
     must("agy: answered before the person did", not noted(t, "agy-outcomes"), noted(t, "agy-outcomes"))
     must("agy: it waits", state_of(t, 1) == "waiting", listed(t))
     must("agy: look at one that waits", "asked for a permission in the main thread" in t.call("look").stdout, t.call("look").stdout)
@@ -2886,7 +3266,7 @@ def agy_permission():
     (t.home / "ask").write_text(json.dumps({"toolCallId": "call_2", "name": "call_mcp_tool", "args": args, "kind": "execute", "title": "MCP Tool create_issue", "rawInput": args}))
     t.ok("agy: a turn with a tool of a server", "tell", "1", "and the issue")
     need("agy: a card or a no", lambda: len(cards(t)) == 3 or len(noted(t, "agy-outcomes")) == 3)
-    time.sleep(0.6)
+    time.sleep(0.6 * WAIT)
     got = noted(t, "agy-outcomes")[2:]
     must("agy: a tool of a server is allowed without the person", got in ([], [{"outcome": "selected", "optionId": "o-no"}]), got)
     if not got:
@@ -2999,14 +3379,14 @@ def agy_watcher():
     (t.home / "more").write_text(json.dumps(more))
     t.call("look")   # any call starts the watcher when none runs
     need("agy: the answer reaches a part that rests", lambda: got("msg_a1") or got("Swedish, please"))
-    time.sleep(1.5)
+    time.sleep(1.5 * WAIT)
     must("agy: the answer reaches it once", len(got("msg_a1") or got("Swedish, please")) == 1, prompts(t))
     need("agy: rests", lambda: state_of(t, 1) == "idle")
     towpath(t, "--stop", listed(t)["greetings-1"]["id"])
     need("agy: the main agent hears of one that stands still", lambda: said("part 1 is designing", "it is stopped"))
     (t.home / "more").write_text(json.dumps([*more, ask("msg_q2"), reply("msg_a2", "msg_q2", "Danish, after all")]))
     need("agy: a stopped part is woken for the answer", lambda: got("msg_a2") or got("Danish, after all"))
-    time.sleep(1.5)
+    time.sleep(1.5 * WAIT)
     must("agy: once", len(got("msg_a2") or got("Danish, after all")) == 1, prompts(t))
     must("agy: the main agent was told of an answer that the part got", not said("msg_a1") and not said("msg_a2"), said())
 
@@ -3016,7 +3396,7 @@ def second_work(t):
     folder = t.home / ".towpath/threads/house/farewells"
     folder.mkdir(parents=True)
     (folder / "journal.md").write_text(f"# Farewells\n\n**Project:** {t.space} · **Messages:** Plannotator Inbox, msg_1\n\n## Idea\n")
-    env = {"PATH": f"{t.home / 'bin'}:{os.environ['PATH']}", "HOME": str(t.home), "GIT_CONFIG_GLOBAL": str(t.home / "gitconfig"), "TOWPATH_WATCH": "0.1 0.5 2",
+    env = {"PATH": f"{t.home / 'bin'}:{os.environ['PATH']}", "HOME": str(t.home), "GIT_CONFIG_GLOBAL": str(t.home / "gitconfig"), "TOWPATH_WATCH": WATCH,
            "CLAUDE_CODE_SESSION_ID": "s-other", "PLANNOTATOR_SESSION_TAG": "claude-code:s-other", "PLANNOTATOR_SESSION_PROJECT": "x"}
     for words in (["make", str(t.home / "text.md"), "approved=msg_yes"], ["start", "1"]):
         done = subprocess.run([PROGRAM, "--thread", "farewells", *words], cwd=t.home, env=env, capture_output=True, text=True, timeout=60)
@@ -3256,7 +3636,8 @@ def agy_lead_is_woken():
     for the terminal of another conversation"""
     t = with_agy()
     lead = "99999999-aaaa-4bbb-8ccc-dddddddddddd"
-    t.session, t.more = None, {k: v for k, v in t.more.items() if not k.startswith("PLANNOTATOR_LAUNCH")} | {"ANTIGRAVITY_CONVERSATION_ID": lead, "ANTIGRAVITY_ROOT_CONVERSATION_ID": lead}
+    t.session, t.more = None, {k: v for k, v in t.more.items() if not k.startswith("PLANNOTATOR_LAUNCH")} | {"ANTIGRAVITY_CONVERSATION_ID": lead, "ANTIGRAVITY_ROOT_CONVERSATION_ID": lead,
+                        "TOWPATH_WATCH": "1 900 5"}   # the real watcher has nothing to say meanwhile
     tmux = t.home / "bin/tmux"   # the real one is never asked
     runs = lambda *names: (tmux.write_text("#!/bin/sh\ncase \"$*\" in *list-panes*) " + ("; ".join(f"echo {name} 1 0 0" for name in names) or "true") + ";; *) echo '? for shortcuts';; esac\n"), tmux.chmod(0o755))
     notes = t.home / ".local/share/towpath-overview/agy"
@@ -3302,7 +3683,7 @@ def agy_reports():
         (t.home / "ask").write_text(json.dumps(command(tree, line)))
         t.ok("agy: a turn", "tell", "1", "go on")
         need(f"agy: an answer or a card for {line}", lambda: len(noted(t, "agy-outcomes")) > have or len(cards(t)) > before)
-        time.sleep(0.4)
+        time.sleep(0.4 * WAIT)
         card = len(cards(t)) > before
         if card:
             answer(t, "Deny")
@@ -3369,7 +3750,7 @@ AGY_JOBS = (agy_rules, agy_reports, agy_start, agy_words, agy_permission, agy_st
 
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as TEMP, ThreadPoolExecutor(8) as pool:
-    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (changes_of_specs,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (who_waits,), (reviews_wait, True), (reviews_wait, False), (rows_leave,), (the_lead_is_woken,), (one_press,), (kept_whole,), (pressed_late,), (by_the_setting,), (some_agents_stay,), (a_copy_fails,), (one_goes_on_alone,), (one_press_the_old_way,), *((job,) for job in AGY_JOBS))
+    jobs = [pool.submit(job, *words) for job, *words in ((a_whole_work,), (agreements,), (by_hand,), (in_an_issue,), (in_a_store, MINE), (in_a_store, ""), (every_state,), (the_plan,), (many,), (around,), (the_agents, True), (the_agents, False), (refusals,), (watcher,), (way_out,), (pressed,), (by_themselves,), (freedom,), (changes_of_specs,), (edges,), (existing,), (stops,), (dropped,), (names,), (terminal,), (button,), (own_agents,), (own_watcher,), (who_waits,), (reviews_wait, True), (reviews_wait, False), (a_part_asks, ""), (a_part_asks, AGENT), (a_part_asks_through_main,), (where_a_part_writes,), (a_part_is_refused, "parts"), (a_part_is_refused, "main"), (a_part_at_full,), (the_result_of_the_whole,), (the_whole_by_both,), (documents_of_the_whole,), (rows_leave,), (the_lead_is_woken,), (one_press,), (kept_whole,), (pressed_late,), (by_the_setting,), (some_agents_stay,), (a_copy_fails,), (one_goes_on_alone,), (one_press_the_old_way,), *((job,) for job in AGY_JOBS))
             if not sys.argv[1:] or job.__name__ in sys.argv[1:]]
     try:
         for job in jobs:
