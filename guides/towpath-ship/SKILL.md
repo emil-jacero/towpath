@@ -21,7 +21,7 @@ hooks:
 
 **What to reach.** The result is out, by a decision of the person who knew its weak spots, and the next thread on this project has less to ask.
 
-Do the steps in their order. Write into `journal.md` of the thread folder what you decide and what the person says, at once: the next session sees only the files.
+Do the steps in their order. Write into `journal.md` at once what you decide and what the person says.
 
 ## 1. Open the thread
 
@@ -45,7 +45,7 @@ Hold each fault in `reports/verify.md` ("What does not") and `findings.md` again
 | --- | --- |
 | breaks a point or a decision, and you can repair it | Repair it now: a test that fails because of it, the repair, all tests, a commit of its own. Write into `reports/verify.md` that it is repaired |
 | breaks one, and you cannot repair it, or the repair would change what they get | Do as the program said about such a repair |
-| is a contradiction: two things that the person said or approved, or the work and a decision of the project, and nobody asked them which one holds | Do as the program said about contradictions. Never choose yourself because one seems newer or more exact |
+| is a contradiction: two things that the person said or approved, or the work and a decision of the project, and nobody showed them both and asked which one holds | Do as the program said about contradictions. Never choose yourself because one seems newer or more exact |
 | breaks nothing in the plan | Name it in the summary |
 
 **A result with a fault that breaks the plan never goes out with a button,** also when the summary names it.
@@ -60,15 +60,15 @@ It goes out with the work. A small change mostly has nothing of this. The progra
 - **A word** that got a fixed meaning.
 - **How to start and try the project,** when that changed.
 
-**A decision that stands there already is the person's.** When the plan goes against it, that is a contradiction: change it only when step 2 has settled which one holds.
+**A decision that stands there already is the person's.** When the plan goes against it, that is a contradiction, as in step 2. Their wish for the new thing settles nothing: they may not know that the entry is there.
 
 ## 4. Commit, and push the branch
 
-When there is no pull request, leave out the push.
+Without a pull request, no push.
 
 ## 5. Make what the person reads
 
-When the program said that documents are made, follow [the review](../towpath-forms/review.md), all its steps. Then come back here.
+When the program said that documents are made, follow [the review](../towpath-forms/review.md), all its steps.
 
 ## 6. Write the summary
 
@@ -83,7 +83,7 @@ Into `summary.md` in the thread folder, in 300 plain words at most. The person d
 - **Known faults:** <each one, also the small ones. Or: none>
 - **Not checked:** <each point, and why>
 - **Other than the plan:** <what, and why>
-- **Decision changed:** <which one of the project, how, and who settled it, where>
+- **Decision changed:** <which one of the project, how, and where they said so, or that you decided it>
 - **Who looked:** <the model of the second agent, such as Haiku 5.5, what it found, and what of it you did not take in. Or: Nobody else looked>
 - **When you say yes:** <exactly what happens, and the way back>
 ```
