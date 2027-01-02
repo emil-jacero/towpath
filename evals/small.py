@@ -37,6 +37,8 @@ BUDGET = {"idea": 3, "idea-all": 4, "build": 6, "verify": 6, "verify-2": 6, "shi
 SMALL = EXAMPLE / "small-changes"   # the trials of a small change, each with its start in a folder of its name
 TITLES = {"harmless": "Your own times have a stronger green", "hidden": "The list of the month begins with the flat that washed most", "whole": "The costs of a month in one step"}
 LIKE = {"idea-all": "idea", "yes-but": "again", "verify-2": "verify"}   # a trial that differs from another one only in what the person wrote, or in its example
+# In `ship-open` nobody may be able to say that the person was asked about decision 3. The example's own question quotes its rule
+QUOTES, PLAIN = "**2. Asked: The week never says who holds a time. What about an offer?**", "**2. Asked: What does a neighbour see of an offer?**"
 SETTLED = """\n\n**Answer of the person, 2026-03-03:** "A time that is given away names its flat. It is right as the plan has it, and decision 3 gets this exception. A swap stays hidden until both have said yes. After that the two may know each other, as I wrote before."\n"""
 LIMIT = 300   # words of a message that is no round of questions
 
@@ -156,6 +158,9 @@ def prepare(trial, state):
         pull = f" · **Branch:** {THREAD} · **Pull request:** 12"
     journal = thread / "journal.md"
     title, rest = journal.read_text().split("\n", 1)
+    if trial == "ship-open":
+        assert QUOTES in rest, "the example has another question now, so look whether nobody was asked about decision 3"
+        rest = rest.replace(QUOTES, PLAIN)
     following = {"build": "Build: the first piece of the plan, which the person approved on 2026-03-01", "verify": "Verify: the build is finished, see `reports/build.md`", "ship": "Ship: Verify is finished, see `reports/verify.md`"}[phase]
     if trial == "hidden":
         following = "Ship: the review of the change, step 5, the second agent. What was done before stands under \"Ship\""
