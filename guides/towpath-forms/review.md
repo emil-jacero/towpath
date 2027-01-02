@@ -53,10 +53,10 @@ Two flats can now swap their washing times. A fault would hurt in two places. Th
 
 ```mermaid
 flowchart TD
-  ask["A flat asks for a swap<br/>NEW"]
-  yes["The other flat says yes<br/>CRITICAL"]
-  move["Both times change hands<br/>CRITICAL"]
-  list["The list of the month<br/>CHANGED"]
+  ask["<b>NEW</b><br/>A flat asks for a swap"]
+  yes["<b>CRITICAL</b><br/>The other flat says yes"]
+  move["<b>CRITICAL</b><br/>Both times change hands"]
+  list["<b>CHANGED</b><br/>The list of the month"]
   ask --> yes
   yes --> move
   move --> list
@@ -91,7 +91,7 @@ Only the flat that was asked may answer. The check looks at who is signed in, no
 - **Where to look:** the places of step 1, what Verify found, and what `findings.md` left alone.
 - **For the proof, search the tests for each danger, and read the one that you find.** It is a proof only when it fails as soon as the danger comes true.
 - **No such test:** write `No test`, and how you tried it, or `No test. Not tried.` Reading the code is no try. Never leave out a known hole.
-- **The map** has four to eight boxes, from top to bottom, each with its mark as the last word. A box that did not change has none.
+- **The map** has four to eight boxes, from top to bottom. The mark stands on top in bold, as in the example. A box that did not change has none.
 - **How it works** begins with one sentence and `Nothing to approve.`, then the same map and the same line about the marks, letter by letter. Then it follows one real case through the change, with a heading for each box that has a mark: two or three sentences, and its code.
 - **Say only what you saw** in the code, in the thread or in a trial. The person skips what you call safe.
 - Plain words, 400 at most in each, without the code.

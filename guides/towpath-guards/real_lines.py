@@ -155,6 +155,26 @@ def map_of(text):
     return found and found[1].strip()
 
 
+LABEL = re.compile(r'(?<=[\[({>/])"([^"\n]*)"(?=[\])}/])')   # the words of a box
+MARKED = r"(?:<b>)?\s*\[?\s*(CRITICAL|CHANGED|NEW)\s*\]?\s*(?:</b>)?"
+LINE = r"\s*(?:<br\s*/?>\s*)+"
+
+
+def in_a_box(words, pattern):
+    """The words of a box, with its mark put where the pattern says"""
+    found = re.fullmatch(rf"{MARKED}{LINE}(.*)", words) or re.fullmatch(rf"(.*?)(?:{LINE}|\s+){MARKED}", words)
+    if not found:
+        return words
+    mark, rest = found.groups() if found[1] in ("CRITICAL", "CHANGED", "NEW") else found.groups()[::-1]
+    return pattern.format(mark=mark, rest=rest.strip())
+
+
+def marks_on_top(text):
+    """In the map the mark of a box stands above its words in bold, as a heading does. Below them it is read as the end of the sentence"""
+    at = re.search(r"^```mermaid\n.*?^```", text, re.S | re.M)
+    return text if not at else text[:at.start()] + LABEL.sub(lambda m: '"' + in_a_box(m[1], "<b>{mark}</b><br/>{rest}") + '"', at[0]) + text[at.end():]
+
+
 TYPED = r"[ \t>*+\-\d.]*(`{3,}|~{3,})|.*<(pre|code)\b"   # a block in a quote or in a list, and one of HTML
 
 
@@ -166,7 +186,7 @@ def look(draft):
     if not map_of(draft):
         raise Stop("the map is missing: a block that begins with ```mermaid")
     if not re.search(r"CRITICAL|CHANGED|NEW", map_of(draft)):
-        raise Stop("no box of the map has a mark. Write CRITICAL, CHANGED or NEW as the last word of each box that has changed")
+        raise Stop("no box of the map has a mark. Begin the words of each box that has changed with its mark, as in `[\"<b>NEW</b><br/>A flat asks\"]`. The others are `<b>CHANGED</b>` and `<b>CRITICAL</b>`")
     if re.match(r"(flowchart|graph)[ \t]+(LR|RL|BT)\b", map_of(draft)):
         raise Stop("the map goes sideways, and nobody can read that on a phone. Begin it with `flowchart TD`")
     if (chapter := re.search(r"^## ", draft, re.M)) and chapter.start() < draft.index("```mermaid"):
@@ -202,6 +222,7 @@ def no_typed_code(draft):
 
 
 def write(draft, repos):
+    draft = marks_on_top(draft)
     no_typed_code(draft)   # first, because a block in a list can hide what stands below it
     look(draft)
     out = []
@@ -222,7 +243,7 @@ def same_map(document, text):
     """The two documents of a change show one map, so that the person learns it once"""
     kind = document.name.partition(" - ")[0]
     other = next((f for name in KINDS if name != kind for f in sorted(document.parent.glob(f"{name} - *.md")) if not f.name.endswith(".draft.md")), None)
-    if other and (there := other.read_text()).splitlines()[-1:] == text.splitlines()[-1:] and map_of(there) != map_of(text):
+    if other and (there := other.read_text()).splitlines()[-1:] == text.splitlines()[-1:] and map_of(marks_on_top(there)) != map_of(text):
         raise Stop(f"its map is not the one of {other.name}. Copy the map from one draft into the other, letter by letter, and run this for both. When you changed the map in both, delete {other.name} first")
 
 
@@ -245,6 +266,7 @@ def as_written(document):
 def content(document):
     """What a person reads in it: without the version, and without the numbers of the lines, which move"""
     text = document.read_text().rstrip().rpartition("\n")[0]
+    text = LABEL.sub(lambda m: f'"{in_a_box(m[1], "{rest}<br/>{mark}")}"', text)   # where the mark stood first. What was seen then is no other document now
     return sha(re.sub(r"(?m)^(`[^`\n]+`, lines? )[\d to]+", r"\1", text))
 
 
