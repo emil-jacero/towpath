@@ -103,7 +103,7 @@ It adds the documents, the version, and the one place for the yes. Where [nobody
 
 A comment that asks for a change is one of two things. Tell them which one you take it for, and why:
 
-- **A repair,** mostly. Do it at once, as Verify does its repairs. Then do [what the review says](../towpath-forms/review.md#when-something-changes-after-they-saw-it) for a change after they saw it, and send it with `message.py again`. The text says what changed since, in a few lines.
+- **A repair,** mostly. Do it at once, as Verify does its repairs. What they ask for now holds over what was written before: where the words, a decision or the plan say it otherwise, correct that too, and name it. That is no contradiction. Change nothing that they did not ask for: what else you would change, you say. Then do [what the review says](../towpath-forms/review.md#when-something-changes-after-they-saw-it) for a change after they saw it, and send it with `message.py again`. The text says only what changed since, in 200 words at most.
 - **Back to Idea,** when it changes a point of "What must hold" or a decision. Go there only when they agree. Then the plan is changed and approved again.
 
 **An earlier yes never counts for a new version,** however small the change is.

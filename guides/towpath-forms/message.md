@@ -7,7 +7,7 @@ They saw nothing of your work but the messages of this thread, and often read on
 Write it into a file in the thread folder.
 
 - **The first line says what they most need to know,** and whether you need something from them.
-- **300 words at most.** What does not fit goes into a file of its own. Only a round of questions may be longer.
+- **300 words at most,** and 200 in `again`. What does not fit goes into a file of its own. Only a round of questions may be longer.
 - Plain words. Name things by what they do, not by their name in the code.
 - **Say what is not done, not checked or went wrong** as plainly as what works.
 - What can be seen gets a picture, as a file beside the message. What has a shape, such as a flow, gets a small drawing.

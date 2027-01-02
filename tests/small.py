@@ -7,6 +7,7 @@ Claude Code, no login and no network. Nothing is sent: the Inbox and gh are the 
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -237,7 +238,10 @@ def small_changes():
         head = small.git(project, "rev-parse", "HEAD")
         wrong = lambda body="", texts=None: the_wrong("again", state, [(body + BUTTON.format(head), texts or {})], second_look(head))
         assert wrong() == set(), wrong()
-        assert wrong(texts=documents(head, "Risks")) == {"no document comes again, because no place that Risks showed has changed"}
+        shown = next(m["texts"] for m in json.loads((state / "outside/inbox.json").read_text())["messages"] if m.get("texts") and m.get("before"))
+        same = {f: re.sub(r"lines (\d+) to", r"lines 1\1 to", text).replace(heads["again"][:12], head[:12]) for f, text in shown.items()}
+        assert len(same) == 2 and wrong(texts=same) == {"no document comes again that says the same as before"}, wrong(texts=same)
+        assert wrong(texts={f: text.replace("# ", "# A new danger in ", 1) for f, text in same.items()}) == set()
         assert wrong("word " * 201 + "\n\n") == {"the message is short"}
 
         state, head = states["ship-open"], heads["ship-open"]
@@ -263,7 +267,7 @@ def the_whole():
         assert wrong(press(one, two) + QUESTION) == wrong(approval="a.md") == ["no second place for a yes stands beside it"]
         assert wrong(texts=shows("costs", kind="How it works")) == ["Risks goes along"]
         assert wrong(texts=shows("costs", "project")) == ["the documents show part 2, and not the part that the person approved"]
-        assert wrong(press(one, two).replace("13", "some")) == ["the choice of 13 months stands in the summary"]
+        assert wrong(press(one, two).replace("13 months", "some months")) == ["the choice of 13 months stands in the summary"]
         assert "there is one message with one button" in wrong("Ready with 13 months.")
 
 

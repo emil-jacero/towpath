@@ -112,9 +112,9 @@ def check(kind, text):
         raise Stop("a question stands beside the yes to the result, and then nobody knows what their answer means. Send it alone first, with `questions`, and send the result when it is settled. The card of the end comes after their yes")
     if kind == "plan" and asked:
         raise Stop("a question stands beside Approve on the plan, and then nobody knows what their yes means. Send it alone first, with `questions`, and send the plan when it is settled")
-    words = len(BLOCK.sub("", text).split())
-    if kind != "questions" and words > LIMIT:
-        raise Stop(f"the text has {words} words, and {LIMIT} are the most. Leave out the least important, or put it into a file of the thread and name it")
+    words, most = len(BLOCK.sub("", text).split()), 200 if kind == "again" else LIMIT
+    if kind != "questions" and words > most:
+        raise Stop(f"the text has {words} words, and {most} are the most{' where only what changed since is said' if kind == 'again' else ''}. Leave out the least important, or put it into a file of the thread and name it")
     if kind == "questions" and not asked:
         raise Stop("there is no question in the text. Write each one in a block `:::question`, or send the text as `news`")
     return asked
@@ -319,6 +319,8 @@ def result(kind, talk, values, folder, text):
     fits = [d for d in there if all(any(v.startswith(own) for v in versions + laid) for own in d[2])]
     if kind == "result" and (old := [d for d in there if d not in fits]):
         raise Stop(f"{old[0][1].name} shows the code of {old[0][2][0]}, and {versions[0][:12] if versions else 'nothing'} would go out. Run real_lines.py again for this version. When line numbers moved, correct the draft first")
+    if kind == "again":   # nobody reads a document twice because numbers moved
+        fits = [d for d in fits if not real_lines.was_seen(d[1])]
     files = [str(file) for _, file, _ in fits]
     risks = next((str(file) for name, file, _ in fits if name == "Risks"), None)
     if kind == "result" and not risks and (act or talk.part) and not talk.leads and values["ship.review"] == "guided" and not re.search(r"\bno risks\b", text, re.I):
@@ -483,9 +485,11 @@ def main(words):
     message, conversation = send(fields | {"idempotency_key": f"towpath-{key}"})
     if f"{message}" not in talk.text:
         talk.note(kind, message, conversation, versions, yes if approve or asked or ":::question" in below else "")
+    if kind in ("result", "again"):
+        real_lines.note_seen([Path(f) for f in files])
     print(f"Sent: {message}. Files: {', '.join(Path(f).name for f in files) or 'none'}. The place for their answer: {yes}")
     if kind == "again" and (left := [file.name for _, file, _ in documents(talk.thread) if str(file) not in files]):
-        print(f"Not sent along, because they show the version before: {', '.join(left)}. That is right when nothing in them has changed and there is no new danger")
+        print(f"Not sent along, because they show the version before, or the same as they have seen: {', '.join(left)}. That is right when there is no new danger and the code in them is still the same")
     try:
         if tell:
             tell()

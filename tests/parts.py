@@ -2215,6 +2215,13 @@ def a_part_asks_through_main():
             ("news", "news with a picture", [str(picture)], [], WORDS, ("--file", "../page.png"))):
         name, t.session = f"through the main agent, {name}", "own-1"
         before = (t.thread / "journal.md").read_text()
+        if kind == "again":   # with the same words they would not come again
+            for file in (risks, how):
+                Path(file).write_text(Path(file).read_text().replace("\n\nThe code", "\n\nSomething new.\n\nThe code"))
+                note = Path(file).with_name(real_lines.KEPT)
+                there = json.loads(note.read_text())
+                there[Path(file).name]["sha"] = real_lines.sha(Path(file).read_text())
+                note.write_text(json.dumps(there))
         got = sends(t, kind, text, *more)
         nothing_came(name, got)
         holds(f"{name}: the journal says that something was sent", (t.thread / "journal.md").read_text() == before, before)
@@ -2375,7 +2382,7 @@ def the_result_of_the_whole():
     old = sh(t.space / "greeter", "git rev-parse main").strip()[:12]
     document(t.folder, "Risks", f"`{old}` of greeter and `{at(whole / 'page')}` of page")
     nothing_came("a document of an old version", whole_says(t), "Risks.*real_lines")
-    of_whole(t, "again, without that document", whole_says(t, "again"), [how])
+    of_whole(t, "again, without that document and the one that they have seen", whole_says(t, "again"))
 
     # a part has a new version
     t.build(3, "more")

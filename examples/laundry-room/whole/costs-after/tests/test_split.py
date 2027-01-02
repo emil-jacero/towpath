@@ -3,7 +3,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from split import fault, keep, read, shares
+from split import cents_of, fault, keep, read, shares
 
 
 class Split(unittest.TestCase):
@@ -18,8 +18,13 @@ class Split(unittest.TestCase):
         self.assertIn("has not begun", fault("2036-03", washed, 8450, today))
         self.assertIn("is no month", fault("2026-3", washed, 8450, today))
         self.assertIn("is no month", fault("2026-13", washed, 8450, today))
-        self.assertIn("more than 0", fault("2026-03", washed, -8450, today))
-        self.assertIn("Nobody washed", fault("2026-03", [], 8450, today))
+        self.assertIn("over 0", fault("2026-03", washed, 0, today))
+        self.assertIn("is empty", fault("2026-03", [], 8450, today))
+
+    def test_a_cost_is_an_amount_with_two_decimals_at_most(self):
+        self.assertEqual([cents_of(cost) for cost in ("84.50", "84.5", "84", "0.01")], [8450, 8450, 8400, 1])
+        self.assertEqual([cents_of(cost) for cost in ("84.505", "84,50", "-84.50", "nan", "")], [None] * 5)
+        self.assertIn("amount", fault("2026-03", [(5, 2)], cents_of("84,50"), date(2026, 4, 2)))
 
     def test_old_sheets_go_and_the_others_stay(self):
         with tempfile.TemporaryDirectory() as at:

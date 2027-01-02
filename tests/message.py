@@ -297,6 +297,26 @@ def again():
     m = w.send("again", "One thing changed: the lamp is off at night.\n")
     assert w.head() != first and asks(m) == ["button"], asks(m)
     merges(buttons(m["body"])[0], 12, "--squash", w.head())
+    w.refuse("again", "word " * 201, "200")
+
+
+def seen_before():
+    """a document that says the same as the one that they have seen does not come again, also with other line numbers. One that says something else does"""
+    w = World("seen-before")
+    w.send("result")
+    (w.at / "two").write_text("above\n" + (w.at / "two").read_text())
+    w.git("commit", "-qam", "a line above")
+    w.git("push", "-q")
+    for title in ("Risks", "How it works"):
+        draft = w.document(title).with_suffix(".draft.md")
+        text = re.sub(r"\{\{two:1\b(-1)?", "{{two:2", draft.read_text())
+        assert text != draft.read_text(), text
+        draft.write_text(text.replace("# Risks: ", "# Risks: again, ") if title == "Risks" else text)
+        done = subprocess.run([PROGRAM.with_name("real_lines.py"), draft, w.document(title), w.at, "main", "HEAD"], cwd=w.at, env=w.env, capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+    code, said = w.run("again", "The lamp is off.\n")
+    m = w.sent()[-1]
+    assert code == 0 and files(m) == [str(w.document("Risks"))] and "How it works" in said, (said, files(m))
 
 
 def questions():
@@ -363,7 +383,7 @@ def show():
 def too_long():
     """a text over 300 words is refused, and one of 300 goes out. What the program adds does not count"""
     w = World("too-long")
-    for kind in ("plan", "result", "again", "news"):
+    for kind in ("plan", "result", "news"):
         w.refuse(kind, "word " * 301, "300")
     w.send("news", "word " * 300)
     w.send("result", "word " * 300)
@@ -660,7 +680,7 @@ def no_plannotator():
     assert w.run("result", TEXT, "--show")[0] == 0
 
 
-CHECKS = [own_branch, no_risks, nothing_goes_out, at_full, once_more, one_yes_left, journal_meanwhile, cards, kinds, no_documents, pull_requests, end_of_thread, by_hand, several_picks, no_plannotator, plan, result, fewer, agent_ships, one_place, own_thread, by_push, again, questions, news, first_message, more_files, show,
+CHECKS = [own_branch, seen_before, no_risks, nothing_goes_out, at_full, once_more, one_yes_left, journal_meanwhile, cards, kinds, no_documents, pull_requests, end_of_thread, by_hand, several_picks, no_plannotator, plan, result, fewer, agent_ships, one_place, own_thread, by_push, again, questions, news, first_message, more_files, show,
           too_long, bad_questions, not_pushed, old_documents, moved, own_button, no_pull_request, nothing_there, inbox_refuses]
 
 if __name__ == "__main__":

@@ -242,6 +242,28 @@ def as_written(document):
     return kept(document.parent).get(document.name, {}).get("sha") == sha(document.read_bytes().decode(errors="replace"))
 
 
+def content(document):
+    """What a person reads in it: without the version, and without the numbers of the lines, which move"""
+    text = document.read_text().rstrip().rpartition("\n")[0]
+    return sha(re.sub(r"(?m)^(`[^`\n]+`, lines? )[\d to]+", r"\1", text))
+
+
+def was_seen(document):
+    """Whether the person got it with this content already"""
+    return kept(document.parent).get(document.name, {}).get("seen") == content(document)
+
+
+def note_seen(documents):
+    """Writes down that these went to the person"""
+    for folder in {d.parent for d in documents}:
+        there = kept(folder)
+        for document in documents:
+            if document.parent == folder and document.name in there:
+                there[document.name]["seen"] = content(document)
+        if there:
+            repo.replace(folder / KEPT, json.dumps(there, indent=1, ensure_ascii=False) + "\n")
+
+
 def marks_of(draft):
     return [row.strip() for row, code in pieces(draft) if not code and MARK.fullmatch(row.strip())]
 
@@ -298,7 +320,7 @@ def main(words):
     there = kept(document.parent)
     notes = moved(there.get(document.name, {}), draft, repos)
     repo.replace(document, text)
-    there[document.name] = {"sha": sha(text), "marks": marks_of(draft), "versions": {name or "": at.version for name, at in repos.items()}}
+    there[document.name] = {"seen": there.get(document.name, {}).get("seen"), "sha": sha(text), "marks": marks_of(draft), "versions": {name or "": at.version for name, at in repos.items()}}
     repo.replace(document.parent / KEPT, json.dumps(there, indent=1, ensure_ascii=False) + "\n")
     print("\n".join([f"Written: {document}", *notes]))
 

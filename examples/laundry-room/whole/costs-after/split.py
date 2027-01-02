@@ -20,6 +20,12 @@ def shares(times, cents):
     return [(first, pays + cents - sum(c for _, c in out)), *out[1:]]
 
 
+def cents_of(cost):
+    """The cost in cents, or None when it is no amount such as 84.50"""
+    found = re.fullmatch(r"(\d+)(?:\.(\d\d?))?", cost)
+    return int(found[1]) * 100 + int((found[2] or "0").ljust(2, "0")) if found else None
+
+
 def fault(month, times, cents, today):
     """Why no sheet can be made, or nothing"""
     if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
@@ -27,9 +33,9 @@ def fault(month, times, cents, today):
     if month > today.strftime("%Y-%m"):
         return f"{month} has not begun yet"   # a wrong year would also make all kept sheets too old
     if not sum(n for _, n in times):
-        return f"Nobody washed in {month}, so there is nothing to split"
-    if cents <= 0:
-        return "The cost has to be more than 0"
+        return f"The list of {month} is empty: nobody washed, or the list did not come. No sheet was made"
+    if not cents:
+        return "The cost has to be an amount over 0, such as 84.50"
     return None
 
 
@@ -48,8 +54,10 @@ def keep(month, text, sheets=SHEETS):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.exit("Write it as: split.py 2026-03 84.50 < <the list of the month>")
     month, cost = sys.argv[1:]
-    times, cents = read(sys.stdin.read()), round(float(cost) * 100)
+    times, cents = read(sys.stdin.read()), cents_of(cost)
     if why := fault(month, times, cents, date.today()):
         sys.exit(why)
     sheet = "".join(f"Flat {flat}: {pays / 100:.2f}\n" for flat, pays in shares(times, cents))

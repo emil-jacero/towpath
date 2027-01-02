@@ -654,7 +654,7 @@ def result():
         box.parent.mkdir()
         box.write_text(json.dumps({"calls": [], "names": {talk: "Night"}, "messages": [{"id": talk, "thread": talk, "body": "x"}]}))
         (l.thread / "journal.md").write_text(f"# Wash at night\n\n**Name:** Night\n**Project:** {l.at} · **Branch:** night · **Pull request:** {address} · **Messages:** Plannotator Inbox, {talk}\n**Next:** Ship\n")
-        (l.thread / "text.md").write_text("The machines wash at night now.\n")
+        (l.thread / "text.md").write_text("The machines wash at night now.\n\nNo Risks document: nobody can get hurt.\n")
         said = l.do(f"{MESSAGE} result --thread night {l.thread}/text.md")
         sent = json.loads(box.read_text())["messages"][1:]
         assert len(sent) == 1 and sent[0]["thread"] == talk, f"{sent} {said}"
