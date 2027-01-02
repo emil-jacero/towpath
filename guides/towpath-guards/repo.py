@@ -637,6 +637,11 @@ def changes_settings(folder, commit, now):
     return any(entry(folder, b) != entry(folder, commit) for b in began)
 
 
+def releases(values, titles):
+    """Whether work with these titles makes a release that is the person's"""
+    return values["ship.release.unified"] != "agent" and any(matches(t, values["ship.release.titles"]) for t in titles)
+
+
 def may_go_out(folder, commit, now, way, titles=(), later=False):
     """Raises Stop when this version may not go to the main branch. `now` is what the server has there at this moment. `later`: the yes of the person is still to come, and only the rest is looked at"""
     if not is_here(folder, now):
@@ -663,7 +668,7 @@ def may_go_out(folder, commit, now, way, titles=(), later=False):
     if "approved" not in states and not later and changes_settings(folder, commit, now):
         raise Stop(f"it changes {FILE}, and that always needs the approval of the person")
     titles = [*titles, *git(folder, "log", "--format=%s", f"{now}..{commit}").splitlines()]
-    if s["ship.release.unified"] != "agent" and any(matches(t, s["ship.release.titles"]) for t in titles):
+    if releases(s, titles):
         raise Stop("it makes a release, and the person ships that", person=True)
 
 
@@ -984,8 +989,8 @@ def holds_in_idea(values, name, own, there):
         yield f"A helper of the type `towpath-worker` makes each larger search, {the_model(values, 'build')}"
     who = {field: "this thread" if field in own else FILE if field in there else "the default" for field in ("autonomy", "ask")}
     yield (f"Your first message says how far you go by yourself: `autonomy` is `{far}` ({who['autonomy']}), which means: {SAYS[('autonomy', far)]}. "
-           f"`ask` is {in_words(values['ask'])} ({who['ask']}): these decisions always come to them")
-    review = {"guided": "they get a summary, and documents where they are needed", "approval": "they get a summary", "automated": "nobody looks when the checks leave no fault"}[values["ship.review"]]
+           f"`ask` is {in_words(values['ask'])} ({who['ask']}): " + ("these decisions always come to them" if values["ask"] else "no kind of decision comes to them beyond that"))
+    review = {"guided": "they get a summary, and documents where they are needed", "approval": "they get a summary", "automated": "nobody looks when the checks leave no fault" if values["ship.shipped_by"] == "agent" else "they get a summary"}[values["ship.review"]]   # who presses the button looks
     out = {"person": "the person brings it out with a button", "agent": "you bring it out"}[values["ship.shipped_by"]]
     yield f"For the plan, who reviews and who brings it out: {review}, and {out}, {'by a pull request' if values['ship.way'] == 'pull-request' else 'by a push to the main branch'}"
     yield at_the_end(values, "build", name)
@@ -998,7 +1003,8 @@ def holds_in_build(values, thread):
     yield ("Write the tests as you see fit" if values["build.tests"] == "free"
            else "Another helper of the type `towpath-worker` writes the tests of each piece before its code, as `tests.md` says" if values["build.tests"] == "separate" and values["helpers"] != "none"
            else "Whoever builds writes the tests of each piece before its code, as `tests.md` says")
-    yield "The plan turns out wrong: " + {"design": "ask the person when the outline changes, which is for whom it is, what it does and what must never happen. Else decide, correct the plan, and say so", "full": "decide, correct the plan, and say so"}.get(
+    yield "The plan turns out wrong: " + {"design": "ask the person when the outline changes, which is for whom it is, what it does and what must never happen. Else decide, correct the plan, and say so"
+                                          + ("" if "decided" in values["ask"] else ". Only for a contradiction, the next line counts"), "full": "decide, correct the plan, and say so"}.get(
         values["autonomy"], "ask the person when they would get something else than they approved")
     yield who_settles(values)
     yield from asks_before(values, "Whatever else holds, ask the person before you decide on something that")
@@ -1022,16 +1028,17 @@ def holds_in_verify(values, thread):
 
 def holds_in_ship(values, thread):
     yield {"guided": "Make the documents of the review. They go to the person with the summary", "approval": "Make no documents. The summary goes to the person alone",
-           "automated": "Nobody has to look at the result, when all is true that `by-yourself.md` asks for. Read that page first"}[values["ship.review"]]
-    yield ("There is no second agent. The summary says: \"Nobody else looked.\"" if values["helpers"] == "none"
+           "automated": "Nobody has to look at the result, when all is true that `by-yourself.md` asks for. Read that page first"}["approval" if values["ship.review"] == "automated" and values["ship.shipped_by"] == "person" else values["ship.review"]]
+    yield ("There is no second agent. The summary says: \"Nobody else looked.\"" if not helped(values, "verify", ("none",))
            else "There is no second agent, because there are no documents. The summary says who checked the work in Verify" if values["ship.review"] != "guided"
            else f"A second agent looks, of the type `towpath-worker`, {the_model(values, 'verify')}" + (". So it has the model of your own session: name that one in the summary" if the_model(values, "verify") == "with no model named" else ""))
     yield who_settles(values)
     yield ("The person brings the work out, with the button that `message.py` adds. You bring nothing out: no merge, and no push to the main branch" if values["ship.shipped_by"] == "person"
-           else "The work is yours to bring out: you bring it out after their yes" + (", or at once where nobody has to look" if values["ship.review"] == "automated" else "") + ", as `by-yourself.md` says")
+           else "The work is yours to bring out: you bring it out after their yes" + (", or at once where nobody has to look" if values["ship.review"] == "automated" else "") + ", as `by-yourself.md` says"
+           + (f". A commit or a pull request with a title such as {in_words(values['ship.release.titles'])} makes a release, and that is the person's: `message.py` adds the button then" if values["ship.release.titles"] and values["ship.release.unified"] != "agent" else ""))
     yield "The work goes out by the pull request" if values["ship.way"] == "pull-request" else "There is no pull request: the commits go to the main branch themselves. Until then push nothing"
-    if values["autonomy"] == "full":
-        yield "A repair that would change what the person gets: decide yourself, correct the plan, and say so in the summary. Ask only when you cannot repair it"
+    yield "A repair that would change what the person gets: " + {"design": "ask them first when the outline changes, which is for whom it is, what it does and what must never happen. Else decide yourself, correct the plan, and say so in the summary",
+        "full": "decide yourself, correct the plan, and say so in the summary"}.get(values["autonomy"], "ask them first") + ". When you cannot repair a fault, ask"
     yield "Decisions are kept in {}, and words in {}".format(*(values.get(f"design.{field}", f"the place in use, else docs/{field}.md") for field in FIELDS["design"]))
     if values["autonomy"] in ("design", "full"):
         yield "The summary names the choices of yours that somebody would notice, and where to change each"
@@ -1107,7 +1114,7 @@ def open_phase(folder, phase, name, kind):
         ("towpath-forms/agy.md", "some things have another name in Antigravity", any(os.environ.get(name) for name in SESSION[1:])),
         ("towpath-forms/openspec.md", "this repo writes its changes down with OpenSpec", values["build.openspec"] != "none"),
         ("towpath-build/with-a-helper.md", "a helper builds, and you talk with the person", phase == "build" and helped(values, "build", ("none", "checks"))),
-        ("towpath-ship/by-yourself.md", "a part of bringing it out is yours", phase == "ship" and (values["ship.review"] == "automated" or values["ship.shipped_by"] == "agent"))])
+        ("towpath-ship/by-yourself.md", "a part of bringing it out is yours", phase == "ship" and values["ship.shipped_by"] == "agent")])
     tell_the_person([line for line in head if line.startswith("Not up to date")] + [f"Not understood in {FILE}: {line}" for line in [*file.wrong, *(thread.wrong if thread else [])]] + asked_of_towpath("--short"))
     if line := about_server(folder):
         print(f"\n{line}")

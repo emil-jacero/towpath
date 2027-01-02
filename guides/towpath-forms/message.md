@@ -22,7 +22,7 @@ Write it into a file in the thread folder.
 
 | The message | Kind | What the program adds |
 | --- | --- | --- |
-| The plan is ready | `plan` | `plan.md` with Approve |
+| The plan is ready | `plan` | `plan.md`, with Approve where the plan waits for a yes |
 | The work is ready | `result` | the documents of [the review](review.md), and the button or Approve |
 | Something changed after they saw the result | `again` | the same, for the new version |
 | You need an answer | `questions` | nothing. Each question is a block, as [its form](question.md) shows |

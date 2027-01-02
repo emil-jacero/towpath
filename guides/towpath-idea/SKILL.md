@@ -100,7 +100,7 @@ Write a text of 300 words at most: what they get, what you are least sure of, an
 "SKILLS_FOLDER/towpath-guards/message.py" plan --thread <name> <text file>
 ```
 
-It adds the plan with Approve. When it refuses, nothing was sent: put right what it says, and run it again. Does the plan wait for their approval, as the program said? Then end your turn.
+It adds the plan, with Approve where the plan waits for a yes. When it refuses, nothing was sent: put right what it says, and run it again. Does the plan wait for their approval, as the program said? Then end your turn.
 
 Only their Approve or their words about this plan are a yes. When they ask for a change, also together with a yes, make it, and send the plan again. Write the yes into the journal.
 
@@ -110,4 +110,4 @@ Only their Approve or their words about this plan are a yes. When they ask for a
 - [ ] The journal has each answer and each decision.
 - [ ] Its line `**Next:**` says: `Build: the first piece of the plan`.
 
-Then do what the program said about the end.
+Then do what the program said about the end. For a work with parts, [its page](with-parts.md) says what comes in place of Build.

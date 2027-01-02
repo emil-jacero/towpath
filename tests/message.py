@@ -255,6 +255,14 @@ def agent_ships():
         w.refuse("result", TEXT + "\n" + OUT, "Send it alone first")
 
 
+def release():
+    """where the agent ships, work that makes a release is the person's: it gets the button. Not with another title, and not where the agent makes releases too"""
+    for i, (way, more, titles, wanted) in enumerate((("pull-request", "", '["feat*"]', "button"), ("pull-request", "", '["fix*"]', "Approve"), ("pull-request", 'unified = "agent"\n', '["feat*"]', "Approve"),
+                                                     ("push", "", '["*"]', "button"), ("push", "", '["nothing*"]', "Approve"))):
+        w = World(f"release-{i}", f'[default.ship]\nshipped_by = "agent"\nway = "{way}"\n[default.ship.release]\n{more}titles = {titles}\n')
+        assert len(got := asks(w.send("result"))) == 1 and got[0].startswith(wanted), (way, titles, got)
+
+
 def no_risks():
     """a result without Risks says why there is none, where a review is wanted and something would go out"""
     bare = TEXT.replace("- No Risks document: nobody can get hurt.\n", "")
@@ -818,7 +826,7 @@ def no_plannotator():
     assert w.run("result", TEXT, "--show")[0] == 0
 
 
-CHECKS = [own_branch, main_moved, other_branch, old_decisions, next_line, second_look, seen_before, no_risks, nothing_goes_out, at_full, once_more, one_yes_left, journal_meanwhile, cards, kinds, no_documents, pull_requests, end_of_thread, by_hand, several_picks, no_plannotator, plan, result, fewer, agent_ships, one_place, own_thread, by_push, again, questions, news, first_message, without_a_thread, more_files, show,
+CHECKS = [own_branch, main_moved, other_branch, old_decisions, next_line, second_look, seen_before, no_risks, nothing_goes_out, at_full, once_more, one_yes_left, journal_meanwhile, cards, kinds, no_documents, pull_requests, end_of_thread, by_hand, several_picks, no_plannotator, plan, result, fewer, agent_ships, release, one_place, own_thread, by_push, again, questions, news, first_message, without_a_thread, more_files, show,
           too_long, bad_questions, not_pushed, old_documents, moved, own_button, no_pull_request, nothing_there, inbox_refuses]
 
 if __name__ == "__main__":

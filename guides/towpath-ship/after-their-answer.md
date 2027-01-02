@@ -13,7 +13,7 @@ Only these are a yes: words of the person about this version, their Approve, or 
 
 Tell them at once what you will do, and that the button of the old version must not be pressed any more. Then take one of the two:
 
-- **It changes a point of "What must hold" or a decision of the plan:** say so, and ask whether you go back to Idea with it. Do so only when they agree.
+- **It needs a design of its own,** such as a new part: say so, and ask whether you go back to Idea with it. Do so only when they agree.
 - **Anything else is a repair,** and you do it now:
   1. Change exactly what they asked for. Where a word, a decision or the plan says it otherwise, correct that too, and name it: what they say now holds. What else could change, such as the same word in another place, you only name in the message: do not ask first.
   2. Run all tests, and commit. With a pull request, push the branch and bring its text up to date.
@@ -59,4 +59,4 @@ Tell them at once what you will do, and that the button of the old version must 
 
 When they agree to the archiving in words, run it with `--archive yes --answer <id of their last message>`, and send nothing more there.
 
-**A thread that they merged by hand** gets no card: their merge is their yes, to the archiving too. Look at the real place, and close the thread.
+**A thread that they merged by hand** gets no card: their merge is their yes, to the archiving too. Look at the real place, and close it, with `--archive yes` where the program said `ask`.

@@ -82,7 +82,7 @@ A finding is each `no` in the list, and each fault that a helper reports. Write 
 For each fault, the most serious first:
 
 1. Write a test that fails because of it, where a test can hold it.
-2. Repair it. Change nothing else, and no old test.
+2. Repair it. Change nothing else. Of the tests that were there, change only one that is the fault itself.
 3. Run all tests.
 4. Commit it alone, and bring it to the server when the program said so.
 

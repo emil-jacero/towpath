@@ -2,7 +2,7 @@
 
 You start fresh. `plan.md` and `journal.md` in the thread folder say what was wanted and decided. The project holds the result, and its README says how to start and try it. You find out where the two differ. Another helper uses the result as a person would.
 
-**The list** is `reports/check-list.md` in the thread folder. Each sentence of the plan and the journal has four lines there. Fill them in, one sentence after the other. With `no rule`, the other three stay empty:
+**The list** is `reports/check-list.md` in the thread folder. Each sentence that binds has four lines there: those of the journal, and of the plan its points and its decisions. Fill them in, one sentence after the other. With `no rule`, the other three stay empty:
 
 | Line | What you write |
 | --- | --- |

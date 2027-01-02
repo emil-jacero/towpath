@@ -89,7 +89,7 @@ place = "house/laundry"     # example. Counts only with list = "issue" or "store
 
 | Example | Effect |
 | --- | --- |
-| `[docs]` with `when = "only documents change"`, and `[docs.ship]` with `review = "automated"` | Documents go out without a review. Everything else is reviewed as `[default.ship]` says |
+| `[docs]` with `when = "only documents change"`, and `[docs.ship]` with `review = "automated"` | Documents go out without a review, where the agent ships. Everything else is reviewed as `[default.ship]` says |
 | `[infra]` with `when = "a server or a deployment changes"`, and `[infra.ship]` with `shipped_by = "person"` | The person ships changes to servers, also where the agent ships everything else |
 
 In the next five parts, `<kind>` is `default` or a kind of the repo.
@@ -207,7 +207,7 @@ It holds for software. With `helpers = "none"`, the agent that you talk with doe
 | Field | Values | Default | Description |
 | --- | --- | --- | --- |
 | `dedicated` | `"person"`, `"agent"` | `"person"` | Who merges a pull request that holds only a release, pushes a tag, or makes a release on GitHub |
-| `unified` | `"person"`, `"agent"` | `"person"` | Who ships work that makes a release by going out. `"agent"`: as `shipped_by` says |
+| `unified` | `"person"`, `"agent"` | `"person"` | Who ships work that makes a release by going out. `"person"`: the summary comes with the button, also where the agent ships the rest. `"agent"`: as `shipped_by` says |
 | `branches` | list of patterns | `[]` | Branch names that mark a dedicated release |
 | `titles` | list of patterns | `[]` | Titles of a pull request or a commit that mark a unified release |
 

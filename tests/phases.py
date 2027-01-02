@@ -222,7 +222,7 @@ def pages():
             expect(house, phase, openspec)
     for i, settings in enumerate(({"ship.review": "automated"}, {"ship.shipped_by": "agent"}, {"ship.review": "automated", "ship.shipped_by": "agent"})):
         house = House(f"pages-alone-{i}", settings)
-        expect(house, "ship", alone)
+        expect(house, "ship", *[alone] * bool(i))   # where the person presses the button, they look
         for phase in ("idea", "build", "verify"):
             expect(house, phase)
     for name in ("head", "beside"):   # a part from its beginning, and a thread that became one later
@@ -531,7 +531,8 @@ def review():
     every("ship", [
         ({}, [documents], [summary, nobody]),
         ({"ship.review": "approval"}, [[summary, r"\bsummary\b"]], [documents, nobody]),
-        ({"ship.review": "automated"}, [[nobody, r"by-yourself\.md"]], [documents, summary]),
+        ({"ship.review": "automated", "ship.shipped_by": "agent"}, [[nobody + " at", r"by-yourself\.md"]], [documents, summary]),
+        ({"ship.review": "automated"}, [[summary, r"\bsummary\b"]], [documents, nobody]),   # the person presses, so they look
     ])
 
 
@@ -548,9 +549,10 @@ def second_agent():
 
 
 def full_repairs():
-    """a repair that would change what the person gets is the agent's own only at `full`"""
+    """a repair that would change what the person gets: at `full` the agent decides, at `design` when the outline stays, and else they are asked first"""
     line = r"repair that would change what the person gets"
-    every("ship", [({"autonomy": "full"}, [[line, r"decide yourself"]], []), *(({"autonomy": a}, [], [line]) for a in ("phases", "gates", "design"))])
+    every("ship", [({"autonomy": "full"}, [[line, r"decide yourself"]], [r"ask them first"]), ({"autonomy": "design"}, [[line, r"ask them first when the outline changes", r"decide yourself"]], []),
+                   *(({"autonomy": a}, [[line, r"ask them first"]], [line + ".*decide yourself"]) for a in ("phases", "gates"))])
 
 
 def kind_of_the_plan():
@@ -574,6 +576,12 @@ def brings_out():
         ({"ship.way": "push"}, [button, without], [by_pull]),
         ({"ship.shipped_by": "agent", "ship.way": "push"}, [mine, without], [r"\bbutton\b", by_pull]),
     ])
+
+
+def own_release():
+    """where the agent ships and a title makes a release that is the person's, Ship says so. Not where the agent makes the release, and not without titles"""
+    line, agent, feat = r"makes a release, and that is the person's.*message\.py", {"ship.shipped_by": "agent"}, {"ship.release.titles": ["feat*"]}
+    every("ship", [(agent | feat, [[r"feat\*", line]], []), (agent, [], [line]), (feat, [], [line]), (agent | feat | {"ship.release.unified": "agent"}, [], [line])])
 
 
 def remembers():
@@ -724,7 +732,7 @@ def for_the_plan():
     for i, (settings, *has) in enumerate((
             ({}, r"guided|documents|through", r"\bperson\b|\bbutton\b|\bthey\b", r"pull request"),
             ({"ship.review": "approval"}, r"approval|summary"),
-            ({"ship.review": "automated"}, r"automated|[Nn]obody"),
+            ({"ship.review": "automated", "ship.shipped_by": "agent"}, r"automated|[Nn]obody"),
             ({"ship.shipped_by": "agent"}, r"\bagent\b|[Yy]ou bring"),
             ({"ship.way": "push"}, r"no pull request|main branch|\bpush"))):
         rows.append(House(f"for-the-plan-{i}", settings).open("idea").one(r"\bplan\b", r"\bbrings?\b.*\bout\b|\bmerges?\b|\bships?\b", *has))
@@ -934,7 +942,7 @@ def start_looks_back():
 
 
 CHECKS = [order, nothing_more, pages, tell_settings, tell_tools, tools_hang, other_server, card, session, as_before, one_open, several, no_thread, kinds, refused, another_folder, above_the_repo,
-          checks, repairs, asks_before, after_verify, contradictions, review, second_agent, full_repairs, kind_of_the_plan, brings_out, remembers, own_choices, end,
+          checks, repairs, asks_before, after_verify, contradictions, review, second_agent, full_repairs, kind_of_the_plan, brings_out, own_release, remembers, own_choices, end,
           idea_new, idea_new_rest, idea_kinds, questions, approval, searches, first_message, for_the_plan, after_idea, asks_always, builds, writes_tests, plan_is_wrong, branch, after_build,
           start_folder, start_journal, start_prints, start_taken, start_refused, start_no_git, start_looks_back]
 

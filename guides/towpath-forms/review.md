@@ -91,7 +91,7 @@ Only the flat that was asked may answer.
 - **Where to look:** the places of step 1, what Verify found, and what `findings.md` left alone.
 - **For the proof, search the tests for each danger, and read the one that you find.** It must fail as soon as the danger comes true. Without one, write `No test`, and how you tried it, or `No test. Not tried.` Reading the code is no try.
 - **The map** has four to eight boxes, from top to bottom. The mark stands on top in bold, as in the example. A box that did not change has none.
-- **How it works** begins with one sentence and `Nothing to approve.`, then the same map and the same line about the marks, letter by letter. Then it follows one real case through the change, with a heading for each box that has a mark: two or three sentences, and its code.
+- **How it works** begins with `# How it works: <what the change does>`, one sentence and `Nothing to approve.`, then the same map and the same line about the marks, letter by letter. Then it follows one real case through the change, with a heading for each box that has a mark: two or three sentences, and its code.
 - **Say only what you saw.**
 - Plain words, 400 at most in each, without the code.
 

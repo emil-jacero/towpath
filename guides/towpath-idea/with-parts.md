@@ -24,4 +24,4 @@ When the list of the parts is to stand in an issue or a store, the same message 
 
 The message also says how the parts start: when the person sends `/swarm` as a reply in this thread of the Inbox, and not in Claude Code. The agents talk through it, and only the person can begin it. When Swarm is not switched on in Plannotator, say where: Settings, Capabilities.
 
-After the yes, open the guide `towpath-lead`, and not `towpath-build`. At `autonomy = phases` the person types `/towpath-lead <thread>`.
+After the yes, the line `Next` of the journal says `Lead: begin`. Open the guide `towpath-lead`, and not `towpath-build`, whatever the program said about the end. At `autonomy = phases` the person types `/towpath-lead <thread>`.

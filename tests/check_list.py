@@ -381,6 +381,23 @@ def where():
         assert a not in h.bad(b, "where"), value
 
 
+def other_worktree():
+    """a file that stands only in a worktree of the project, where the branch of the thread is checked out, is found too"""
+    h = made("other-worktree", SMALL)
+    h.fill_all()
+    a, b, _ = h.read()
+    git = lambda *words, cwd=h.project: subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@localhost", *map(str, words)], cwd=cwd, check=True, capture_output=True)
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-qm", "first")
+    git("worktree", "add", "-q", "-b", "swap", h.project.parent / "beside")
+    (h.project.parent / "beside/new.py").write_text("one\ntwo\n")
+    h.fill(b, where="new.py:2")
+    h.good()
+    h.fill(b, where="new.py:3")
+    h.bad(b, "no line 3")
+
+
 def project_gone():
     """where the project of the journal is not there, `where` still has its form, and nobody looks for the file"""
     h = made("project-gone", SMALL, project=False)
@@ -445,7 +462,7 @@ def gone():
     h.good()
 
 
-CHECKS = [plan, names, example, sentences, journal, once, first, nothing_there, empty, holds, no_rule, where, project_gone, result, new, gone]
+CHECKS = [plan, names, example, sentences, journal, once, first, nothing_there, empty, holds, no_rule, where, other_worktree, project_gone, result, new, gone]
 
 if __name__ == "__main__":
     names_ = [check.__name__ for check in CHECKS]

@@ -33,34 +33,34 @@ Run this in the folder of the project. With no name, leave `--thread <name>` out
 "SKILLS_FOLDER/towpath-guards/repo.py" settings --thread <name> --phase ship
 ```
 
-It prints what holds in this thread, and which files to read now. Keep its lines at hand: the steps below say "as the program said" where they count. Open no other form than the ones that it or a step names.
+It prints what holds in this thread, and which files to read now. The steps below say "as the program said" where its lines count. Open no other form than the ones that it or a step names.
 
-**When the line `Next` of the journal waits for the person, and they answered,** go on with [after their answer](after-their-answer.md), and do not begin here.
+**When the line `Next` waits for the person, and they answered:** after a result, go on with [after their answer](after-their-answer.md). To a question before it, write the answer into the journal, and go on with step 2.
 
 ## 2. Does a known fault break the plan?
 
-Read "What does not" in `reports/verify.md`, and `findings.md`. Hold each fault against "What must hold" and the decisions of the plan. Then read the file with the decisions of the project, and hold the work against them too. Write the answer for each into the journal.
+Hold each fault in `reports/verify.md` ("What does not") and `findings.md` against "What must hold" and the decisions of the plan. Then read the file with the decisions of the project, and hold the work against them too. Write the answer for each into the journal.
 
 | The fault | You do |
 | --- | --- |
 | breaks a point or a decision, and you can repair it | Repair it now: a test that fails because of it, the repair, all tests, a commit of its own. Write into `reports/verify.md` that it is repaired |
-| breaks one, and you cannot repair it, or the repair would change what they get | Send no result. Ask, and stop until they answer |
-| is a contradiction: two things that the person said or approved, or the work and a decision of the project, and nobody asked them which one holds | Do as the program said about contradictions. To ask: send no result, and stop until they answer. Never choose yourself because one seems newer or more exact |
+| breaks one, and you cannot repair it, or the repair would change what they get | Do as the program said about such a repair |
+| is a contradiction: two things that the person said or approved, or the work and a decision of the project, and nobody asked them which one holds | Do as the program said about contradictions. Never choose yourself because one seems newer or more exact |
 | breaks nothing in the plan | Name it in the summary |
 
 **A result with a fault that breaks the plan never goes out with a button,** also when the summary names it.
 
-**To ask,** write the question as [its form](../towpath-forms/question.md) shows, and send it with `"SKILLS_FOLDER/towpath-guards/message.py" questions --thread <name> <text file>`.
+**To ask,** send no result. Write the question as [its form](../towpath-forms/question.md) shows, send it with `"SKILLS_FOLDER/towpath-guards/message.py" questions --thread <name> <text file>`, and stop until they answer.
 
 ## 3. Write down what the project should remember
 
-It goes out with the work. A small change mostly has nothing of this. The program said where it is kept.
+It goes out with the work. A small change mostly has nothing of this. The program said where.
 
 - **A decision,** with its reason, when a later thread would do harm without it.
 - **A word** that got a fixed meaning.
 - **How to start and try the project,** when that changed.
 
-**A decision that stands there already is the person's.** When the plan goes against it, that is a contradiction, and step 2 says what to do. Change it only when they were asked about it and said which one holds.
+**A decision that stands there already is the person's.** When the plan goes against it, that is a contradiction: change it only when step 2 has settled which one holds.
 
 ## 4. Commit, and push the branch
 
@@ -83,7 +83,7 @@ Into `summary.md` in the thread folder, in 300 plain words at most. The person d
 - **Known faults:** <each one, also the small ones. Or: none>
 - **Not checked:** <each point, and why>
 - **Other than the plan:** <what, and why>
-- **Decision changed:** <which one of the project, how, and where they said so.>
+- **Decision changed:** <which one of the project, how, and who settled it, where>
 - **Who looked:** <the model of the second agent, such as Haiku 5.5, what it found, and what of it you did not take in. Or: Nobody else looked>
 - **When you say yes:** <exactly what happens, and the way back>
 ```
@@ -107,4 +107,4 @@ gh pr ready <number>
 
 It adds the documents, the version and the one place for the yes, and writes into the journal what you wait for. Never write a button yourself. When it refuses, nothing was sent: put right what it says, and run it again.
 
-Then write one line in the chat that says what went to the Inbox, and end your turn. When they answer, go on with [after their answer](after-their-answer.md).
+Say in one line in the chat what went to the Inbox, and end your turn. When they answer, go on with [after their answer](after-their-answer.md).

@@ -222,8 +222,8 @@ class Pull:
         where = found and (found[1] or "") + found[2]
         self.where = self.own if not where or where.removeprefix("github.com/") == self.own.removeprefix("github.com/") else where
         self.mine = self.where == self.own
-        said = json.loads(self.ask(folder, "pr", "view", self.number, "--json", "state,isDraft,headRefOid,headRefName,baseRefName"))
-        self.version, self.branch, self.main = said["headRefOid"], said["headRefName"], said["baseRefName"]
+        said = json.loads(self.ask(folder, "pr", "view", self.number, "--json", "state,isDraft,title,headRefOid,headRefName,baseRefName"))
+        self.version, self.branch, self.main, self.title = said["headRefOid"], said["headRefName"], said["baseRefName"], said["title"]
         name = f"pull request {self.number}"
         if said["state"] != "OPEN":
             raise Stop(f"{name} is not open, it is {said['state'].lower()}. Look at the number in the head of the journal. When your work is out already, its summary goes as `news`")
@@ -272,18 +272,24 @@ def the_whole(talk):
 NOTHING = "nothing to bring out"
 
 
+def titles_of(folder, version):
+    """The titles of the commits that would go out. None where the version or the main branch is not on this computer"""
+    now = repo.server(folder, repo.the_remote(folder))[1]
+    return repo.git(folder, "log", "--format=%s", f"{now}..{version}").splitlines() if repo.is_here(folder, now) and repo.is_here(folder, version) else []
+
+
 def last_act(talk, values, folder):
-    """The versions that would go out, and the button that brings them out. None when nothing goes out: no git, no server, or the journal says so"""
+    """The versions that would go out, the button that brings them out, and the titles of this work. No button when nothing goes out: no git, no server, or the journal says so"""
     back = "The way back is one more commit that undoes it."
     inside = repo.in_git(folder)
     remote, named = inside and repo.the_remote(folder), archive.pulls_of(talk.head)
     if not named and (not remote or (talk.field("Pull request") or "").strip("`").lower().startswith(NOTHING)):
-        return [talk.version(folder)] if inside and talk.branch else [], ""
+        return [talk.version(folder)] if inside and talk.branch else [], "", []
     if values["ship.way"] == "push":
         version, (main, now) = talk.version(folder), repo.server(folder, remote)
         if repo.is_here(folder, now) and repo.contains(folder, now, version):
             raise Stop(f"the version {version[:12]} of the branch {talk.branch} is on the branch {main} of the server already, so there is nothing to push. Look at the branch in the head of the journal, and at whether all is committed. When your work is out already, its summary goes as `news`")
-        return [version], button(f"Push {talk.name or 'this work'} to the branch {main}\nVersion {version[:12]}. {back}", f"env -u GIT_CONFIG_COUNT git push {remote} {version}:{main}")
+        return [version], button(f"Push {talk.name or 'this work'} to the branch {main}\nVersion {version[:12]}. {back}", f"env -u GIT_CONFIG_COUNT git push {remote} {version}:{main}"), titles_of(folder, version)
     if not named:
         raise Stop(f"the head of {talk.file} names no pull request, or something that is not clear. Write it as `**Pull request:** <its number>`, and on a Forgejo its whole address. When this work changed nothing in git, write `**Pull request:** {NOTHING}`")
     pulls = [Pull(name, folder) for name in named]
@@ -291,7 +297,7 @@ def last_act(talk, values, folder):
         raise Stop(f"the head of {talk.file} names the branch {talk.branch}, and pull request {own[0].number} is that of the branch {own[0].branch}. Look at which of the two is wrong")
     into = " and ".join(dict.fromkeys(p.main for p in pulls))
     what = " and ".join(f"pull request {p.number}" + ("" if p.mine else f" of {p.where}") for p in pulls)
-    return [p.version for p in pulls], button(f"Merge {what} into the branch {into}\n{' and '.join('Version ' + p.version[:12] for p in pulls)}. {back}", " && \\\n".join(p.merge(folder) for p in pulls))
+    return [p.version for p in pulls], button(f"Merge {what} into the branch {into}\n{' and '.join('Version ' + p.version[:12] for p in pulls)}. {back}", " && \\\n".join(p.merge(folder) for p in pulls)), [t for p in pulls for t in [p.title, *(titles_of(folder, p.version) if p.mine else [])]]
 
 
 ASK = """:::question
@@ -343,7 +349,7 @@ def looked(talk, versions, text, folder, seen):
     there = "\n".join(f.read_text(errors="replace") for f in (talk.thread.at / "evidence").glob("second-look*.md"))
     if missing := [v for v in versions if v[:7] not in there and not only_main_came(folder, seen, v)]:
         raise Stop(f"no report of a second agent names the version {missing[0][:12]}, which would go out. Start the second agent for it, as step 5 of the review form says, also for a small change, and keep its report as {talk.thread.at}/evidence/second-look.md, "
-                   "with the version that it looked at. When the settings say `helpers = none`, write into your text: `Nobody else looked.`")
+                   "with the version that it looked at. When `repo.py settings --phase ship` said that there is no second agent, write into your text: `Nobody else looked.`")
 
 
 def old_entries(folder, version):
@@ -368,8 +374,8 @@ def result(kind, talk, values, folder, text):
     elif talk.part and values["ship.way"] == "push":   # nothing of it is pushed by this yes
         versions, act = [talk.version(folder)], ""
     else:
-        versions, act = last_act(talk, values, folder)
-        person = person and bool(act)
+        versions, act, titles = last_act(talk, values, folder)
+        person = bool(act) and (person or not talk.part and repo.releases(values, titles))   # a release stays with the person, also where the agent ships the rest
     which = f"Version {versions[0][:12]}" if versions else "The work"
     there = documents(talk.thread) if talk.leads or values["ship.review"] == "guided" else []
     fits = [d for d in there if all(any(v.startswith(own) for v in versions + laid) for own in d[2])]

@@ -170,6 +170,11 @@ def project_of(thread):
     return at if at and at.is_absolute() and at.is_dir() else None
 
 
+def folders_of(project):
+    """The folder of the project, and its worktrees: the work can be checked out in one of them"""
+    return [project, *(Path(at.read_text().strip()).parent for at in sorted(project.glob(".git/worktrees/*/gitdir")))]
+
+
 def wrong_place(where, project):
     """What is wrong with a place, or nothing"""
     if where.lower().lstrip("`*").startswith("nowhere"):
@@ -178,10 +183,10 @@ def wrong_place(where, project):
     if not places:
         return "`where` names no line. Write it as `path/file.py:12`, or begin with `nowhere`"
     for path, line in places if project else []:
-        at = project / path
-        if not at.is_file():
+        there = [at for folder in folders_of(project) if (at := folder / path).is_file()]
+        if not there:
             return f"there is no file {path} in {project}"
-        count = len(at.read_bytes().splitlines())
+        count = max(len(at.read_bytes().splitlines()) for at in there)
         if not 1 <= int(line) <= count:
             return f"{path} has {count} lines, and no line {line}"
     return None
