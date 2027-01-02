@@ -996,6 +996,14 @@ def holds_in_idea(values, name, own, there):
     yield at_the_end(values, "build", name)
 
 
+def where_it_opens(values, folder):
+    """The line that says in which repo the draft opens, and with which program, so that nobody weighs that. None where it cannot be said"""
+    if values["ship.way"] == "pull-request":
+        with contextlib.suppress(Stop):
+            if in_git(folder) and the_remote(folder) and not stranger(address_of(folder), folder):
+                yield f"The draft opens in the repo {repo_of(folder)}, with `{program(repo_of(folder))[0]}`. That is settled, also where `git remote -v` shows another address, such as a folder"
+
+
 def holds_in_build(values, thread):
     yield ("You build, piece by piece" if not helped(values, "build", ("none", "checks"))
            else f"A helper of the type `towpath-worker` builds each piece, one after the other, {the_model(values, 'build')}" if values["helpers"] == "pieces"
@@ -1105,6 +1113,8 @@ def open_phase(folder, phase, name, kind):
         print(("This is the only open thread of the project. " if alone else "") + f"The folder of the thread is {thread.at}. Read `journal.md` in it from the top, then `plan.md`." if (thread.at / "plan.md").exists() or phase != "idea" else f"The folder of the thread is {thread.at}. Read `journal.md` in it from the top. There is no plan yet.")
     print(f"\nWhat holds in {phase.capitalize()}:")
     lines = list(holds_in_idea(values, thread.short if thread else "<thread>", counts, {**file.kinds["default"], **file.kinds.get(kind, {})}) if phase == "idea" else {"build": holds_in_build, "verify": holds_in_verify, "ship": holds_in_ship}[phase](values, thread))
+    if phase == "build":
+        lines[-1:-1] = where_it_opens(values, folder)
     if pick:
         lines.append("This repo lists kinds of work: " + "; ".join(f"`{name}`" + (f", when {own['when']}" if "when" in own else ", when no other fits") for name, own in sorted(pick.items(), key=lambda kind: kind[0] == "default"))
                      + ". Write the right one into the plan, after `**Kind of work:**`, and run this again with `--kind` as soon as you know it")

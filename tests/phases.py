@@ -821,6 +821,21 @@ def branch():
     ])
 
 
+def where_it_opens():
+    """Build names the repo and the program for the draft. Not where there is no pull request, and not where the address is none of a server"""
+    line = r"draft opens in the repo"
+    h = House("opens-github")
+    h.on_server("git@github.com:house/laundry.git", known=None)
+    h.open("build").one(line, r"house/laundry, with `gh`")
+    h = House("opens-forgejo")
+    h.on_server("https://forge.test/house/laundry.git")
+    h.open("build").one(line, r"forge\.test/house/laundry, with `\S*/forgejo\.py`")
+    h = House("opens-push", {"ship.way": "push"})
+    h.on_server("git@github.com:house/laundry.git", known=None)
+    h.open("build").none(line)
+    House("opens-folder").open("build").none(line)
+
+
 def after_build():
     """the agent goes on to Verify by itself, and at `phases` the person types it, with the name of the thread"""
     itself, typed = ["towpath-verify", r"\bSkill\b"], ["/towpath-verify swap", r"\bstop\b"]
@@ -943,7 +958,7 @@ def start_looks_back():
 
 CHECKS = [order, nothing_more, pages, tell_settings, tell_tools, tools_hang, other_server, card, session, as_before, one_open, several, no_thread, kinds, refused, another_folder, above_the_repo,
           checks, repairs, asks_before, after_verify, contradictions, review, second_agent, full_repairs, kind_of_the_plan, brings_out, own_release, remembers, own_choices, end,
-          idea_new, idea_new_rest, idea_kinds, questions, approval, searches, first_message, for_the_plan, after_idea, asks_always, builds, writes_tests, plan_is_wrong, branch, after_build,
+          idea_new, idea_new_rest, idea_kinds, questions, approval, searches, first_message, for_the_plan, after_idea, asks_always, builds, writes_tests, plan_is_wrong, branch, where_it_opens, after_build,
           start_folder, start_journal, start_prints, start_taken, start_refused, start_no_git, start_looks_back]
 
 if __name__ == "__main__":
