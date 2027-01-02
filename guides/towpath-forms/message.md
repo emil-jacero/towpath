@@ -56,12 +56,12 @@ Only these are a yes: words of the person about this version, their Approve, or 
 
 ## When they answer
 
+To the result: [what Ship does then](../towpath-ship/after-their-answer.md). To the plan:
+
 | They | You do |
 | --- | --- |
-| pressed the button, or approved | Write it into the journal with the version, and go on |
-| approved, and wrote a comment that asks for a change | That is no yes to the change. Make it, and send `again` |
-| wrote a comment or asked for a change | Answer at once what you will do. Say that the button of the old version must not be pressed. Make the change, and send `again` |
-| pressed the old button before the change was there | The work is out. Say so, and propose the change as work of its own |
+| approved | Write it into the journal, and go on |
+| asked for a change, also together with a yes | That is no yes to the change. Make it, and send `plan` again |
 | wrote a rule, or something about other work | Answer it. It is no yes |
 
 ## With no Plannotator

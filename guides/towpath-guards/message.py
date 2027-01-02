@@ -438,10 +438,8 @@ def kind_of_work(talk, file, kind):
     others = [name for name in file.kinds if name != "default"]
     if not others or kind in ("questions", "news"):
         return "default"
-    plan = talk.thread.at / "plan.md"
-    found = re.search(r"^\*\*Kind of work:\*\*[ \t]*`?([\w-]+)", plan.read_text(), re.M) if plan.exists() else None
-    if found and found[1] in file.kinds:
-        return found[1]
+    if (found := repo.kind_in_plan(talk.thread)) in file.kinds:
+        return found
     if talk.leads:
         return "default"
     raise Stop(f"this repo lists kinds of work, and plan.md names none of them after `**Kind of work:**`. Say with --kind which one this is: {', '.join(file.kinds)}")
