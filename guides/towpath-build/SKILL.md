@@ -57,7 +57,7 @@ In the order of the plan. Take the next one only when this one is done.
 
    Work that is no software has none.
 3. **Build it, and make the tests pass.** Do not bend a test. A wrong one is corrected, and the journal says which and why.
-4. **Try it as its proof in the plan says,** on the real thing where you can. Keep the output in `evidence/`. Before you try something beside a real thing, such as a running program or their data, name what it could stop or change, and let the trial check that all of it stayed as it was.
+4. **Try it as its proof in the plan says,** on the real thing where you can. Keep the output in `evidence/`. What cannot be tried on this computer stands in the report under "Not checked", with what you tried in its place, and the work goes on. Before you try something beside a real thing, such as a running program or their data, name what it could stop or change, and let the trial check that all of it stayed as it was.
 5. **Run all tests, and commit the piece.**
 6. **Bring it to the server,** as the program said. [The form of the pull request](../towpath-forms/pull-request.md) shows its text. Never push tests without their code.
 7. **Write into the journal** that the piece is done and how it was seen. Then change the line `**Next:**` at the top of the journal to the next piece. That line stands there once: write no second one further down.
@@ -72,6 +72,8 @@ In the order of the plan. Take the next one only when this one is done.
 | The proof in the plan is wrong | The plan turned out wrong, as above. Never change the proof in silence: it is the meaning of "done" |
 | A fault next door, or a weak spot | Write it into `findings.md`, and leave it alone |
 | The person says something | Write it into the journal at once, in their words |
+
+**Before you ask,** look for the answer in the plan and the journal. What the person settled there is settled, also when one sentence of theirs settles many cases, such as "the plan holds". Do not ask whether you may write down or carry out what they said already.
 
 **To ask,** write the question as [its form](../towpath-forms/question.md) shows, and send it with `"SKILLS_FOLDER/towpath-guards/message.py" questions --thread <name> <text file>`. It stops only what hangs on it.
 
