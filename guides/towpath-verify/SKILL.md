@@ -108,6 +108,6 @@ Done is when all of this is true:
 - [ ] The command of step 2 names no empty line.
 - [ ] `reports/verify.md` stands, and has every finding.
 - [ ] All tests pass, and nothing is left uncommitted.
-- [ ] The line `**Next:**` in the journal says: `Ship: Verify is finished, see reports/verify.md`, and names each question that is still open.
+- [ ] The line `**Next:**` at the top of the journal says: `Ship: Verify is finished, see reports/verify.md`, and names each question that is still open.
 
 Then do what the program said about the end.

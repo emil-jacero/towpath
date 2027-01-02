@@ -60,7 +60,7 @@ In the order of the plan. Take the next one only when this one is done.
 4. **Try it as its proof in the plan says,** on the real thing where you can. Keep the output in `evidence/`. Before you try something beside a real thing, such as a running program or their data, name what it could stop or change, and let the trial check that all of it stayed as it was.
 5. **Run all tests, and commit the piece.**
 6. **Bring it to the server,** as the program said. [The form of the pull request](../towpath-forms/pull-request.md) shows its text. Never push tests without their code.
-7. **Write into the journal** that the piece is done and how it was seen, and the next piece as `**Next:**`.
+7. **Write into the journal** that the piece is done and how it was seen. Then change the line `**Next:**` at the top of the journal to the next piece. That line stands there once: write no second one further down.
 
 **While you build:**
 
@@ -86,6 +86,6 @@ Write `reports/build.md` as [the form](../towpath-forms/report.md) shows.
 - [ ] Each piece of the plan is proved, and its proof lies in `evidence/`.
 - [ ] All tests pass, and nothing is left uncommitted.
 - [ ] `reports/build.md` stands.
-- [ ] The line `**Next:**` in the journal says: `Verify: the build is finished, see reports/build.md`.
+- [ ] The line `**Next:**` at the top of the journal says: `Verify: the build is finished, see reports/build.md`.
 
 Then do what the program said about the end.

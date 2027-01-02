@@ -108,6 +108,6 @@ Only their Approve or their words about this plan are a yes. When they ask for a
 
 - [ ] The plan is approved, or was sent where the program said that you do not wait.
 - [ ] The journal has each answer and each decision.
-- [ ] Its line `**Next:**` says: `Build: the first piece of the plan`.
+- [ ] Its line `**Next:**` at the top says: `Build: the first piece of the plan`.
 
 Then do what the program said about the end. For a work with parts, [its page](with-parts.md) says what comes in place of Build.

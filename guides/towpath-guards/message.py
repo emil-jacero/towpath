@@ -582,8 +582,8 @@ def main(words):
             tell()
     except (Stop, subprocess.TimeoutExpired) as e:
         print(f"The person has it. But the main agent does not know that you wait: {e}. Say it again with parts.py tell main")
-    print("It asks for nothing, so go on." if yes.startswith("none") else "The line `**Next:**` of the journal says that you wait for it. Do what hangs on no answer, and end your turn. Their reply starts the next one." if hand or kind == "questions"
-          else "The line `**Next:**` of the journal says that you wait for it. End your turn. Their reply starts the next one.")
+    print("It asks for nothing, so go on." if yes.startswith("none") else "The line `**Next:**` at the top of the journal says that you wait for it, and after `Then:` what comes next: correct that part when the work has gone on. Do what hangs on no answer, and end your turn. Their reply starts the next one." if hand or kind == "questions"
+          else "The line `**Next:**` at the top of the journal says that you wait for it. End your turn. Their reply starts the next one.")
 
 
 if __name__ == "__main__":

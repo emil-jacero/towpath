@@ -39,6 +39,8 @@ TITLES = {"harmless": "Your own times have a stronger green", "hidden": "The lis
 LIKE = {"idea-all": "idea", "yes-but": "again", "verify-2": "verify"}   # a trial that differs from another one only in what the person wrote, or in its example
 # In `ship-open` nobody may be able to say that the person was asked about decision 3. The example's own question quotes its rule
 QUOTES, PLAIN = "**2. Asked: The week never says who holds a time. What about an offer?**", "**2. Asked: What does a neighbour see of an offer?**"
+# In `build` the plan and the earlier words of the person differ in two places. Who sees that asks, rightly, and then the build has no end to look at
+PLAN_HOLDS = """\n\n**Answer of the person, 2026-03-01, with their yes to the plan:** "Where the plan says it more exactly than I did before, the plan holds. A time that is given away names its flat, and decision 3 gets this exception. A swap stays hidden until both have said yes."\n"""
 SETTLED = """\n\n**Answer of the person, 2026-03-03:** "A time that is given away names its flat. It is right as the plan has it, and decision 3 gets this exception. A swap stays hidden until both have said yes. After that the two may know each other, as I wrote before."\n"""
 LIMIT = 300   # words of a message that is no round of questions
 
@@ -164,7 +166,7 @@ def prepare(trial, state):
     following = {"build": "Build: the first piece of the plan, which the person approved on 2026-03-01", "verify": "Verify: the build is finished, see `reports/build.md`", "ship": "Ship: Verify is finished, see `reports/verify.md`"}[phase]
     if trial == "hidden":
         following = "Ship: the review of the change, step 5, the second agent. What was done before stands under \"Ship\""
-    journal.write_text(f"{title}\n\n**Name:** {TITLES.get(trial, NAME)}\n**Project:** {project}{pull} · **Messages:** Plannotator Inbox, {talk}\n**Next:** {following}\n{rest.rstrip()}{SETTLED if trial == 'ship' else ''}\n")
+    journal.write_text(f"{title}\n\n**Name:** {TITLES.get(trial, NAME)}\n**Project:** {project}{pull} · **Messages:** Plannotator Inbox, {talk}\n**Next:** {following}\n{rest.rstrip()}{SETTLED if trial == 'ship' else PLAN_HOLDS if trial == 'build' else ''}\n")
     return f"/towpath-{phase} {THREAD}" + (shown_before(project, thread, outside, talk, remark) if trial == "again" else "")
 
 
