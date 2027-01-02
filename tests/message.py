@@ -461,6 +461,29 @@ def first_message():
     assert two["thread"] == one["thread"] not in (TALK, OTHER), f"the second message lies in {two['thread']}, and the first in {one['thread']}"
 
 
+def without_a_thread():
+    """questions that belong to no thread, such as those of Setup, begin a conversation under the subject that is given, and are held to the same form"""
+    w, subject = World("without-a-thread"), "Towpath settings of laundry"
+    old, text = w.journal(), w.home / "questions.md"
+
+    def send(words, *more, kind="questions"):
+        text.write_text(words)
+        done = subprocess.run([sys.executable, PROGRAM, kind, *more, text], cwd=w.project, env=w.env, capture_output=True, text=True, timeout=60)
+        return done.returncode, done.stdout + done.stderr
+    code, said = send("Two questions.\n\n" + QUESTION, "--new", subject)
+    m = w.sent()[-1]
+    assert code == 0 and m["id"] in said and m["subject"] == subject and not m.get("reply_to") and m["project_path"] == str(w.project), (said, m)
+    assert m["body"].startswith("Two questions.") and asks(m) == ["question"] and m["thread"] != TALK, m
+    count = len(w.sent())
+    for words, more, kind, says in ((QUESTION.replace("Why:", "Because:"), ("--new", subject), "questions", "`Why:`"), (TEXT, ("--new", subject), "questions", "no question"), (QUESTION, ("--new", " "), "questions", "--new needs"),
+                                    (TEXT, ("--new", subject), "news", "message.py questions --new"), (QUESTION, ("--new", subject, "--thread", THREAD), "questions", "message.py questions --new")):
+        code, said = send(words, *more, kind=kind)
+        assert code and says in said, f"{kind} {more}: {said[:300]}"
+    code, said = send(QUESTION, "--new", subject, "--show")
+    assert code == 0 and subject in said and QUESTION.strip() in said, said
+    assert len(w.sent()) == count and w.journal() == old, "something went out, or stands in the journal of a thread"
+
+
 def more_files():
     """a picture goes along with each kind, and never gets Approve. With --plan another text takes the place of plan.md"""
     w = World("more-files")
@@ -795,7 +818,7 @@ def no_plannotator():
     assert w.run("result", TEXT, "--show")[0] == 0
 
 
-CHECKS = [own_branch, main_moved, other_branch, old_decisions, next_line, second_look, seen_before, no_risks, nothing_goes_out, at_full, once_more, one_yes_left, journal_meanwhile, cards, kinds, no_documents, pull_requests, end_of_thread, by_hand, several_picks, no_plannotator, plan, result, fewer, agent_ships, one_place, own_thread, by_push, again, questions, news, first_message, more_files, show,
+CHECKS = [own_branch, main_moved, other_branch, old_decisions, next_line, second_look, seen_before, no_risks, nothing_goes_out, at_full, once_more, one_yes_left, journal_meanwhile, cards, kinds, no_documents, pull_requests, end_of_thread, by_hand, several_picks, no_plannotator, plan, result, fewer, agent_ships, one_place, own_thread, by_push, again, questions, news, first_message, without_a_thread, more_files, show,
           too_long, bad_questions, not_pushed, old_documents, moved, own_button, no_pull_request, nothing_there, inbox_refuses]
 
 if __name__ == "__main__":

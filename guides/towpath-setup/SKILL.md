@@ -139,10 +139,10 @@ Send it as [a message](#a-message) with the file, and end your turn. When they w
 
 ## A message
 
-Write the text into a file first. The first message begins a conversation of its own:
+Write the text into a file first. The questions begin a conversation of their own. Run this in the repo. It refuses a question that lacks something, and says what:
 
 ```sh
-jq -Rs '{subject: "Towpath settings of <repo>", body: .}' <text file> | plannotator inbox call send_message -
+"SKILLS_FOLDER/towpath-guards/message.py" questions --new "Towpath settings of <repo>" <text file>
 ```
 
 Each later one is a reply. Leave out `attachments` when no file goes along:

@@ -2,6 +2,7 @@
 """Sends a message into the conversation of a thread, with what has one right answer put in by this program.
 
   message.py <plan|result|again|questions|news> --thread <name> [--kind <name>] [--plan <path>] [--file <path>] [--show] <text file>
+  message.py questions --new <subject> [--show] <text file>
 
   plan        the plan is ready: plan.md goes along with Approve on it
   result      the work is ready: the documents of its review go along, and the one place for the yes
@@ -14,6 +15,8 @@ conversation. It refuses a text that lacks something, and says what to do. --sho
 --file, as often as you like, sends one more file along, such as a picture. --plan, with `plan`, names the file that gets
 Approve in place of plan.md, such as an OpenSpec change. --kind is the kind of work that this is, where the settings list some
 and plan.md does not name it.
+
+--new is for questions that belong to no thread, such as those of Setup. They begin a conversation with that subject.
 
 A part of a large work and its main thread use the same command. A yes to a part brings nothing out, so there is no button.
 Where a part asks through the main agent, its text goes there, with the command that sends it. In the main thread, `result`
@@ -472,6 +475,20 @@ def by_part(talk, kind, again, asked, change):
     return (lambda: parts.tell(thread, "main", f"ASK: {what}")) if what else None, itself
 
 
+def ask_alone(subject, text, show):
+    """Questions that belong to no thread, in a conversation of their own"""
+    if not subject:
+        raise Stop("--new needs the words that the conversation begins with")
+    here = Path.cwd()
+    fields = {"subject": subject, "body": text + "\n", "project_path": str(repo.main_folder(here) if repo.in_git(here) else here)}
+    if show:
+        print(f"Not sent, only shown. Conversation: a new one, {subject}\n\n{text}")
+        return
+    key = hashlib.sha256(json.dumps(fields).encode()).hexdigest()[:32]   # the same message after an answer that got lost is one message
+    message, _ = send(fields | {"idempotency_key": f"towpath-{key}"})
+    print(f"Sent: {message}. End your turn. Their reply starts the next one.")
+
+
 def main(words):
     named, rest, more, show, words = {}, [], [], False, list(words)
     while words:
@@ -479,7 +496,7 @@ def main(words):
         name, is_there, value = word.partition("=")
         if word == "--show":
             show = True
-        elif name in ("--thread", "--kind", "--plan", "--file"):
+        elif name in ("--thread", "--kind", "--plan", "--file", "--new"):
             if not is_there and not words:
                 raise Stop(f"{name} needs a value")
             value = value if is_there else words.pop(0)
@@ -489,7 +506,8 @@ def main(words):
                 named[name] = value
         else:
             rest.append(word)
-    if len(rest) != 2 or "--thread" not in named or rest[0] not in KINDS or "--plan" in named and rest[0] != "plan":
+    alone = set(named) == {"--new"} and not more and rest[:1] == ["questions"]
+    if len(rest) != 2 or not alone and ("--thread" not in named or "--new" in named) or rest[0] not in KINDS or "--plan" in named and rest[0] != "plan":
         sys.exit(__doc__)
     kind, file = rest
     try:
@@ -502,6 +520,8 @@ def main(words):
     if gone := [f for f in [*more, *([other] if other else [])] if not f.is_file()]:
         raise Stop(f"{gone[0]} is not a file")
     asked = check(kind, text)
+    if alone:
+        return ask_alone(named["--new"].strip(), text, show)
     talk, folder = place(named["--thread"])
     work = named.get("--kind") or kind_of_work(talk, repo.read(folder, "default")[0], kind)
     _, base, _ = repo.read(folder, work)

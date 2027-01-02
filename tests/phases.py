@@ -440,6 +440,18 @@ def another_folder():
     h.refuse("--thread", "swap", "--phase", "ship", says=("another folder", "Ask the person", re.escape(str(h.project)), re.escape(str(h.home / "other"))), folder=h.home)
 
 
+def above_the_repo():
+    """a thread that is begun one folder above its repo is not made under the wrong project: the repo is named. With a ` .` it belongs to that folder, and with several repos too"""
+    h = House("above-the-repo")
+    top = h.home / "top"
+    (top / "garden/.git").mkdir(parents=True)
+    said = h.call("start", "--name", "Dry", folder=top)
+    assert said.code and f"cd {top}/garden" in said.text and not list((h.home / ".towpath/threads").glob("*/dry")), said.text
+    assert not h.call("start", "--name", "Dry", ".", folder=top).code and (h.home / ".towpath/threads/top/dry/journal.md").is_file()
+    (top / "shed/.git").mkdir(parents=True)
+    assert not h.call("start", "--name", "Wet", folder=top).code and (h.home / ".towpath/threads/top/wet/journal.md").is_file()
+
+
 # ---- Verify
 
 def checks():
@@ -921,7 +933,7 @@ def start_looks_back():
         assert name == "iron" or said.text.index("the page is white") > said.text.index(idea), said.text
 
 
-CHECKS = [order, nothing_more, pages, tell_settings, tell_tools, tools_hang, other_server, card, session, as_before, one_open, several, no_thread, kinds, refused, another_folder,
+CHECKS = [order, nothing_more, pages, tell_settings, tell_tools, tools_hang, other_server, card, session, as_before, one_open, several, no_thread, kinds, refused, another_folder, above_the_repo,
           checks, repairs, asks_before, after_verify, contradictions, review, second_agent, full_repairs, kind_of_the_plan, brings_out, remembers, own_choices, end,
           idea_new, idea_new_rest, idea_kinds, questions, approval, searches, first_message, for_the_plan, after_idea, asks_always, builds, writes_tests, plan_is_wrong, branch, after_build,
           start_folder, start_journal, start_prints, start_taken, start_refused, start_no_git, start_looks_back]

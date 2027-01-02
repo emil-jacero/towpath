@@ -1393,6 +1393,9 @@ def main(words):
     elif "--name" in named:
         if does != "start" or len(rest) > 1 or drops or set(named) - {"--name", "--thread"}:
             sys.exit(__doc__)
+        if not rest and not in_git(".") and len(only := repos_below(".")) == 1:   # a session often stands one folder above, and its thread would lie under the wrong project, without its settings
+            raise Stop(f"this folder is no repo, and there is one repo in it. Nothing was made yet. Run `cd {shlex.quote(str(Path(only[0]).resolve()))}`, then the same command, and stay in that folder for the other commands of Towpath. "
+                       "Only when the work is about this folder itself, add ` .` at the end of the command")
         begin(rest[0] if rest else ".", named["--name"], name)
     elif "--file" in named:
         if does != "settings" or rest or drops or "--thread" in named:
