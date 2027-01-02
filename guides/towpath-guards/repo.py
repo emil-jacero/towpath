@@ -1008,7 +1008,7 @@ def holds_in_ship(values, thread):
     yield {"guided": "Make the documents of the review. They go to the person with the summary", "approval": "Make no documents. The summary goes to the person alone",
            "automated": "Nobody has to look at the result, when all is true that `by-yourself.md` asks for. Read that page first"}[values["ship.review"]]
     yield ("There is no second agent. The summary says: \"Nobody else looked.\"" if values["helpers"] == "none"
-           else f"A second agent looks, of the type `towpath-worker`, {the_model(values, 'verify')}")
+           else f"A second agent looks, of the type `towpath-worker`, {the_model(values, 'verify')}" + (". So it has the model of your own session: name that one in the summary" if the_model(values, "verify") == "with no model named" else ""))
     yield who_settles(values)
     yield ("The person brings the work out, with the button that `message.py` adds. You bring nothing out: no merge, and no push to the main branch" if values["ship.shipped_by"] == "person"
            else "The work is yours to bring out: you bring it out after their yes" + (", or at once where nobody has to look" if values["ship.review"] == "automated" else "") + ", as `by-yourself.md` says")
