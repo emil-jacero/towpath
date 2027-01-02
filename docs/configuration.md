@@ -295,6 +295,7 @@ The agent does it with these commands, in the project:
 | Command | What it does |
 | --- | --- |
 | `repo.py settings --thread <name>` | Prints what counts in this thread, what waits for a press, and the text of the button |
+| `repo.py settings --thread <name> --phase <phase>` | The same in sentences, for the phase that begins: what follows from the values for what the agent does there |
 | `repo.py override --thread <name> autonomy=design ask=spending,security` | Writes down what the thread wants. A list has commas, and `ask=none` is the empty one. `--drop <field>` goes back to the file |
 | `repo.py allow --thread <name> <fingerprint>` | Your press. It refuses when a session of Claude Code or agy runs it |
 | `repo.py close --thread <name>` | Ends what the thread wants and what you allowed, at the end of the thread |

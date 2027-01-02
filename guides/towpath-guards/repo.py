@@ -7,6 +7,8 @@
   repo.py settings --phase <idea|build|verify|ship> [--thread <name>] [--kind <name>] [<folder>]
                                                   opens a thread for a phase: what follows from the values, in sentences.
                                                   With no name it takes the only thread that is open. Idea needs none yet
+  repo.py settings --phase setup [<folder>]       looks at a repo, or at a folder that holds several, before its settings are set
+                                                  up: what counts, what the repo shows, and which settings are new
   repo.py start --name <name in words> [--thread <folder>] [<folder of the project>]
                                                   makes a thread: its folder, and the journal with its head
   repo.py override --thread <name> [--kind <name>] <field>=<value> ... | --drop <field>
@@ -1018,18 +1020,29 @@ def holds_in_ship(values, thread):
            "no": "At the end the conversation stays, so send no card. `--archive no`"}[values["archive"]]
 
 
-def moved():
-    """The line of `towpath check --short`, when a tool has moved away from the version that Towpath was tried with"""
+def asked_of_towpath(what):
+    """What `towpath check` says: with --short, that a tool has moved away from the version that Towpath was tried with, and with --newer, that there is a newer Towpath"""
     if not shutil.which("towpath"):
         return []
     with contextlib.suppress(OSError, subprocess.SubprocessError, UnicodeDecodeError):
-        return [line for line in subprocess.run(["towpath", "check", "--short"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=20).stdout.splitlines() if line.strip()]
+        return [line for line in subprocess.run(["towpath", "check", what], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=20).stdout.splitlines() if line.strip()]
     return []
+
+
+def open_also(pages):
+    """Names the pages that are needed here: each with why, and whether it is"""
+    if wanted := [f"- {GUIDES / there}: {why}" for there, why, needed in pages if needed]:
+        print("\nOpen also:\n" + "\n".join(wanted))
+
+
+def tell_the_person(lines):
+    if lines:
+        print("\nTell the person:\n" + "\n".join(f"- {line}" for line in lines))
 
 
 def open_phase(folder, phase, name, kind):
     if phase not in PHASES:
-        raise Stop(f"--phase takes {' or '.join(PHASES)}, and not {phase!r}")
+        raise Stop(f"--phase takes {' or '.join(PHASES)}, or setup, and not {phase!r}")
     alone, new = name is None, name is None and phase == "idea"
     if alone and not new:
         there = open_threads(folder)
@@ -1067,22 +1080,140 @@ def open_phase(folder, phase, name, kind):
         lines.append("This repo lists kinds of work: " + "; ".join(f"`{name}`" + (f", when {own['when']}" if "when" in own else ", when no other fits") for name, own in sorted(pick.items(), key=lambda kind: kind[0] == "default"))
                      + ". Write the right one into the plan, after `**Kind of work:**`, and run this again with `--kind` as soon as you know it")
     print("\n".join(f"- {line}." if line[-1] not in '."' else f"- {line}" for line in lines))
-    pages = [(there, why) for there, why, wanted in (
+    open_also([
         ("towpath-forms/parts.md", "this thread is a part of a larger work, and there some things are done in another way", "**Part of:**" in journal.split("\n## ")[0] or thread and (thread.at / "part-of.md").exists()),
         ("towpath-forms/agy.md", "some things have another name in Antigravity", any(os.environ.get(name) for name in SESSION[1:])),
         ("towpath-forms/openspec.md", "this repo writes its changes down with OpenSpec", values["build.openspec"] != "none"),
         ("towpath-build/with-a-helper.md", "a helper builds, and you talk with the person", phase == "build" and helped(values, "build", ("none", "checks"))),
-        ("towpath-ship/by-yourself.md", "a part of bringing it out is yours", phase == "ship" and (values["ship.review"] == "automated" or values["ship.shipped_by"] == "agent"))) if wanted]
-    if pages:
-        print("\nOpen also:\n" + "\n".join(f"- {GUIDES / there}: {why}" for there, why in pages))
-    tell = [line for line in head if line.startswith("Not up to date")] + [f"Not understood in {FILE}: {line}" for line in [*file.wrong, *(thread.wrong if thread else [])]] + moved()
-    if tell:
-        print("\nTell the person:\n" + "\n".join(f"- {line}" for line in tell))
+        ("towpath-ship/by-yourself.md", "a part of bringing it out is yours", phase == "ship" and (values["ship.review"] == "automated" or values["ship.shipped_by"] == "agent"))])
+    tell_the_person([line for line in head if line.startswith("Not up to date")] + [f"Not understood in {FILE}: {line}" for line in [*file.wrong, *(thread.wrong if thread else [])]] + asked_of_towpath("--short"))
     if line := about_server(folder):
         print(f"\n{line}")
     say_card(folder, thread, kind, waits, file)
     if thread:
         join_the_inbox()
+
+
+# ---- the settings of a repo: what the guide of Setup has to know before it asks
+
+RELEASES = r"release-please-config\.json|\.release-please-manifest\.json|\.releaserc(\..+)?|release\.config\..+|\.changeset|\.goreleaser\.ya?ml|cliff\.toml"
+HALF_WAY = "towpath-settings"   # the branch that the guide of Setup makes
+
+
+def repos_below(folder):
+    """The names of the git repos directly below a folder. A worktree or a submodule is none, when its repo is this folder or a neighbour"""
+    here, found = Path(folder).resolve(), []
+    for at in sorted(here.iterdir()):
+        mark = at / ".git"
+        if at.is_symlink() or not mark.exists():
+            continue
+        if mark.is_file():
+            there = re.search(r"^gitdir: (.+)$", mark.read_text(errors="replace"), re.M)
+            if there and (at / there[1].strip()).resolve().is_relative_to(here):
+                continue
+        found.append(at.name)
+    return found
+
+
+def signs(folder, version):
+    """What the main branch of a repo shows about how work is done there"""
+    came = [line.split("\t", 1) for line in git(folder, "log", "--first-parent", "-50", "--format=%H %P%x09%s", version).split("\n")]
+    by_pull = sum(len(commits.split()) > 2 and title.startswith(("Merge pull request ", "Merge branch ")) or bool(re.search(r" \(#\d+\)$", title)) for commits, title in came)
+    yield f"{by_pull} of the last {len(came)} commits on the main branch came by a pull request"
+    files = git(folder, "ls-tree", "-r", "--full-tree", "--name-only", version).splitlines()
+    tops = {file.split("/")[0] for file in files}
+    tools = sorted(name for name in tops if re.fullmatch(RELEASES, name))
+    tag = run(["git", "describe", "--tags", "--abbrev=0", version], folder, good=(0, 128))[1] or git(folder, "for-each-ref", "--sort=-creatordate", "--count=1", "--format=%(refname:short)", "refs/tags")
+    yield "Releases: " + "; ".join([f"the files {', '.join(tools)}"] * bool(tools) + [f"the newest tag is {tag}"] * bool(tag)) if tools or tag else "There is no sign of releases"
+    places = {"decisions": set(), "words": set()}
+    for file in files:
+        *folders, name = file.split("/")
+        for i, part in enumerate(folders):
+            if part.casefold() in ("decisions", "adr", "adrs"):
+                places["decisions"].add("/".join(folders[:i + 1]) + "/")
+                break
+        if found := re.fullmatch(r"(decisions|adrs?)|(glossary|words|context)", name.casefold().removesuffix(".md")) if name.casefold().endswith(".md") else None:
+            places["decisions" if found[1] else "words"].add(file)
+    for what, there in places.items():
+        if there:
+            yield f"Places of {what}: {', '.join(sorted(there))}"
+    if not any(places.values()):
+        yield "There is no place for decisions or words"
+    if "openspec" in tops:
+        yield (f"There is a folder openspec/. Its last commit is of {git(folder, 'log', '-1', '--format=%as', version, '--', ':(top)openspec')}, and this computer has "
+               + ("the program `openspec`" if shutil.which("openspec") else "no program `openspec`"))
+    if "i2c.yaml" in tops:
+        yield "There is an i2c.yaml, which belongs to Idea to Code"
+    there = [name for name in git(folder, "for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes").splitlines() if name == HALF_WAY or name.endswith("/" + HALF_WAY)]
+    if there:
+        yield f"A setup was left half way: the branch {' and '.join(there)} is there. Go on with it, and with its pull request and its conversation, and begin no second one"
+
+
+def rows_of_settings():
+    """The list of settings: [the cell of the field, its values, what it changes, the newest day]"""
+    rows = re.findall(r"^\| (`.+?) \| (.*?) \| (.*) \| (\d{4}-\d\d-\d\d.*?) \|$", (GUIDES / "towpath-setup/settings.md").read_text(), re.M)
+    return [[field, values, changes, max(re.findall(r"\d{4}-\d\d-\d\d", since))] for field, values, changes, since in rows]
+
+
+def said_by(name, value, there):
+    return f"`{name}` is {in_words(value, 'not set')} ({f'it stands in {FILE}' if there else 'the default'})"
+
+
+def look_for_setup(folder):
+    """Prints all that can be looked up before the person is asked. Changes nothing"""
+    several, git_here = repos_below(folder), in_git(folder)
+    several = several if len(several) > 1 else []
+    if not git_here and not several:
+        raise Stop("This folder is no git repo, and holds no two of them. A setup is for a repo, or for the folder that holds several repos")
+    version, text, tell, made = None, None, [], None
+    file, _, head = read(folder, "default")
+    tell += [line for line in head if line.startswith("Not up to date") or line.startswith("No ") and "could be read here" in line]
+    if git_here:
+        with contextlib.suppress(Stop):
+            version = newest(folder)[0]
+        version = version or run(["git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}"], folder, good=(0, 1, 128))[1] or None
+        if version and entry(folder, version):
+            text = git(folder, "cat-file", "-p", f"{version}:{FILE}")
+            made = git(folder, "log", "--diff-filter=A", "--format=%as", version, "--", f":(top){FILE}").splitlines()
+    if several:
+        across, words = workspace(folder)
+        on_disk = Path(folder) / FILE
+        if text is None and on_disk.is_file():
+            text, made = on_disk.read_text(errors="replace"), [time.strftime("%Y-%m-%d", time.localtime(on_disk.stat().st_mtime))]
+        tell += [line for line in words if line not in tell and not line.startswith("Not up to date")]
+        print(f"This folder holds several repos: {', '.join(several)}")
+        print("\nWhat counts now:\n" + "\n".join(f"- {said_by('workspace.' + name, value, name in (across or {}))}" for name, value in (WORKSPACE | {"place": None} | (across or {})).items()))
+    else:
+        unseen = next((line for line in file.wrong if line.startswith(f"whether this repo has a {FILE}")), None)
+        print(f"Whether this repo has a {FILE} is not known. Write none until it is: a second file could take the place of the first" if unseen else "This repo has no commit yet" if not version else f"This repo has a {FILE} on its main branch" if text is not None else f"This repo has no {FILE}")
+        values, own = values_of(file, "default"), file.kinds["default"]
+        first = ["autonomy", "ask", "ship.review", "ship.shipped_by"]
+        lines = [said_by(name, values[name], name in own) for name in first + [name for name in own if name not in first and name in values]]
+        lines += [said_by(f"design.{name}", value, True) for name, value in file.design.items()]
+        lines += [f"`{name}`, a kind of work of its own, when {its.get('when', 'nothing says when')}: {', '.join(f'`{field}` is {in_words(value)}' for field, value in its.items() if field != 'when') or 'nothing is different'}" for name, its in file.kinds.items() if name != "default"]
+        print("\nWhat counts now:\n" + "\n".join(f"- {line}" for line in lines))
+        if version:
+            print("\nWhat this repo shows:\n" + "\n".join(f"- {line}" for line in signs(folder, version)))
+    rows = rows_of_settings()
+    if text is not None:
+        known = re.search(r"knew the settings up to (\d{4}-\d\d-\d\d)", text)
+        day = known[1] if known else (made or ["2026-12-22"])[-1]
+        there = {f"workspace.{name}" for name in file.workspace or {}} | {f"design.{name}" for name in file.design} | set(file.kinds["default"])
+        if several:
+            there |= {f"workspace.{name}" for name in across or {}}
+        new = [row for row in rows if row[0].startswith("`workspace.") == bool(several) and (row[3] > day or not known and row[3] == day) and not set(re.findall(r"`([\w.]+)`", row[0])) <= there]
+        print(f"\nNew since {day}:\n" + "\n".join(f"- {field}: {values}. {changes}" for field, values, changes, _ in new) if new else f"\nNothing is new since {day}.")
+    print(f"\nThe day for the comment of the file: {max(row[3] for row in rows)}")
+    tops = git(folder, "ls-tree", "--full-tree", "--name-only", version).splitlines() if version else []
+    open_also([("towpath-setup/a-file-is-there.md", f"there is a {FILE} already", text is not None),
+               ("towpath-setup/several-repos.md", "this folder holds several repos", several),
+               ("towpath-setup/openspec-or-i2c.md", "the repo has a folder openspec/ or an i2c.yaml", {"openspec", "i2c.yaml"} & set(tops)),
+               ("towpath-forms/agy.md", "some things have another name in Antigravity", any(os.environ.get(name) for name in SESSION[1:]))])
+    if not several or text is not None and version:
+        tell += [f"Not understood in {FILE}: {line}" for line in file.wrong if not several or f"Not understood: {line}" not in tell]
+    tell_the_person(tell + asked_of_towpath("--short") + asked_of_towpath("--newer"))
+    if line := about_server(folder):
+        print(f"\n{line}")
 
 
 def begin(folder, name, short):
@@ -1204,8 +1335,13 @@ def main(words):
     (does, *rest), kind, name = rest or [""], named.get("--kind", "default"), named.get("--thread")
     if "--phase" in named:
         if does != "settings" or len(rest) > 1 or drops or "--file" in named:
-            raise Stop(f"--phase goes with `settings` alone, and takes {' or '.join(PHASES)}. --file does not go with it")
-        open_phase(rest[0] if rest else ".", named["--phase"], name, named.get("--kind"))
+            raise Stop(f"--phase goes with `settings` alone, and takes {' or '.join(PHASES)}, or setup. --file does not go with it")
+        if named["--phase"] != "setup":
+            open_phase(rest[0] if rest else ".", named["--phase"], name, named.get("--kind"))
+        elif set(named) != {"--phase"}:
+            raise Stop(f"{' and '.join(sorted(set(named) - {'--phase'}))} does not go with --phase setup, which looks at a whole repo")
+        else:
+            look_for_setup(rest[0] if rest else ".")
     elif "--name" in named:
         if does != "start" or len(rest) > 1 or drops or set(named) - {"--name", "--thread"}:
             sys.exit(__doc__)

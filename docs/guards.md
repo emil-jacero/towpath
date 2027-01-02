@@ -36,11 +36,13 @@ They stand in [`guides/towpath-guards/`](../guides/towpath-guards/) and are inst
 
 **`pre-push.py`** gets the real branches and commits from git, so the spelling of the command does not matter.
 
-**`repo.py`** reads `towpath.toml`, for the guides and for `pre-push.py`, so that the two cannot understand the file differently. It lays over it what a thread wants to be different, and keeps what the person pressed for. It also brings finished work out, as the next part says.
+**`repo.py`** reads `towpath.toml`, for the guides and for `pre-push.py`, so that the two cannot understand the file differently. It lays over it what a thread wants to be different, and keeps what the person pressed for. When a phase begins, it tells the agent in sentences what follows from the values. It makes the folder of a new thread, and looks at a repo before its setup. It also brings finished work out, as the next part says.
 
 **`archive.py`** is run by Ship at the end of a thread, and by the guides when a new one starts. It copies the sessions of the thread and its conversation into `saved/`, compares each copy with its original, and archives the conversation when that is wanted. What the person wrote and no agent has answered it shows to the agent, and never weighs it itself. A copy is never replaced by one that lacks something, and no message or session is deleted. After your yes it also takes the agents of the thread off the list with `claude rm` ([agy has its own ways](agy.md#the-end-of-a-thread)), which removes an agent's own worktree only when nothing in it is unsaved. The sessions, of Claude Code and of agy, are those that `repo.py settings --thread` noted, and those that wrote in the conversation. [What it does with each value](configuration.md#the-end-of-a-thread-kind) stands in the reference.
 
 **`permission.py`** is a hook of the agents that do the parts of a large work, and of no other session. Claude Code calls it when a command needs a permission, and for a part that agy does, `agy_part.py` calls it. It sends a card into the main thread, reads it back, and takes it back when it does not show exactly this command with the two choices. Then it waits for the person's pick. An answer of another agent, a closed card, or a fault of its own: the command does not run. [What the person sees](large-work.md#how-it-goes) stands with the large work. [`tests/permission.py`](../tests/permission.py) tries each way in which it must not allow.
+
+**The other programs in that folder** stop nothing and keep nothing: `message.py`, `real_lines.py`, `check_list.py`, `forgejo.py`, and those of large work and of Antigravity. [The architecture](architecture.md#the-parts) says what they do.
 
 ### What the agent may bring out
 

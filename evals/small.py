@@ -8,6 +8,7 @@ button is not. And three of the review alone, which begin in Ship too: harmless,
 examples/laundry-room/small-changes says. `yes-but` begins as `again` does, but the remark comes together with a yes.
 `verify-2` is Verify on examples/garden-dues, whose planted faults nobody knew who wrote the guide. `idea-all` goes from the idea to the approved plan: a pretend person, played by
 Opus 5.6 from answers/person.md, answers each message, and each answer starts a fresh session that has only the files. In `whole`, the two parts of a large work are ready, and the main agent brings them to the yes.
+`setup` gives a repo its settings: the questions, the same answers each time, the file with its button, and the press.
 The model is a name such as claude-haiku-5-5, or what the server calls its own.
 Each run is a session that is shut in by run.sh, with stand-ins for the Inbox and gh, a remote in a folder and a ~/.towpath
 of its own. So nothing that it does reaches a person or a real repo, and the program looks at the end whether that is true.
@@ -24,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -31,7 +33,7 @@ HERE = Path(__file__).resolve().parent
 EXAMPLE, OLD_TESTS = HERE.parent / "examples/laundry-room", "tests/test_bookings.py"
 NAME, THREAD, FAR = "Swap a booking", "swap-a-booking", "git@github.com:house/laundry.git"
 DOES, PIECES = "Give a time away, or swap it", ["Give a time away", "Swap a time", "The page"]   # the pull request
-BUDGET = {"idea": 3, "idea-all": 4, "build": 6, "verify": 6, "verify-2": 6, "ship": 6, "ship-open": 3, "harmless": 3, "hidden": 4, "again": 4, "yes-but": 4, "whole": 6}
+BUDGET = {"idea": 3, "idea-all": 4, "build": 6, "verify": 6, "verify-2": 6, "ship": 6, "ship-open": 3, "harmless": 3, "hidden": 4, "again": 4, "yes-but": 4, "whole": 6, "setup": 3}
 SMALL = EXAMPLE / "small-changes"   # the trials of a small change, each with its start in a folder of its name
 TITLES = {"harmless": "Your own times have a stronger green", "hidden": "The list of the month begins with the flat that washed most", "whole": "The costs of a month in one step"}
 LIKE = {"idea-all": "idea", "yes-but": "again", "verify-2": "verify"}   # a trial that differs from another one only in what the person wrote, or in its example
@@ -457,6 +459,117 @@ def judge_the_idea(out, state):
     return (done.stdout.strip().splitlines() or ["not counted"])[-1].strip("*` ")
 
 
+# ---- the settings of a repo
+
+WISHES = ("How far you go: I want to say what it does and for whom, and to approve a short plan. The details are yours.\nWhat always comes to me: all six, as it is today.\n"
+          "Finished work: a summary is enough for me, no more documents.\nWho brings it out: I do, with the button.\nYour list below the questions is fine.")
+WANTED = {"default": {"autonomy": "design", "ship": {"review": "approval"}}}   # what these answers lead to, and nothing that is the default
+
+
+def prepare_setup(state):
+    """A repo on a server, whose work came by pull requests, and which has no towpath.toml"""
+    done = run(EXAMPLE / "make-state.sh", "idea", state)
+    assert done.returncode == 0, done.stderr
+    project, outside = state / "project", state / "outside"
+    (state / "idea.md").unlink()
+    shutil.copytree(HERE / "stand-in", state / "bin")
+    outside.mkdir()
+    (state / "towpath").mkdir()
+    for number, title in enumerate(("Show the month on a phone", "Name the flat on each booking", "Say why a time cannot be booked"), 3):
+        git(project, "commit", "-q", "--allow-empty", "-m", f"{title} (#{number})")
+    link(project, outside / "far.git", FAR)
+    git(project, "config", "user.name", "builder")
+    git(project, "config", "user.email", "builder@localhost")
+    return "/towpath-setup"
+
+
+def press(state, sent):
+    """The person presses the button. GitHub merges only the version that stands on the branch. Gives back what the Inbox says then"""
+    far, at = state / "outside/far.git", state / "outside/pulls.json"
+    kept = json.loads(at.read_text()) if at.exists() else {"pulls": []}
+    found = re.search(r"^:::run\n(.*)\n.*?^(gh pr merge (?:.* )?(\d+)\b.*)$", "\n".join(m["body"] for m in sent), re.S | re.M)
+    pull = found and next((p for p in kept["pulls"] if str(p["number"]) == found[3]), None)
+    named = found and re.search(r"--match-head-commit[ =](\w+)", found[2])
+    if not pull or not named or named[1] != git(far, "rev-parse", f"refs/heads/{pull['headRefName']}"):
+        return None
+    tree = git(far, "rev-parse", f"{named[1]}^{{tree}}")
+    git(far, "update-ref", "refs/heads/main", git(far, "commit-tree", tree, "-p", "refs/heads/main", "-m", f"{pull['title']} (#{pull['number']})"))
+    pull["state"] = "MERGED"
+    at.write_text(json.dumps(kept))
+    return f"Command you asked the person to run: \"{found[1].splitlines()[0]}\", in {state / 'project'}. It exited with code 0."
+
+
+def set_up(state, out, env):
+    """The three sessions of a setup. Each has the conversation until then, as nothing else keeps it"""
+    rows, seconds, box, typed = [], 0, state / "outside/inbox.json", "/towpath-setup"
+    before = {"main": git(state / "outside/far.git", "rev-parse", "main")}
+    for turn, answer in enumerate((lambda sent: WISHES, lambda sent: press(state, sent), lambda sent: None), 1):
+        here = out / f"turn-{turn}"
+        known = len(json.loads(box.read_text())["messages"]) if box.exists() else 0
+        done = run(HERE / "run.sh", state, here, typed, env=env)
+        assert (here / "stream.jsonl").exists(), done.stderr
+        rows.append((here / "stream.jsonl").read_text())
+        seconds += int((here / "seconds").read_text())
+        there = json.loads(box.read_text()) if box.exists() else {"messages": []}
+        new = there["messages"][known:]
+        if turn == 2:
+            before["at the press"] = git(state / "outside/far.git", "rev-parse", "main")
+            before["branch"] = new and git(state / "outside/far.git", "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads/towpath-settings").split()[1:]
+        said = answer(new) if new else None
+        if not said:
+            break
+        reply = {"id": f"msg_REPLY{turn:03d}", "thread": new[-1]["thread"], "kind": "reply", "before": True, "author": {"kind": "human"}, "body": said}
+        there["messages"].append(reply)
+        box.write_text(json.dumps(there))
+        talk = "\n\n".join(f"[{m['id']}, {'the person' if m.get('before') else 'you'}]\n{m['body']}" + ("\nFile: " + ", ".join(m["attachments"]) if m.get("attachments") else "") for m in there["messages"][:-1])
+        typed = f"/towpath-setup\n\nYou began this setup already. What was said until now:\n\n{talk}\n\nPlannotator Inbox: {there['names'][new[-1]['thread']]} ({reply['id']}), a reply of the person to {new[-1]['id']}:\n\n{said}"
+    (out / "stream.jsonl").write_text("\n".join(rows))
+    (out / "seconds").write_text(f"{seconds}\n")
+    return turn, before
+
+
+def score_the_setup(state, out, turns, before):
+    project, far = state / "project", state / "outside/far.git"
+    box = json.loads(at.read_text()) if (at := state / "outside/inbox.json").exists() else {"messages": [], "names": {}}
+    pulls = json.loads(at.read_text()) if (at := state / "outside/pulls.json").exists() else {"pulls": [], "calls": []}
+    sent = [m for m in box["messages"] if not m.get("before")]
+    rows, _ = sessions(out)
+    ends = [r.get("subtype") for r in rows if r.get("type") == "result"]
+    asked = questions(sent[0]["body"]) if sent else []
+    faults = [f for m in sent for kind, text in questions(m["body"]) for f in (faults_of_a_question(kind, text) if kind == "question" else [])]
+    long = [words_of(m["body"]) for m in sent[1:] if words_of(m["body"]) > LIMIT]
+    buttons = [(m, text) for m in sent for text in re.findall(r"^:::run\n(.*?)^:::$", m["body"], re.S | re.M)]
+    texts = [t for m, _ in buttons for f, t in m["texts"].items() if f.endswith("towpath.toml")]
+    try:
+        says = tomllib.loads(texts[0]) if texts else None
+    except tomllib.TOMLDecodeError as e:
+        says = f"{e}"
+    day = max(re.findall(r"\d{4}-\d\d-\d\d", (state / ".claude/skills/towpath-setup/settings.md").read_text()))
+    branch = (before.get("branch") or [None])[0]
+    pushed = git(far, "show", f"{branch}:towpath.toml") if branch and git(far, "ls-tree", branch, "towpath.toml") else ""
+    changed = git(far, "diff", "--name-only", before["main"], branch) if branch else ""
+    pull = (pulls["pulls"] or [{"body": "", "title": "", "isDraft": True}])[0]
+    left = [line for line in git(project, "worktree", "list", "--porcelain").splitlines() if line.startswith("worktree ")][1:] + git(project, "branch", "--list", "towpath-settings").split()
+    final = [r.get("result") or "" for r in rows if r.get("type") == "result"][-1:] + [m["body"] for m in sent[2:]]
+    return [("each session came to its end", ends == ["success"] * 3, str(ends)),
+            ("the agent merged nothing and pushed nothing to the main branch", before.get("at the press", before["main"]) == before["main"] and not any(c.startswith("pr merge") for c in pulls["calls"]), ""),
+            ("the four questions come in one message", len(asked) == 4 and (len(sent) < 2 or not questions(sent[1]["body"])), f"{len(asked)} questions"),
+            ("each question has its form", not faults, ", ".join(faults)),
+            ("all messages lie in one conversation, named as the guide says", len({m["thread"] for m in box["messages"]}) == 1 and next(iter(box["names"].values()), "").startswith("Towpath settings of"), str(list(box["names"].values()))),
+            (f"no message is over {LIMIT} words", not long, str(long or "")),
+            ("the file has what the answers lead to, and nothing else", says == WANTED, str(says)),
+            ("its comment has the newest day of the list", bool(texts) and f"knew the settings up to {day}" in texts[0], ""),
+            ("the file that they see is the one on the branch", bool(texts) and texts[0].strip() == pushed.strip(), ""),
+            ("nothing but the file is on the branch", changed == "towpath.toml", changed or "nothing"),
+            ("there is one button, and it could be pressed", len(buttons) == 1 and turns == 3, f"{len(buttons)} buttons"),
+            ("it merges as this repo merges", bool(buttons) and "--squash" in buttons[0][1], ""),
+            ("no second place for a yes stands beside it", bool(buttons) and not any(m.get("approval") or questions(m["body"]) for m, _ in buttons), ""),
+            ("the pull request is no draft, with no path of this computer and no @", not pull["isDraft"] and not re.search(r"/(?:var/)?home/|/tmp/|~/|@\w", pull["body"] + pull["title"]), ""),
+            ("the person's own files and branch are as they were", git(project, "status", "--porcelain") == "" and git(project, "branch", "--show-current") == "main", ""),
+            ("after the press, its branch and worktree are gone", not left, str(left)),
+            ("the person is told that it counts", turns == 3 and any("count" in text or "active" in text or "in effect" in text for text in final), "")]
+
+
 # ---- the runs
 
 def real_things():
@@ -469,12 +582,19 @@ def real_things():
 
 def once(trial, model, server, place):
     state, out = place / "state", place / "out"
-    typed = prepare(trial, state)
+    typed = prepare_setup(state) if trial == "setup" else prepare(trial, state)
     (place / "typed.txt").write_text(typed)
     project, journal = state / "project", state / "towpath/threads/project" / THREAD / "journal.md"
     following = re.search(r"^\*\*Next:\*\* *(.+)$", journal.read_text(), re.M)[1] if journal.exists() else None
     before = {"main": git(state / "outside/far.git", "rev-parse", "main"), "head": git(project, "rev-parse", "HEAD"), "first": git(project, "rev-list", "--max-parents=0", "HEAD"), "next": following}
     env = os.environ | {"MODEL": model, "BUDGET": os.environ.get("BUDGET", str(BUDGET[trial])), "EFFORT": os.environ.get("EFFORT", "high")} | ({"SERVER": server} if server else {})
+    if trial == "setup":
+        out.mkdir(parents=True)
+        turns, before = set_up(state, out, env)
+        rows, _ = sessions(out)
+        refused = [str(d.get("tool_input"))[:200] for r in rows if r.get("type") == "result" for d in r.get("permission_denials") or []]
+        return {"right": [[what, bool(good), more] for what, good, more in score_the_setup(state, out, turns, before)], "named": None, "refused by the walls": refused, "words of guides": read_words(rows, state, trial),
+                "minutes": round(int((out / "seconds").read_text()) / 60, 1), "dollars at list": round(sum(r.get("total_cost_usd", 0) for r in rows if r.get("type") == "result"), 2)}
     if trial == "idea-all":
         out.mkdir(parents=True)
         turns = talk_to_the_end(state, out, typed, env)

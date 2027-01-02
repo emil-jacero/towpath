@@ -45,22 +45,22 @@ Read "What does not" in `reports/verify.md`, and `findings.md`. Hold each fault 
 | --- | --- |
 | breaks a point or a decision, and you can repair it | Repair it now: a test that fails because of it, the repair, all tests, a commit of its own. Write into `reports/verify.md` that it is repaired |
 | breaks one, and you cannot repair it, or the repair would change what the person gets | Send no result. Ask what to do, and stop until they answer |
-| is a contradiction: two things that the person said or approved, or the work and a decision of the project, and nobody asked them which one holds | Do as the program said about contradictions. When you have to ask: send no result, ask which one holds, and stop until they answer. Do not choose yourself, also when one seems newer or more exact |
+| is a contradiction: two things that the person said or approved, or the work and a decision of the project, and nobody asked them which one holds | Do as the program said about contradictions. To ask: send no result, and stop until they answer. Never choose yourself because one seems newer or more exact |
 | breaks nothing in the plan | Name it in the summary |
 
-**A result with a fault that breaks the plan never goes out with a button,** also when the summary names it: they would get something else than they approved.
+**A result with a fault that breaks the plan never goes out with a button,** also when the summary names it.
 
 **To ask,** write the question as [its form](../towpath-forms/question.md) shows, and send it with `"SKILLS_FOLDER/towpath-guards/message.py" questions --thread <name> <text file>`.
 
 ## 3. Write down what the project should remember
 
-It goes out with the work. A small change mostly has nothing of this. The program said where decisions and words are kept.
+It goes out with the work. A small change mostly has nothing of this. The program said where it is kept.
 
 - **A decision,** with its reason, when a later thread would do harm without it.
 - **A word** that got a fixed meaning.
 - **How to start and try the project,** when that changed.
 
-**A decision that stands there already is the person's.** Never change it here, also when the plan that they approved goes against it: they may not know that it is there. That is a contradiction, and step 2 says what to do. Change it only when they were asked about it and said which one holds.
+**A decision that stands there already is the person's.** When the plan goes against it, that is a contradiction, and step 2 says what to do. Change it only when they were asked about it and said which one holds.
 
 ## 4. Commit, and push the branch
 
@@ -72,7 +72,7 @@ When the program said that documents are made, follow [the review](../towpath-fo
 
 ## 6. Write the summary
 
-Into `summary.md` in the thread folder. The person decides by it without reading anything else. 300 words at most, in plain words. Leave out a line that has nothing to say, but never the faults.
+Into `summary.md` in the thread folder, in 300 plain words at most. The person decides by it without reading anything else. Leave out a line that has nothing to say, but never the faults.
 
 ```markdown
 <What they get now that they did not have before. Nothing is asked but the yes below.>
@@ -83,7 +83,7 @@ Into `summary.md` in the thread folder. The person decides by it without reading
 - **Known faults:** <each one, also the small ones. Or: none>
 - **Not checked:** <each point, and why>
 - **Other than the plan:** <what, and why>
-- **Decision changed:** <which one of the project, how, and where they said so. Mostly this line is left out>
+- **Decision changed:** <which one of the project, how, and where they said so.>
 - **Who looked:** <the model of the second agent, such as Haiku 5.5, what it found, and what of it you did not take in. Or: Nobody else looked>
 - **When you say yes:** <exactly what happens, and the way back>
 ```
@@ -105,6 +105,6 @@ gh pr ready <number>
 "SKILLS_FOLDER/towpath-guards/message.py" result --thread <name> <summary>
 ```
 
-It adds the documents, the version and the one place for the yes, and writes into the journal what you wait for. Never write a button or a command yourself. When it refuses, nothing was sent: put right what it says, and run it again. When it says that Plannotator is not there, run it with `--show`, and write what it prints into the chat.
+It adds the documents, the version and the one place for the yes, and writes into the journal what you wait for. Never write a button yourself. When it refuses, nothing was sent: put right what it says, and run it again. When it says that Plannotator is not there, run it with `--show`, and write what it prints into the chat.
 
-Then write one line in the chat that says what went to the Inbox, and end your turn. Their answer starts the next one: then go on with [after their answer](after-their-answer.md).
+Then write one line in the chat that says what went to the Inbox, and end your turn. When they answer, go on with [after their answer](after-their-answer.md).
