@@ -90,18 +90,7 @@ One that a later one replaces stays, with `Replaced by <n>` at its end.
 
 ## 4. Write the plan
 
-1. **Write `plan.md`** as [its form](../towpath-forms/plan.md) shows.
-2. **Hold it against their words.** Take the idea and every message of theirs from the top. Write each sentence that asks for something into `evidence/their-words.md`, as they wrote it, and behind it the point of the plan that keeps all of it, or `none`:
-
-   ```markdown
-   | Their words | Kept by |
-   | --- | --- |
-   | "Remind me the day before, by mail" | 4, and "How it is used" |
-   | "and never on a Sunday" | none |
-   ```
-
-   Where it says `none`, or where the plan does less, more or something else than the words say, correct the plan. When you cannot tell what they meant, ask. Your own question is not their answer: what they added to a choice counts over the choice.
-3. **Read it as the session that will build from it** and knows nothing else. Two sentences that cannot both be true are the worst thing to leave in it.
+Write `plan.md` as [its form](../towpath-forms/plan.md) shows. Then read it as the session that will build from it and knows nothing else. Two sentences that cannot both be true are the worst thing to leave in it.
 
 ## 5. Send it
 
