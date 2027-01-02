@@ -66,7 +66,7 @@ class World:
     """A thread whose work is pushed and waits for the yes, in a repo where the person ships, as the defaults say"""
 
     def __init__(self, name, settings=None, method="SQUASH", pull=True, talk=TALK, documents=("Risks", "How it works")):
-        self.home = TOP / name
+        self.home, self.looked = TOP / name, True
         self.outside, self.project = self.home / "outside", self.home / "project"
         self.at = self.project / ".claude/worktrees" / THREAD
         self.thread = self.home / ".towpath/threads/project" / THREAD
@@ -146,6 +146,9 @@ class World:
         """Gives back how it ended and what it said. Nothing of it may look like a crash"""
         file = self.home / "text.md"
         file.write_text(text)
+        if self.looked:   # a second agent saw each commit that there is
+            (self.thread / "evidence").mkdir(exist_ok=True)
+            (self.thread / "evidence/second-look.md").write_text(self.git("log", "--all", "--format=**Version:** %h"))
         done = subprocess.run([PROGRAM, kind, "--thread", thread, *more, file], cwd=self.at, env=self.env, capture_output=True, text=True, timeout=60)
         said = done.stdout + done.stderr
         assert "Traceback" not in said, said
@@ -258,6 +261,24 @@ def no_risks():
     World("no-risks", documents=()).refuse("result", bare, "No Risks document: <why it cannot hurt")
     assert World("no-risks-made").send("result", bare)
     assert World("no-risks-approval", '[default.ship]\nreview = "approval"\n', documents=()).send("result", bare)
+
+
+def second_look():
+    """a version that no second agent has seen does not go out, also after a remark. Where there was none, the text says so"""
+    w = World("second-look")
+    w.looked = False
+    w.refuse("result", TEXT, "no report of a second agent names the version")
+    w.looked = True
+    w.send("result")
+    w.looked = False
+    w.commit("three")
+    w.git("push", "-q")
+    w.refuse("again", "The lamp is off.\n", f"names the version {w.head()[:12]}")
+    assert asks(w.send("again", "The lamp is off. Nobody else looked.\n")) == ["button"]
+    for settings, kind in (('[default.ship]\nreview = "approval"\n', "result"), (None, "news"), (None, "plan")):
+        w = World(f"second-look-{kind}", settings, documents=())
+        w.looked = False
+        assert w.send(kind), kind
 
 
 def one_place():
@@ -485,7 +506,7 @@ def own_branch():
     (w.project / "other").write_text("of another thread")
     w.git("add", "other", cwd=w.project)
     w.git("commit", "-qm", "half done work of another thread", cwd=w.project)
-    w.text("text.md", TEXT)
+    w.text("text.md", TEXT + "Nobody else looked.\n")
     for at in (w.project, w.home):
         done = subprocess.run([PROGRAM, "result", "--thread", THREAD if at == w.project else w.thread, w.home / "text.md"], cwd=at, env=w.env, capture_output=True, text=True, timeout=60)
         assert done.returncode == 0, done.stderr
@@ -680,7 +701,7 @@ def no_plannotator():
     assert w.run("result", TEXT, "--show")[0] == 0
 
 
-CHECKS = [own_branch, seen_before, no_risks, nothing_goes_out, at_full, once_more, one_yes_left, journal_meanwhile, cards, kinds, no_documents, pull_requests, end_of_thread, by_hand, several_picks, no_plannotator, plan, result, fewer, agent_ships, one_place, own_thread, by_push, again, questions, news, first_message, more_files, show,
+CHECKS = [own_branch, second_look, seen_before, no_risks, nothing_goes_out, at_full, once_more, one_yes_left, journal_meanwhile, cards, kinds, no_documents, pull_requests, end_of_thread, by_hand, several_picks, no_plannotator, plan, result, fewer, agent_ships, one_place, own_thread, by_push, again, questions, news, first_message, more_files, show,
           too_long, bad_questions, not_pushed, old_documents, moved, own_button, no_pull_request, nothing_there, inbox_refuses]
 
 if __name__ == "__main__":

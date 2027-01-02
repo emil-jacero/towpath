@@ -20,6 +20,7 @@ After a correction you are asked once more. Then look only at what was corrected
 Reply in this form:
 
 ```markdown
+**Version:** <the commit that you looked at>
 **Faults of the change:** <each with its place, and how to see it. Or: none>
 **Dangers that are missing:** <each with its place, and what would happen. Or: none>
 **What is not true in the documents:** <the sentence, and what is true. Or: none>

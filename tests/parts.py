@@ -2119,6 +2119,9 @@ def ran(t, words, at):
 def sends(t, kind, text=WORDS, *more, thread=None, at=None):
     """message.py, called by `t.session`, with the path of the text as it is seen from there"""
     at, file = at or t.tree[1], (thread or t.thread) / "text.md"
+    if not thread:   # a second agent saw the version of the part that is there now
+        (t.thread / "evidence").mkdir(exist_ok=True)
+        (t.thread / "evidence/second-look.md").write_text(f"**Version:** {sh(t.tree[1], 'git rev-parse HEAD')}")
     file.write_text(text)
     return ran(t, [MESSAGE, kind, "--thread", thread or t.thread, *more, os.path.relpath(file, at)], at)
 

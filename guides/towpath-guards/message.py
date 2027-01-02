@@ -303,6 +303,16 @@ Why: it does what the plan says. What is known against it, and what was not chec
 :::"""
 
 
+def looked(talk, versions, text):
+    """Raises Stop when no second agent has seen what goes out, and the text does not say so"""
+    if re.search(r"\bnobody else looked\b|\bonly the main branch came in\b", text, re.I):
+        return
+    there = "\n".join(f.read_text(errors="replace") for f in (talk.thread.at / "evidence").glob("second-look*.md"))
+    if missing := [v for v in versions if v[:7] not in there]:
+        raise Stop(f"no report of a second agent names the version {missing[0][:12]}, which would go out. Start the second agent for it, as step 5 of the review form says, also for a small change, and keep its report as {talk.thread.at}/evidence/second-look.md, "
+                   "with the version that it looked at. When the settings say `helpers = none`, write into your text: `Nobody else looked.` When nothing changed but that the main branch came in: `Only the main branch came in.`")
+
+
 def result(kind, talk, values, folder, text):
     """What goes along with a result: the files, the one that gets Approve, what stands below the text, and the versions"""
     person, laid = values["ship.shipped_by"] == "person" and not talk.part, []
@@ -325,6 +335,8 @@ def result(kind, talk, values, folder, text):
     risks = next((str(file) for name, file, _ in fits if name == "Risks"), None)
     if kind == "result" and not risks and (act or talk.part) and not talk.leads and values["ship.review"] == "guided" and not re.search(r"\bno risks\b", text, re.I):
         raise Stop("no Risks document goes along, and your text does not say why. Write this line into it: `No Risks document: <why it cannot hurt, in a few words>. A second agent (<its model>) looked for a danger and found <none, or what it was, and that it is repaired>.` When the change could hurt, make the document, as the review form says")
+    if values["ship.review"] == "guided" and (act or talk.part) and not talk.leads:
+        looked(talk, versions, text)
     if person:
         return files, None, act, versions
     if risks:

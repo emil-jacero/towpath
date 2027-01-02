@@ -28,7 +28,7 @@ Open the thread as [the journal form](../towpath-forms/journal.md) says: $ARGUME
 This is part of the result, so that the person sees it and it goes out with the rest.
 
 - **Decisions** that a later thread needs, at their level and with the reason. Leave out what only mattered for this work. A small change mostly has none: write one only when a later thread would do harm without it.
-- **An entry that the project has already is the person's.** When the work goes against one, do not change it here: that is a contradiction, and [step 1](#1-does-a-known-fault-break-the-plan) says what to do. When they have said which one holds, or the plan that they approved says so, change the entry to that.
+- **An entry that the project has already is the person's.** When the work goes against one, do not change it here: that is a contradiction, and [step 1](#1-does-a-known-fault-break-the-plan) says what to do. Change the entry only when they were asked about it and said which one holds. A plan that they approved is no such answer: they may not know that the entry is there.
 - **Words** that got a fixed meaning.
 - **How to start and try the project,** when that changed or was hard to find out.
 - **Open points** from `findings.md` that are about the project, where the project keeps such things.

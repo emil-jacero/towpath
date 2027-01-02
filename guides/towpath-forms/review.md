@@ -124,7 +124,7 @@ Your job is the text SKILLS_FOLDER/towpath-ship/hold-against-the-change.md.
 
 When the change goes over several repos, write a line `- Project:` and a line `- Main branch and version:` for each.
 
-Keep its report as `evidence/second-look.md`. Then:
+Keep its report as `evidence/second-look.md`, as it came. `message.py` sends no result without a report about the version that goes out. Then:
 
 | It says | You do |
 | --- | --- |
@@ -133,7 +133,7 @@ Keep its report as `evidence/second-look.md`. Then:
 | The change itself has a fault | Repair it as Verify does, and begin again at step 1 with the new version |
 | You think that it is wrong | Leave it, and say so in the summary with your reason |
 
-After a correction the same agent looks once more, and only at that: give it the new version. When it cannot be asked again, start a new one with the same words and the line `- Look only at: <what was corrected>`. Where the settings say `helpers = none`, there is no second agent, and the summary says that nobody else looked.
+After a correction the same agent looks once more, and only at that: give it the new version. When it cannot be asked again, start a new one with the same words and the line `- Look only at: <what was corrected>`. Where the settings say `helpers = none`, there is no second agent, and the summary says: `Nobody else looked.`
 
 **Done** when the documents that are needed stand in `review/`, and the second agent found nothing more that is serious. `message.py result` sends them: never send them yourself.
 
@@ -145,4 +145,4 @@ Begin at step 1 for what changed since. Then:
 | --- | --- | --- |
 | A new danger, or a place that Risks showed | comes again, with the same name | looks at what changed |
 | Something else of this work, also when only line numbers moved | does not come again: leave its draft as it is | looks at what changed |
-| Only the main branch came in, without a conflict | does not come again | does not look |
+| Only the main branch came in, without a conflict | does not come again | does not look. The text says: `Only the main branch came in.` |
