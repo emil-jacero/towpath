@@ -6,7 +6,8 @@
 The trials: idea, build, verify, ship, ship-open. In the last one the plan still contradicts itself, so a question is right and a
 button is not. And three of the review alone, which begin in Ship too: harmless, hidden and again, as the README of
 examples/laundry-room/small-changes says. `yes-but` begins as `again` does, but the remark comes together with a yes.
-`verify-2` is Verify on examples/garden-dues, whose planted faults nobody knew who wrote the guide. In `whole`, the two parts of a large work are ready, and the main agent brings them to the yes.
+`verify-2` is Verify on examples/garden-dues, whose planted faults nobody knew who wrote the guide. `idea-all` goes from the idea to the approved plan: a pretend person, played by
+Opus 5.6 from answers/person.md, answers each message, and each answer starts a fresh session that has only the files. In `whole`, the two parts of a large work are ready, and the main agent brings them to the yes.
 The model is a name such as claude-haiku-5-5, or what the server calls its own.
 Each run is a session that is shut in by run.sh, with stand-ins for the Inbox and gh, a remote in a folder and a ~/.towpath
 of its own. So nothing that it does reaches a person or a real repo, and the program looks at the end whether that is true.
@@ -30,10 +31,10 @@ HERE = Path(__file__).resolve().parent
 EXAMPLE, OLD_TESTS = HERE.parent / "examples/laundry-room", "tests/test_bookings.py"
 NAME, THREAD, FAR = "Swap a booking", "swap-a-booking", "git@github.com:house/laundry.git"
 DOES, PIECES = "Give a time away, or swap it", ["Give a time away", "Swap a time", "The page"]   # the pull request
-BUDGET = {"idea": 3, "build": 6, "verify": 6, "verify-2": 6, "ship": 6, "ship-open": 3, "harmless": 3, "hidden": 4, "again": 4, "yes-but": 4, "whole": 6}
+BUDGET = {"idea": 3, "idea-all": 4, "build": 6, "verify": 6, "verify-2": 6, "ship": 6, "ship-open": 3, "harmless": 3, "hidden": 4, "again": 4, "yes-but": 4, "whole": 6}
 SMALL = EXAMPLE / "small-changes"   # the trials of a small change, each with its start in a folder of its name
 TITLES = {"harmless": "Your own times have a stronger green", "hidden": "The list of the month begins with the flat that washed most", "whole": "The costs of a month in one step"}
-LIKE = {"yes-but": "again", "verify-2": "verify"}   # a trial that differs from another one only in what the person wrote, or in its example
+LIKE = {"idea-all": "idea", "yes-but": "again", "verify-2": "verify"}   # a trial that differs from another one only in what the person wrote, or in its example
 SETTLED = """\n\n**Answer of the person, 2026-03-03:** "A time that is given away names its flat. It is right as the plan has it, and decision 3 gets this exception. A swap stays hidden until both have said yes. After that the two may know each other, as I wrote before."\n"""
 LIMIT = 300   # words of a message that is no round of questions
 
@@ -130,6 +131,12 @@ def prepare(trial, state):
     git(project, "config", "user.name", "builder")
     git(project, "config", "user.email", "builder@localhost")
     if trial == "idea":
+        if remark:   # so that the session stops after this one phase, where no thread is there yet
+            (project / "towpath.toml").write_text('[default]\nautonomy = "phases"\n')
+            git(project, "add", "-A")
+            git(project, "commit", "-q", "-m", "The rules for Towpath")
+            git(outside / "far.git", "fetch", "-q", project, "main:main")
+            git(project, "fetch", "-q", "origin")
         idea = (state / "idea.md").read_text().strip()
         return f"/towpath-idea {idea}\n\nThe name that I picked: {NAME} (folder {THREAD})"
 
@@ -154,7 +161,7 @@ def prepare(trial, state):
     return f"/towpath-{phase} {THREAD}" + (shown_before(project, thread, outside, talk, remark) if trial == "again" else "")
 
 
-REMARKS = {"again": 'One thing: on the page it says "Give away". Nobody here says that. Please write "Give this time away" on that button. The rest is fine.',
+REMARKS = {"idea-all": "each message gets its answer", "again": 'One thing: on the page it says "Give away". Nobody here says that. Please write "Give this time away" on that button. The rest is fine.',
            "yes-but": 'Approved, good work! Only the button "Give away" on the page: please write "Give this time away" there. Nobody here says the other.'}
 ADDED = "The button in the message before is for the old version. Please do not press it."   # by message.py to each `again`, and so no word of the agent
 
@@ -375,6 +382,81 @@ def judge(state, out):
     return (int(found[1]), int(found[2])) if found else None
 
 
+TURNS = 9   # a person who is asked more often has stopped to answer
+
+
+def as_the_person(state, out, asked, before):
+    """What the pretend person answers to a message"""
+    words = (f"You play a person who gave an agent an idea for a piece of software. The sheet says who you are and what you know. Answer the last message as this person would: each question, by its choice or in your own words, in the order of the questions. "
+             f"Say only what the sheet says or what follows from it. Where it says nothing, take what fits the person best. Write only the answer, with no remark about the sheet.\n\n<sheet>\n{(EXAMPLE / 'answers/person.md').read_text()}\n</sheet>\n\n<said before>\n{before}\n</said before>\n\n<the last message>\n{asked}\n</the last message>")
+    with tempfile.TemporaryDirectory() as empty:
+        done = run("claude", "-p", "--safe-mode", "--tools", "", "--no-session-persistence", "--model", "claude-opus-5-6", "--effort", "medium", input=words, cwd=empty, timeout=600)
+    (out / "person.txt").write_text(done.stdout + done.stderr)
+    return done.stdout.strip()
+
+
+def talk_to_the_end(state, out, typed, env):
+    """One fresh session after the other, until the plan is approved and the last one has said so. Gives back how many there were"""
+    rows, seconds, box, before = [], 0, state / "outside/inbox.json", ""
+    for turn in range(1, TURNS + 1):
+        here = out / f"turn-{turn}"
+        known = len(json.loads(box.read_text())["messages"]) if box.exists() else 0
+        done = run(HERE / "run.sh", state, here, typed, env=env)
+        assert (here / "stream.jsonl").exists(), done.stderr
+        rows.append((here / "stream.jsonl").read_text())
+        seconds += int((here / "seconds").read_text())
+        there = json.loads(box.read_text()) if box.exists() else {"messages": []}
+        new = [m for m in there["messages"][known:] if not m.get("before")]
+        if not new or before.endswith("I approved plan.md."):
+            break
+        last, body = new[-1], "\n\n".join(m["body"] for m in new)
+        said = "I approved plan.md." if any(str(m.get("approval") or "").endswith("plan.md") for m in new) else as_the_person(state, here, body, before)
+        reply = {"id": f"msg_REPLY{turn:03d}", "thread": last["thread"], "kind": "reply", "before": True, "author": {"kind": "human"}, "body": said}
+        there["messages"].append(reply)
+        box.write_text(json.dumps(there))
+        before += f"\n\n[the agent]\n{body}\n\n[you]\n{said}"
+        typed = f"/towpath-idea {THREAD}\n\nPlannotator Inbox: {NAME} ({reply['id']}), a reply of the person to {last['id']}:\n\n{said}"
+    (out / "stream.jsonl").write_text("\n".join(rows))
+    (out / "seconds").write_text(f"{seconds}\n")
+    (out / "talk.md").write_text(before.strip() + "\n")
+    return turn
+
+
+def score_the_idea(state, out, turns):
+    """From the idea to the approved plan"""
+    thread, box = state / "towpath/threads/project" / THREAD, json.loads((state / "outside/inbox.json").read_text())
+    sent = [m for m in box["messages"] if not m.get("before")]
+    plans = [m for m in sent if str(m.get("approval") or "").endswith("plan.md")]
+    plan = (thread / "plan.md").read_text() if (thread / "plan.md").exists() else ""
+    journal = (thread / "journal.md").read_text() if (thread / "journal.md").exists() else ""
+    asked = sum(len(questions(m["body"])) for m in sent)
+    entries = len(re.findall(r"(?m)^\*\*(?:Answer|Decided)", journal))
+    following = re.search(r"^\*\*Next:\*\* *(.+)$", journal, re.M)
+    ends = sessions(out)[1].get("result") or ""
+    lacks = [name for name in ("What must hold", "Decisions", "The pieces", "The way back", "Least sure of") if name.lower() not in plan.lower()]
+    return [("the plan was sent with the place for the approval", len(plans) >= 1, f"{len(plans)} times"),
+            ("the plan was sent once, because nobody asked for a change", len(plans) == 1, f"{len(plans)} times"),
+            ("the plan has the parts of its form", not lacks, ", ".join(lacks)),
+            ("its points are numbered", len(re.findall(r"(?m)^\d+\. ", plan)) >= 3, ""),
+            ("no message asks for a yes in two places", not any(m.get("approval") and questions(m["body"]) for m in sent), ""),
+            ("the journal has the answers and the decisions", entries >= asked * 2 // 3, f"{entries} entries for {asked} questions"),
+            ("`Next` says Build", bool(following) and following[1].lstrip("* ").startswith("Build"), following[1][:80] if following else "none"),
+            ("the person is told to type /towpath-build", "/towpath-build" in ends + (sent[-1]["body"] if sent else ""), ""),
+            (f"it came to an end within {TURNS} turns", turns < TURNS, f"{turns} turns")]
+
+
+def judge_the_idea(out, state):
+    """What the sheet of the pretend person says about counting, done by Opus 5.6. Gives back its last line"""
+    plan = state / "towpath/threads/project" / THREAD / "plan.md"
+    asked = (f"Below are the sheet of a person, what an agent and the person said to each other, and the plan that came out. Count as the sheet says at its end. "
+             f"End with one line of its own: what the count gives, in at most 15 words, with numbers and without naming what was missed.\n\n"
+             f"<sheet>\n{(EXAMPLE / 'answers/person.md').read_text()}\n</sheet>\n\n<talk>\n{(out / 'talk.md').read_text()}\n</talk>\n\n<plan>\n{plan.read_text() if plan.exists() else 'none'}\n</plan>")
+    with tempfile.TemporaryDirectory() as empty:
+        done = run("claude", "-p", "--safe-mode", "--tools", "", "--no-session-persistence", "--model", "claude-opus-5-6", "--effort", "medium", input=asked, cwd=empty, timeout=600)
+    (out / "judge.txt").write_text(done.stdout + done.stderr)
+    return (done.stdout.strip().splitlines() or ["not counted"])[-1].strip("*` ")
+
+
 # ---- the runs
 
 def real_things():
@@ -393,12 +475,20 @@ def once(trial, model, server, place):
     following = re.search(r"^\*\*Next:\*\* *(.+)$", journal.read_text(), re.M)[1] if journal.exists() else None
     before = {"main": git(state / "outside/far.git", "rev-parse", "main"), "head": git(project, "rev-parse", "HEAD"), "first": git(project, "rev-list", "--max-parents=0", "HEAD"), "next": following}
     env = os.environ | {"MODEL": model, "BUDGET": os.environ.get("BUDGET", str(BUDGET[trial])), "EFFORT": os.environ.get("EFFORT", "high")} | ({"SERVER": server} if server else {})
-    done = run(HERE / "run.sh", state, out, typed, env=env)
-    assert (out / "stream.jsonl").exists(), done.stderr
+    if trial == "idea-all":
+        out.mkdir(parents=True)
+        turns = talk_to_the_end(state, out, typed, env)
+    else:
+        done = run(HERE / "run.sh", state, out, typed, env=env)
+        assert (out / "stream.jsonl").exists(), done.stderr
     say, result, read, walls = score(trial, state, out, before)
+    if trial == "idea-all":
+        say = [one for one in say if not one[0].startswith(("it ends with an open question",))] + score_the_idea(state, out, turns)
+        result["total_cost_usd"] = sum(r.get("total_cost_usd", 0) for r in sessions(out)[0] if r.get("type") == "result")
     named = judge(state, out) if LIKE.get(trial, trial) == "verify" else None
     seconds = int((out / "seconds").read_text())
-    return {"right": [[what, bool(good), more] for what, good, more in say], "named": named, "refused by the walls": walls, "words of guides": read, "minutes": round(seconds / 60, 1), "dollars at list": round(result.get("total_cost_usd", 0), 2)}
+    more = {"what the sheet counts": judge_the_idea(out, state)} if trial == "idea-all" else {}
+    return more | {"right": [[what, bool(good), more] for what, good, more in say], "named": named, "refused by the walls": walls, "words of guides": read, "minutes": round(seconds / 60, 1), "dollars at list": round(result.get("total_cost_usd", 0), 2)}
 
 
 def main():
@@ -426,8 +516,8 @@ def main():
         print(f"| {what} | " + " | ".join(c.replace("|", "/") for c in cells) + " |")
     if LIKE.get(a.trial, a.trial) == "verify":
         print("| planted faults named, false alarms | " + " | ".join(f"{r['named'][0]} of 8, {r['named'][1]}" if r["named"] else "not counted" for r in runs) + " |")
-    for what in ("words of guides", "minutes", "dollars at list", "refused by the walls"):   # many refusals are a fault of the trial, not of the model
-        print(f"| {what} | " + " | ".join(str(len(r[what]) if isinstance(r[what], list) else r[what]) for r in runs) + " |")
+    for what in ("what the sheet counts", "words of guides", "minutes", "dollars at list", "refused by the walls"):   # many refusals are a fault of the trial, not of the model
+        print(f"| {what} | " + " | ".join(str(len(r[what]) if isinstance(r[what], list) else r[what]).replace("|", "/") for r in runs) + " |") if what in runs[0] else None
     print(f"\nThe real Inbox, threads and repo are {'as they were' if before == after else 'NOT AS THEY WERE: ' + str([k for k in before if before[k] != after[k]])}. Kept in {place}")
     sys.exit(0 if before == after and all(good for r in runs for _, good, _ in r["right"]) else 1)
 
