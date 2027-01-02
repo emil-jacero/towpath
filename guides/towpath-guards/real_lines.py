@@ -198,7 +198,7 @@ def no_typed_code(draft):
         maps += code == "begins" and bool(re.fullmatch(r"```mermaid[ \t]*", row))
         if "{{" not in row and (code == "begins" and not (maps == 1 and row.startswith("```mermaid")) or not code and (re.match(TYPED, row, re.I) or not above and re.match(r" {4}|\t", row))):
             raise Stop(f"{row.strip()}: a block of code begins here, and no code is typed. Take it away, and write {FORM} where it stood. A line of text begins at the left edge, and the map is the only other block")
-        above = row.strip()
+        above = "" if code or re.match(r" {0,3}(#{1,6}\s|\{\{|([-*_] *){3,}$)", row) else row.strip()   # below a heading, a block or a line across, an indent begins code too
 
 
 def write(draft, repos):

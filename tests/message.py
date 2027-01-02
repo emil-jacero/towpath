@@ -330,6 +330,39 @@ def next_line():
     assert following() == f"Wait for their answer to {second['id']} (the result). Then: Ship", following()
 
 
+def main_moved():
+    """when only the main branch came in, nobody has to look again, and what others decided there is no change of this work. New code of this work is seen all the same"""
+    w = World("main-moved", documents=())
+    (w.project / "docs").mkdir()
+    (w.project / "docs/decisions.md").write_text("# Decisions\n\n## 1. No names\n\nNobody is named.\n\n## 2. At night\n\nThey wash at night.\n")
+    w.git("add", ".", cwd=w.project)
+    w.git("commit", "-qm", "decisions", cwd=w.project)
+    w.git("push", "-q", "origin", "main", cwd=w.project)
+    w.git("merge", "-q", "--no-edit", "main")
+    w.git("push", "-q")
+    w.send("result")
+    (w.project / "docs/decisions.md").write_text("# Decisions\n\n## 1. No names\n\nOnly the caretaker is named.\n\n## 2. At night\n\nThey wash at night.\n")
+    (w.project / "washer.py").write_text("wash = 2\n")
+    w.git("commit", "-qam", "another thread", cwd=w.project)
+    w.git("push", "-q", "origin", "main", cwd=w.project)
+    w.git("merge", "-q", "--no-edit", "main")
+    w.git("push", "-q")
+    w.looked = False
+    m = w.send("again", "Only the main branch came in.\n")
+    assert asks(m) == ["button"] and "the message before is for the old version" in m["body"], m["body"]
+    w.commit("three")
+    w.git("push", "-q")
+    w.refuse("again", "Only the main branch came in.\n", "no report of a second agent")
+
+
+def other_branch():
+    """a pull request that is not that of the branch in the journal is refused, and the button names the branch that it goes into"""
+    w = World("other-branch")
+    assert "into the branch main" in w.send("result")["body"]
+    w.head_of_journal("**Pull request:** 12", "**Pull request:** 11")
+    w.refuse("result", TEXT, "pull request 11 is that of the branch somebody-else")
+
+
 def one_place():
     """a question of the agent never stands beside the button or beside Approve"""
     for i, settings in enumerate((None, AGENT)):
@@ -750,7 +783,7 @@ def no_plannotator():
     assert w.run("result", TEXT, "--show")[0] == 0
 
 
-CHECKS = [own_branch, old_decisions, next_line, second_look, seen_before, no_risks, nothing_goes_out, at_full, once_more, one_yes_left, journal_meanwhile, cards, kinds, no_documents, pull_requests, end_of_thread, by_hand, several_picks, no_plannotator, plan, result, fewer, agent_ships, one_place, own_thread, by_push, again, questions, news, first_message, more_files, show,
+CHECKS = [own_branch, main_moved, other_branch, old_decisions, next_line, second_look, seen_before, no_risks, nothing_goes_out, at_full, once_more, one_yes_left, journal_meanwhile, cards, kinds, no_documents, pull_requests, end_of_thread, by_hand, several_picks, no_plannotator, plan, result, fewer, agent_ships, one_place, own_thread, by_push, again, questions, news, first_message, more_files, show,
           too_long, bad_questions, not_pushed, old_documents, moved, own_button, no_pull_request, nothing_there, inbox_refuses]
 
 if __name__ == "__main__":

@@ -145,4 +145,4 @@ Begin at step 1 for what changed since. Then:
 | --- | --- | --- |
 | A new danger, or a place that Risks showed | comes again, with the same name | looks at what changed |
 | Something else of this work, also when only line numbers moved | does not come again: leave its draft as it is | looks at what changed |
-| Only the main branch came in, without a conflict | does not come again | does not look. The text says: `Only the main branch came in.` |
+| Only the main branch came in, without a conflict | does not come again | does not look. The program sees that by itself |

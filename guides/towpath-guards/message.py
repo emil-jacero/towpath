@@ -284,8 +284,11 @@ def last_act(talk, values, folder):
     if not named:
         raise Stop(f"the head of {talk.file} names no pull request, or something that is not clear. Write it as `**Pull request:** <its number>`, and on a Forgejo its whole address. When this work changed nothing in git, write `**Pull request:** {NOTHING}`")
     pulls = [Pull(name, folder) for name in named]
+    if talk.branch and (own := [p for p in pulls if p.mine]) and talk.branch not in [p.branch for p in own]:
+        raise Stop(f"the head of {talk.file} names the branch {talk.branch}, and pull request {own[0].number} is that of the branch {own[0].branch}. Look at which of the two is wrong")
+    into = " and ".join(dict.fromkeys(p.main for p in pulls))
     what = " and ".join(f"pull request {p.number}" + ("" if p.mine else f" of {p.where}") for p in pulls)
-    return [p.version for p in pulls], button(f"Merge {what} into the main branch\n{' and '.join('Version ' + p.version[:12] for p in pulls)}. {back}", " && \\\n".join(p.merge(folder) for p in pulls))
+    return [p.version for p in pulls], button(f"Merge {what} into the branch {into}\n{' and '.join('Version ' + p.version[:12] for p in pulls)}. {back}", " && \\\n".join(p.merge(folder) for p in pulls))
 
 
 ASK = """:::question
@@ -314,28 +317,45 @@ Why: it does what the plan says. What is known against it, and what was not chec
 :::"""
 
 
-def looked(talk, versions, text):
+def main_of(folder):
+    """The main branch of the server, as this computer knows it"""
+    remote = repo.the_remote(folder)
+    names = [f"refs/remotes/{remote}/{name}" for name in ("HEAD", "main", "master")] if remote else []
+    return next((m for m in names if not repo.run(["git", "rev-parse", "--quiet", "--verify", m + "^{commit}"], folder, good=(0, 1, 128))[0]), None)
+
+
+def only_main_came(folder, seen, version):
+    """Whether this work changes the same as in the version that they have seen, letter by letter, so that only the main branch is newer"""
+    main = main_of(folder)
+    if not main or not seen or not all(repo.is_here(folder, v) for v in (seen, version)):
+        return False
+    both = [real_lines.Repo(folder, main, v) for v in (seen, version)]
+    said = [at.git("diff", "--binary", "--full-index", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", at.base, at.version) for at in both]
+    own = [re.sub(rb"(?m)^(@@ .*|index \w+\.\.\w+.*)$", b"", diff or b"") for diff in said]
+    return bool(own[0]) and own[0] == own[1]
+
+
+def looked(talk, versions, text, folder, seen):
     """Raises Stop when no second agent has seen what goes out, and the text does not say so"""
-    if re.search(r"\bnobody else looked\b|\bonly the main branch came in\b", text, re.I):
+    if re.search(r"\bnobody else looked\b", text, re.I):
         return
     there = "\n".join(f.read_text(errors="replace") for f in (talk.thread.at / "evidence").glob("second-look*.md"))
-    if missing := [v for v in versions if v[:7] not in there]:
+    if missing := [v for v in versions if v[:7] not in there and not only_main_came(folder, seen, v)]:
         raise Stop(f"no report of a second agent names the version {missing[0][:12]}, which would go out. Start the second agent for it, as step 5 of the review form says, also for a small change, and keep its report as {talk.thread.at}/evidence/second-look.md, "
-                   "with the version that it looked at. When the settings say `helpers = none`, write into your text: `Nobody else looked.` When nothing changed but that the main branch came in: `Only the main branch came in.`")
+                   "with the version that it looked at. When the settings say `helpers = none`, write into your text: `Nobody else looked.`")
 
 
-def old_entries(folder, version, seen):
-    """The files with decisions of the project in which something other than new entries at the end has changed: since the main branch, or
-    since the version that they have seen"""
-    remote = repo.the_remote(folder)
-    mains = [seen] if seen else [f"refs/remotes/{remote}/{name}" for name in ("HEAD", "main", "master")] if remote else []
-    main = next((m for m in mains if not repo.run(["git", "rev-parse", "--quiet", "--verify", m + "^{commit}"], folder, good=(0, 1, 128))[0]), None)
+def old_entries(folder, version):
+    """What this work changes in the decisions that the project had before, without new entries at the end: {(the file, the lines before, the lines now)}"""
+    main, out = main_of(folder), set()
     if not main or not repo.is_here(folder, version):
-        return []
-    at = real_lines.Repo(folder, main, version)
-    changed = repo.git(folder, "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", "--diff-filter=MD", at.base, version).splitlines()
-    of_decisions = [f for f in changed if re.search(r"(^|/)(adrs?|decisions?)/.*\.md$|(^|/)[^/]*decisions?[^/]*\.md$", f, re.I)]
-    return [f for f in of_decisions if any(count or start < len(at.lines(at.base, f)) for start, count, _, _ in at.hunks(f))]
+        return out
+    at = real_lines.Repo(folder, main, version)   # since this work left the main branch. What others brought there is none of its changes
+    for f in repo.git(folder, "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", "--diff-filter=MD", at.base, version).splitlines():
+        if re.search(r"(^|/)(adrs?|decisions?)/.*\.md$|(^|/)[^/]*decisions?[^/]*\.md$", f, re.I):
+            old, new = at.lines(at.base, f), at.lines(version, f) or []
+            out |= {(f, tuple(old[a - 1:a - 1 + n] if n else ()), tuple(new[b - 1:b - 1 + m] if m else ())) for a, n, b, m in at.hunks(f) if n or a < len(old)}
+    return out
 
 
 def result(kind, talk, values, folder, text):
@@ -361,14 +381,15 @@ def result(kind, talk, values, folder, text):
     if kind == "result" and not risks and (act or talk.part) and not talk.leads and values["ship.review"] == "guided" and not re.search(r"\bno risks\b", text, re.I):
         raise Stop("no Risks document goes along, and your text does not say why. Write this line into it: `No Risks document: <why it cannot hurt, in a few words>. A second agent (<its model>) looked for a danger and found <none, or what it was, and that it is repaired>.` When the change could hurt, make the document, as the review form says")
     if values["ship.review"] == "guided" and (act or talk.part) and not talk.leads:
-        looked(talk, versions, text)
-    if "decided" in values["ask"] and versions and not talk.leads and not re.search(r"\bdecision changed:", text, re.I) and (files_of := old_entries(folder, versions[0], talk.seen() if kind == "again" else None)):
-        raise Stop(f"an entry that stood in {files_of[0]} before is changed, and it is the person's. Look at each such change, and take the first line that fits:\n"
+        looked(talk, versions, text, folder, talk.seen() if kind == "again" else None)
+    if "decided" in values["ask"] and versions and not talk.leads and not re.search(r"\bdecision changed:", text, re.I) and (mine := old_entries(folder, versions[0]) - (old_entries(folder, talk.seen()) if kind == "again" and talk.seen() else set())):
+        raise Stop(f"this work changes an entry that stood in {min(mine)[0]} before, and it is the person's. Look at each such change, and take the first line that fits:\n"
                    "- What stood there is still true in every case, and something new stands beside it: write into your text `Decision changed: <which entry, and what is new>. What stood there still holds.` An exception is not this, because then the old words are not true in every case.\n"
                    "- The person was asked about this entry, and said which one holds: write into your text `Decision changed: <which entry, and how>. You said so on <date>: \"<their words about it>\"`\n"
                    "- Else take the change of this entry back, send no result, and ask with `message.py questions` which one holds. Their idea, or their yes to the plan, is no answer to that: they may not know that the entry is there.")
     if person:
-        return files, None, act, versions
+        older = "The button in the message before is for the old version. Please do not press it.\n\n" if kind == "again" else ""
+        return files, None, older + act, versions
     if risks:
         return files, risks, "", versions
     if talk.part:

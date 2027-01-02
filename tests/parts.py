@@ -380,7 +380,7 @@ class Try:
 
     def build(self, n, text, noted=True):
         """Work in the worktree of a part, committed and on the server"""
-        sh(self.tree[n], f"echo {text} >> work; git add .; git commit -qm '{text}'; GIT_CONFIG_GLOBAL={self.home}/gitconfig git push -q origin HEAD:greetings-{n}; git -C {self.home}/{self.tree[n].name}.git update-ref refs/pull/{n}/head refs/heads/greetings-{n}")
+        sh(self.tree[n], f"echo {text} >> work; git add .; git commit -qm '{text}'; GIT_CONFIG_GLOBAL={self.home}/gitconfig git push -q origin $(printf '%s\\n' HEAD:refs/heads/greetings-{n} HEAD:refs/heads/$(git branch --show-current) | sort -u); git -C {self.home}/{self.tree[n].name}.git update-ref refs/pull/{n}/head refs/heads/greetings-{n}")
         if noted:
             self.note(n)
 
@@ -2082,7 +2082,7 @@ def one_part(questions="parts", settings="", own=True, before=None):
     t.thread, t.tree, t.session = Path(mine["folder"]), {1: Path(mine["tree"])}, "own-1" if own else "s-1"
     if own:
         t.ok("join", "join")
-    (t.home / "pulls.json").write_text(json.dumps({"greeter": {"pulls": {"1": {"branch": "greetings-1"}}}}))
+    (t.home / "pulls.json").write_text(json.dumps({"greeter": {"pulls": {"1": {"branch": sh(t.tree[1], "git branch --show-current").strip()}}}}))
     t.build(1, "part 1", noted=False)
     journal = t.thread / "journal.md"
     journal.write_text(journal.read_text().replace("**Pull request:** none yet", "**Pull request:** 1"))

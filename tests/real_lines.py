@@ -357,7 +357,7 @@ def typed_code():
         block = f"{fence}\nwash = 999\n{re.match('[`~]+', fence)[0]}"
         for draft in (risks(danger(), danger(proof=f"**Proof:** a test.\n\n{block}")), risks(danger()) + f"\n{block}\n"):
             h.refuse(draft, "no code is typed")
-    for block in (f"{MAP}\n```py\nwash = 999\n```", f"{MAP}\n\n```mermaid\nwash = 999\n```", f"{MAP}\n\n    wash = 999", f"{MAP}\n\n\twash = 999", f"{MAP}\n\n> ```py\n> wash = 999\n> ```", f"{MAP}\n\n- ```py\n  wash = 999\n  ```",
+    for block in (f"{MAP}\n```py\nwash = 999\n```", f"{MAP}\n\n```mermaid\nwash = 999\n```", f"{MAP}\n\n    wash = 999", f"{MAP}\n\n\twash = 999", MAP.partition("\n\n")[0] + "\n    wash = 999", f"{MAP}\n\n## 7. Another\n    wash = 999", f"{MAP}\n\n---\n    wash = 999", f"{MAP}\n\n> ```py\n> wash = 999\n> ```", f"{MAP}\n\n- ```py\n  wash = 999\n  ```",
                   f"{MAP}\n\n1. ```\n   wash = 999\n   ```", f"{MAP}\n\n<pre><code>wash = 999</code></pre>"):
         h.refuse(risks(danger()).replace(MAP, block), "no code is typed")
     h.write(risks(danger()).replace(MAP, MAP + "\n\n- One thing\n  goes on here, with `wash`.\n    And here."))
