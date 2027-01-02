@@ -24,7 +24,7 @@ The plan says what the person approved, in short. A change says exactly what one
 
 - **It is read by people who have only the repo.** So it says each decision in its own words. No path of this computer, no word of the thread folder, no link to a message, and nothing that the person said to you, word for word: the repo can be public.
 - **Say each thing in one of the four, and once.** A second scenario stands there when it shows something that the first one does not. A small piece has a small change.
-- **When it needs something else than the plan says,** the plan has turned out wrong. [The form of `autonomy`](autonomy.md) says whether you ask. Never settle it only here.
+- **When it needs something else than the plan says,** the plan has turned out wrong. What the program said for a plan that turns out wrong says whether you ask. Never settle it only here.
 - **A changed requirement replaces the old one as a whole.** Begin with its newest words: those of the last change of this thread that touches it, else those in `openspec/specs/`. Otherwise the words of the earlier change are lost, and no program says so.
 
 ## In Build

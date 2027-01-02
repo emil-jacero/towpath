@@ -21,45 +21,70 @@ hooks:
 
 **What to reach.** The work of the plan is done, and each piece was seen to work before the next one began.
 
-Open the thread as [the journal form](../towpath-forms/journal.md) says: $ARGUMENTS. The plan and the journal are all that you need. When something is missing in them, that is worth a line under findings, because the next session would miss it too.
+Do the steps in their order.
 
-## Who does the work
+## 1. Open the thread
 
-`helpers` in the settings of this thread says it:
+The name of the thread: $ARGUMENTS
 
-- **`none`, `checks`:** you do. Only when `build.model` or `build.effort` is named, one helper does it all, as with `build`.
-- **`build`:** one helper does what stands below.
-- **`pieces`:** one helper for each piece of the plan, one after the other and never two at a time. The text of its job names its one piece. It proves and commits that piece, writes what it did into the journal and into `reports/build.md`, sets `Next`, and ends. You write the rest of the report after the last one.
+Run this in the folder of the project. With no name, leave `--thread <name>` out.
 
-With a helper, you talk with the person:
+```sh
+"SKILLS_FOLDER/towpath-guards/repo.py" settings --thread <name> --phase build
+```
 
-- Start it with the Agent tool, as the type `towpath-worker`, with `build.model` and `build.effort` when they are named, and without them else. Give it the path of the thread folder, of the project and of this guide, and nothing about what you expect.
-- Pass its question on as it stands, and hand the answer to the same helper. When it is gone, a new one goes on from the files.
-- When it is done, look for yourself that each of its pieces is committed and proved, that nothing is left uncommitted, and that the report stands. Only then start the next one.
+It prints what holds in this thread, and which files to read now. Keep its lines at hand: the steps below say "as the program said" where they count. Open no other form than the ones that it or a step names. When a helper builds, go on with the page that it names.
 
-## Before the code of each piece
+When something is missing in the plan and the journal, write that into `findings.md`: the next session would miss it too.
 
-Not for a plan without "Product design". The agent that talks with the person writes the change and starts the test writer. A helper that builds waits for both before each piece.
+## 2. Make a branch
 
-- **The change,** when `build.openspec` is `write` or `approve`, as [its form](../towpath-forms/openspec.md) says. Else leave that form closed.
-- **The tests,** where the piece is software and a test can hold it, as `build.tests` says:
-  - `separate`: a `towpath-worker`, for [this job](tests.md). It gets the paths of the thread folder, the project and that text, and the name of the piece, nothing more. With `helpers = none` it is as `first`.
-  - `first`: whoever builds, as that job says.
-  - `free`: as you see fit.
-- **Whoever builds makes them pass, and does not bend them.** A wrong one is corrected, and the journal says which and why.
+When the project is in git, the work has a branch of its own, with the name of the thread's folder. Write it into the head of the journal, after `**Branch:**`.
 
-## What must hold
+## 3. Build one piece after the other
 
-- **One piece at a time, in the order of the plan.** Try each piece as its proof in the plan says, on the real thing where you can. Keep the output of what you ran in `evidence/`. A script without its result proves nothing to those who come after.
-- **What you try must not reach what the person uses.** Before you try something beside a real thing, such as a running program, a window or their data, name what it could stop or change. Then let the trial itself check that all of it stayed as it was.
-- **The proofs in the plan stay as they are.** They are the meaning of "done". A proof that is wrong itself means that the plan turned out wrong: [the form of `autonomy`](../towpath-forms/autonomy.md) says whether you ask.
-- **Decisions bind, with their reasons.** Before you write a part, read the decisions about it in full. A reason often holds a rule that the short answer leaves out.
-- **Leaving the plan is allowed, silently leaving it is not.** Small and easy to undo: do it, and write in the journal what the plan said, what you did and why. When it changes what the person gets, the same form says whether you ask, in [the question form](../towpath-forms/question.md), or decide.
-- **What the person says during the build goes into the journal at once,** in their words. Later sessions see only the files.
-- **Stay in the task.** What you meet on the way and leave alone, such as a bug next door or a weak spot in the code, goes into `findings.md`.
-- When the project is in git, the work has a branch of its own, and each piece is committed when it is proved.
-- **The person can follow the work in a draft pull request.** When the first piece is committed, push the branch and open a draft. Push each further piece when it is proved, never tests without their code, and tick it off in the text, as [the form](../towpath-forms/pull-request.md) shows. When the settings say `ship.way = push`, there is no pull request, and the branch stays here until Ship. With no remote, or when its server refuses or does not answer, go on building without it and say so in the report and in your message. Nothing else leaves this computer in this phase.
+In the order of the plan. Take the next one only when this one is done.
 
-Work alone through the pieces. The person hears from you when a large piece is finished, in [the message form](../towpath-forms/message.md), and is asked only what the form of `autonomy` leaves to them.
+1. **Read the decisions about it in full,** with their reasons. A reason often holds a rule that the short answer leaves out.
+2. **The tests come first,** as the program said. When another helper writes them, start it with the Agent tool and exactly this text:
 
-**Done** when every piece is proved and `reports/build.md` stands, in [the report form](../towpath-forms/report.md). Go on without being asked: open the guide `towpath-verify` with the Skill tool, with the name of the thread. Where the settings say `autonomy = phases`, the person starts it: tell them to type `/towpath-verify <thread>`, and stop.
+   ```text
+   Your job is the text SKILLS_FOLDER/towpath-build/tests.md.
+   - Project: <its folder>
+   - Thread folder: <its folder>
+   - Piece: <its number and name in the plan>
+   ```
+
+   Work that is no software has none.
+3. **Build it, and make the tests pass.** Do not bend a test. A wrong one is corrected, and the journal says which and why.
+4. **Try it as its proof in the plan says,** on the real thing where you can. Keep the output in `evidence/`. Before you try something beside a real thing, such as a running program or their data, name what it could stop or change, and let the trial check that all of it stayed as it was.
+5. **Run all tests, and commit the piece.**
+6. **Bring it to the server,** as the program said. [The form of the pull request](../towpath-forms/pull-request.md) shows its text. Never push tests without their code.
+7. **Write into the journal** that the piece is done and how it was seen, and the next piece as `**Next:**`.
+
+**While you build:**
+
+| What you meet | You do |
+| --- | --- |
+| The plan cannot be done as it stands, or two sentences of it contradict each other | The plan turned out wrong. Do as the program said, and correct the plan |
+| Another way is better, small, and easy to undo | Do it. The journal says what the plan said, what you did, and why |
+| The proof in the plan is wrong | The plan turned out wrong, as above. Never change the proof in silence: it is the meaning of "done" |
+| A fault next door, or a weak spot | Write it into `findings.md`, and leave it alone |
+| The person says something | Write it into the journal at once, in their words |
+
+**To ask,** write the question as [its form](../towpath-forms/question.md) shows, and send it with `"SKILLS_FOLDER/towpath-guards/message.py" questions --thread <name> <text file>`. It stops only what hangs on it.
+
+When a large piece is finished, tell the person in a few lines, with `message.py news`.
+
+## 4. Write the report
+
+Write `reports/build.md` as [the form](../towpath-forms/report.md) shows.
+
+## 5. End
+
+- [ ] Each piece of the plan is proved, and its proof lies in `evidence/`.
+- [ ] All tests pass, and nothing is left uncommitted.
+- [ ] `reports/build.md` stands.
+- [ ] The line `**Next:**` in the journal says: `Verify: the build is finished, see reports/build.md`.
+
+Then do what the program said about the end.

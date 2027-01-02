@@ -21,60 +21,93 @@ hooks:
 
 **What to reach.** The person and you mean the same thing: what is wanted, what is not, and how it will be proved. It stands in a plan that a session which was not here can build from.
 
-This phase carries the most weight. A fault in the direction is cheap now, and it is built well by the time anybody sees it later.
+Do the steps in their order. A fault in the direction is cheap now, and expensive later.
 
-Start or open the thread as [the journal form](../towpath-forms/journal.md) says. The idea: $ARGUMENTS
+The idea, or the name of a thread: $ARGUMENTS
 
-## Look before you ask
+## 1. Open the thread
 
-Read what the project already knows: its decisions, its words, its standards, how it is started and tried. Then look at the thing itself. A question that a file can answer costs the person's attention for nothing. When the idea claims something, such as a cause or a limit, check it before you build on it.
+| What stands there | You run, in the folder of the project |
+| --- | --- |
+| The name of a thread that exists | `repo.py settings --thread <name> --phase idea`, and go on at the line `Next` of its journal |
+| An idea, and at its end a line `The name that I picked: <name> (folder <folder>)` | `repo.py start --name "<name>" --thread <folder>`. The line is no part of the idea |
+| An idea without that line | Open [the name of a thread](new-thread.md) first |
 
-When the settings say `build.openspec` = `write` or `approve`, look now whether [OpenSpec is there](../towpath-forms/openspec.md).
+The program is `"SKILLS_FOLDER/towpath-guards/repo.py"`. It makes the folder of the thread, and prints what holds in it. Keep its lines at hand: the steps below say "as the program said" where they count. Open no other form than the ones that it or a step names.
 
-Where the settings say `helpers = pieces`, give each larger search, such as reading through many files or a topic on the web, to a helper of the type `towpath-worker`, and keep what it found with its places.
+Then write the idea into `journal.md`, below `## Idea`, in the person's own words. When it came as a message of the Plannotator Inbox, write the id of that message into the head: `**Messages:** Plannotator Inbox, msg_…`.
 
-## One thread, or a main thread with parts
+**When the person wants it different in this thread,** such as "do it all by yourself" or "ask me about every detail", open [how far the agent goes](../towpath-forms/autonomy.md).
 
-Most work is one thread with one agent, also a small change that touches two repos. When it is too large for one plan that a person reads in a few minutes, or when several repos each get work of their own, propose **a main thread with parts**: each part is one repo and one thing to look at, with a thread and an agent of its own. Say which of the two you propose and why. The person picks.
+## 2. Look before you ask
 
-**Threads that exist already** can become parts, open ones and closed ones. When the idea names some, or you see that open threads of these repos belong to it, read their journals and plans, and propose which of them become which part. Look above all for what they say about each other: where two of them do not agree, that is a question for the person. Write nothing into their folders. Ask the person to close the sessions that still work on them, because two agents must not share a thread.
+- Read what the project knows already: its README, its decisions, its words, how it is started and tried. Then look at the thing itself. Never ask what a file can answer.
+- When the idea claims something, such as a cause or a limit, check it.
+- What the plan will rest on and nobody knows, try out now, small. Keep the result in `evidence/`.
 
-With parts, settle here only what holds for all of them: the product design, which parts there are, what each one needs from another, and what passes between them. The design inside a part belongs to its own thread, where the person talks about it later. A question that only one part has to answer is not asked here.
+**When it is too large for one plan that is read in a few minutes, or several repos each get work of their own,** open [a work with parts](with-parts.md). Most work is one thread, also a small change in two repos.
 
-## Ask from wide to narrow
+## 3. Ask, from wide to narrow
 
-Settle each level before the next, because a new answer above makes the ones below worthless.
+Settle each level before the next: a new answer above makes the ones below worthless.
 
 | Level | What must be clear when you leave it |
 | --- | --- |
-| **Product design** | Who it is for, and what goes wrong for them today. What a normal day with it looks like. What it does, told as one of them using it, and every way that this can end: what does each person see then, and for how long? What it leaves out. What must never happen. How anybody will see that it worked |
-| **Architecture design** | The parts, and what each may know about the others. What exists already and is used. What is kept, where, and who may change it. What happens when a part fails. Where each part can be tried alone |
+| **Product design** | For whom it is, and what goes wrong for them today. What a normal day with it looks like. What it does, and every way that this can end: what does each person see then? What it leaves out. What must never happen. How anybody will see that it worked |
+| **Architecture design** | The parts, and what each may know about the others. What exists already and is used. What is kept, where, and who may change it. What happens when a part fails |
 | **Program design** | Each new part as the others see it: names, what goes in and comes out, what it refuses |
-| **The order of the work** | Pieces that each give something to look at, the riskiest first, and what proves each one. For software, [the plan form](../towpath-forms/plan.md) says how they are cut |
+| **Order of the work** | Pieces that each give something to look at, the riskiest first, and what proves each one |
 
-For work that is not software the levels are the same: the parts of a move are its stages, the parts of a text are its chapters.
+Work that is not software has the same levels: the parts of a move are its stages.
 
-A new project leaves most of this open, so ask a lot, and ask early. A known project has settled much of it, so say what you take as settled and ask only the rest.
+1. **Collect the open points of this level.** Who decides each one, the program said.
+2. **Write the questions** as [their form](../towpath-forms/question.md) shows, all of one level in one file. One waits for later only when it hangs on another answer.
+3. **Below the questions stands a short list** of what you take as settled, a line each, so that they can object.
+4. **The first round ends with an open question** (`:::question-text`): what should be so that you did not ask about?
+5. **The first message of the thread** also says how far you go by yourself, as the program said.
+6. **Send it,** and end your turn:
 
-- Send all open questions of one level together, in [the question form](../towpath-forms/question.md). Leave a question for later only when it hangs on another answer. End the first round with an open one: what should be so that you did not ask about?
-- When the choice is about how something works, walk one real task through each option. People choose better from a picture than from a principle.
-- **What somebody who uses the result would notice is the person's to decide,** as far as `autonomy` says ([the form](../towpath-forms/autonomy.md)). What it leaves to you, you decide at once and write into the journal, with what else was possible. For the person, a real choice is a question of its own. What the project or common sense has settled goes into one short list after the questions, a line each, for them to object to. This holds until the plan is approved: a choice that you meet while you write it is asked too. What nobody would notice, you decide.
-- **An answer holds for the case that it was asked about.** When you carry it over to another one, ask again.
-- An unknown that the plan rests on is tried out now, small and thrown away after. Keep the result in `evidence/`.
+   ```sh
+   "SKILLS_FOLDER/towpath-guards/message.py" questions --thread <name> <text file>
+   ```
+7. **Write each answer into the journal** in their words, as soon as it comes, and go on.
+
+An answer holds for the case that it was asked about. For another case, ask again. A choice that you meet later, also while you write the plan, is asked in the same way.
+
+**In the journal** each question and each decision is an entry:
+
+```markdown
+### 1. Product design: <the question, as it was asked>
+**Answer:** <the choice>. "<their words, when they said more>"
+
+### 2. Architecture design: <what was to be decided>
+**Decided by the agent:** <the choice>, because <the reason>. Instead of <what else was possible>.
+```
+
+One that a later one replaces stays, with `Replaced by <n>` at its end.
 
 **Done asking** when no open point would change the plan if it were answered the other way.
 
-## The plan
+## 4. Write the plan
 
-Write `plan.md` in [the plan form](../towpath-forms/plan.md). With parts, it holds the list of [their form](../towpath-forms/parts.md). Then read it as the session that will build from it and knows nothing else. Two sentences that cannot both be true are the worst thing to leave in it: the next phases will each follow another one.
+Write `plan.md` as [its form](../towpath-forms/plan.md) shows. Then read it as the session that will build from it and knows nothing else. Two sentences that cannot both be true are the worst thing to leave in it.
 
-Send it to the person for **gate 1** with `"SKILLS_FOLDER/towpath-guards/message.py" plan --thread <name> <text file>`, as [the message form](../towpath-forms/message.md) says, with what you are least sure of on top, and the choices of yours that somebody would notice. Nothing is built before they approve it. Write their yes into the journal with the plan's date, because it holds for the plan as they saw it. At `autonomy = full` you send it too, and only do not wait: send the message first, then write into the journal that it went out, and whether to Plannotator or only to the chat.
+## 5. Send it
 
-Then go on without being asked: open the guide `towpath-build` with the Skill tool, with the name of the thread. Where the settings say `autonomy = phases`, the person starts it: tell them to type `/towpath-build <thread>`, and stop.
+Write a text of 300 words at most: what they get, what you are least sure of, and the choices of yours that they would notice. Then:
 
-**With parts,** the message at gate 1 also says one thing: the parts start when the person sends `/swarm` as a reply in this thread of the Inbox, and not in Claude Code, because the agents talk through it and only the person can begin it. When Swarm is not switched on in Plannotator, it says where: Settings, Capabilities. And it asks two things, each as a question of its own:
+```sh
+"SKILLS_FOLDER/towpath-guards/message.py" plan --thread <name> <text file>
+```
 
-- **Who puts the questions of the parts:** you, for all of them, or each part by itself. Both come into this thread. Recommend what `workspace.questions` in the settings says.
-- **How deep the person goes into the parts.** They design each part along: they answer its questions, approve its plan and say whether its result is right. Or the parts decide by themselves: they hear only the critical decisions that `ask` names, and see the results at the end, all together. Or some of the parts, which they name. Walk one real decision of one part through the choices, and say that the second needs one press afterwards. Recommend that they design along, unless their words or the settings of the repos say otherwise. When they said it already, do not ask.
+It adds the plan with Approve. When it refuses, nothing was sent: put right what it says, and run it again. Does the plan wait for their approval, as the program said? Then end your turn.
 
- When the list is to stand in an issue or a store, show the text that `parts.py make <file>` prints, and who can read it there. After the yes open the guide `towpath-lead` in the same way, and not `towpath-build`. At `autonomy = phases` the person types `/towpath-lead <thread>`.
+Only their Approve or their words about this plan are a yes. When they ask for a change, also together with a yes, make it, and send the plan again. Write the yes into the journal.
+
+## 6. End
+
+- [ ] The plan is approved, or was sent where the program said that you do not wait.
+- [ ] The journal has each answer and each decision.
+- [ ] Its line `**Next:**` says: `Build: the first piece of the plan`.
+
+Then do what the program said about the end.

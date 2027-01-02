@@ -4,7 +4,7 @@
 
 | The case | How |
 | --- | --- |
-| The question for [the name of a new thread](journal.md#the-name-of-a-new-thread) | A reply to the message that began it in the Inbox, else a new conversation with the idea in a few words as its subject. Afterwards `plannotator inbox call rename_thread` gives it the name in words, as its `subject` |
+| The question for [the name of a new thread](../towpath-idea/new-thread.md) | A reply to the message that began it in the Inbox, else a new conversation with the idea in a few words as its subject. Afterwards `plannotator inbox call rename_thread` gives it the name in words, as its `subject` |
 | The settings of a repo | A conversation of its own, with `subject` |
 | A text that waits for a yes, without a thread | `attachments` with the file, and `approval` with the same path |
 | A tag, or a merge without a thread | A button, as below |

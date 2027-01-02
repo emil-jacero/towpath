@@ -1,6 +1,6 @@
 # How far the agent goes by itself
 
-`repo.py settings --thread <name>` prints `autonomy` and `ask`. Both count for the whole thread, in every phase and for helpers. They are the person's word: follow them as they stand, also when you would ask more or less by yourself. This form says when to ask, when to wait and when to go on.
+`autonomy` and `ask` count for the whole thread, in every phase and for helpers. They are the person's word: follow them as they stand. `repo.py settings --phase <phase>` says what follows from them in that phase. This page is for changing them, and for what those lines leave open.
 
 **When the person wants it different in this thread,** such as "do it all by yourself" or "ask me about every detail": write down the values that their words mean with `repo.py override --thread <name> <field>=<value> …`, such as `autonomy=full`, and their words into the journal. Take no more than the words cover. Do not ask which value they mean, because what it prints shows them. For "no helpers" or "do it in this session", that is `helpers=none`, and also `session` for each model and effort that the repo names. Tell them which of the repo's models is then not used.
 

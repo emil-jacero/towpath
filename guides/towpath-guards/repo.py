@@ -4,9 +4,11 @@
   repo.py settings [--thread <name>] [--kind <name>] [<folder>]
                                                   the values that count, then each line that was not understood
   repo.py settings --file <path> [--kind <name>]  what a file would say, once it stands on the main branch
-  repo.py settings --phase <verify|ship> [--thread <name>] [--kind <name>] [<folder>]
+  repo.py settings --phase <idea|build|verify|ship> [--thread <name>] [--kind <name>] [<folder>]
                                                   opens a thread for a phase: what follows from the values, in sentences.
-                                                  With no name it takes the only thread that is open
+                                                  With no name it takes the only thread that is open. Idea needs none yet
+  repo.py start --name <name in words> [--thread <folder>] [<folder of the project>]
+                                                  makes a thread: its folder, and the journal with its head
   repo.py override --thread <name> [--kind <name>] <field>=<value> ... | --drop <field>
                                                   what this thread wants to be different, or no longer wants
   repo.py allow --thread <name> [--kind <name>] <fingerprint> [<folder>]
@@ -36,6 +38,7 @@ import subprocess
 import sys
 import time
 import tomllib
+import unicodedata
 from pathlib import Path
 from urllib.parse import quote, unquote
 
@@ -900,8 +903,9 @@ def say_card(folder, thread, kind, waits, file):
 
 # ---- a phase: what follows from the values, so that no guide has to say "where the settings say"
 
-PHASES = ("verify", "ship")
+PHASES = ("idea", "build", "verify", "ship")
 GUIDES = Path(__file__).resolve().parent.parent
+LETTERS = {"ø": "o", "æ": "ae", "œ": "oe", "ß": "ss", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i"}   # those that are no plain letter with a mark
 BEFORE = {"irreversible": "cannot be undone, or that others see", "spending": "costs money", "decided": "changes what they or the project decided",
           "security": "changes who gets access, or what is stored about people", "breaking": "breaks something that somebody uses today", "dependency": "brings in a library or a service"}
 
@@ -936,19 +940,66 @@ def who_settles(values):
     return f"A contradiction between two things that the person said or approved: {alone}"
 
 
+def asks_before(values, when):
+    """The line about the critical decisions, or none"""
+    return [f"{when} " + "; that ".join(BEFORE[name] for name in values["ask"])] if values["ask"] else []
+
+
+def at_the_end(values, guide, name):
+    return (f"At the end, tell the person to type `/towpath-{guide} {name}`, and stop" if values["autonomy"] == "phases"
+            else f"At the end, open the guide `towpath-{guide}` with the Skill tool, with `{name}`, and go on without being asked")
+
+
+def helped(values, phase, alone):
+    """Whether a helper does the phase: `helpers` says it, or a model or an effort is named for it"""
+    return values["helpers"] not in alone or the_model(values, phase) != "with no model named"
+
+
+def holds_in_idea(values, name, own, there):
+    """`own` are the fields that this thread has different from the repo, and `there` those that the file of the repo names"""
+    far = values["autonomy"]
+    yield {"design": "Ask the person only about the outline: for whom it is, what it does, and what must never happen. Decide the rest yourself", "full": "Ask nothing" + (", but for what the next line names" if values["ask"] else "") + ". Decide the rest yourself"}.get(
+        far, "Ask the person everything that somebody who uses the result would notice. Decide the rest yourself")
+    yield from asks_before(values, "Whatever else holds, ask the person before you decide on something that")
+    yield {"full": "The plan is sent, and you go on without waiting. The message says that, and how they can stop you", "design": "Send a short plan, which names what it leaves to you. It waits for their approval, and nothing is built before it"}.get(
+        far, "The plan waits for the person's approval, and nothing is built before it")
+    if values["helpers"] == "pieces":
+        yield f"A helper of the type `towpath-worker` makes each larger search, {the_model(values, 'build')}"
+    who = {field: "this thread" if field in own else FILE if field in there else "the default" for field in ("autonomy", "ask")}
+    yield (f"Your first message says how far you go by yourself: `autonomy` is `{far}` ({who['autonomy']}), which means: {SAYS[('autonomy', far)]}. "
+           f"`ask` is {in_words(values['ask'])} ({who['ask']}): these decisions always come to them")
+    review = {"guided": "they get a summary, and documents where they are needed", "approval": "they get a summary", "automated": "nobody looks when the checks leave no fault"}[values["ship.review"]]
+    out = {"person": "the person brings it out with a button", "agent": "you bring it out"}[values["ship.shipped_by"]]
+    yield f"For the plan, who reviews and who brings it out: {review}, and {out}, {'by a pull request' if values['ship.way'] == 'pull-request' else 'by a push to the main branch'}"
+    yield at_the_end(values, "build", name)
+
+
+def holds_in_build(values, thread):
+    yield ("You build, piece by piece" if not helped(values, "build", ("none", "checks"))
+           else f"A helper of the type `towpath-worker` builds each piece, one after the other, {the_model(values, 'build')}" if values["helpers"] == "pieces"
+           else f"One helper of the type `towpath-worker` builds all pieces, {the_model(values, 'build')}")
+    yield ("Write the tests as you see fit" if values["build.tests"] == "free"
+           else "Another helper of the type `towpath-worker` writes the tests of each piece before its code, as `tests.md` says" if values["build.tests"] == "separate" and values["helpers"] != "none"
+           else "Whoever builds writes the tests of each piece before its code, as `tests.md` says")
+    yield "The plan turns out wrong: " + {"design": "ask the person when the outline changes, which is for whom it is, what it does and what must never happen. Else decide, correct the plan, and say so", "full": "decide, correct the plan, and say so"}.get(
+        values["autonomy"], "ask the person when they would get something else than they approved")
+    yield from asks_before(values, "Whatever else holds, ask the person before you decide on something that")
+    yield ("Bring the branch to the server after each piece, with a draft pull request from the first piece on" if values["ship.way"] == "pull-request"
+           else "There is no pull request, and nothing goes to the server. Commit each piece")
+    yield at_the_end(values, "verify", thread.short)
+
+
 def holds_in_verify(values, thread):
     named = any(values.get(f"verify.{field}", "session") != "session" for field in MODEL)
     checks = ["`rules.md`", "`use.md`"] + ["`tests-and-docs.md`"] * (values["verify.tests_and_docs"] != "none")
     yield (f"Do the checks yourself, one after the other: {', '.join(checks)}. The report begins with: \"Nobody looked with fresh eyes.\"" if values["helpers"] == "none" and not named
            else f"Start a helper of the type `towpath-worker` for each check, {the_model(values, 'verify')}: {', '.join(checks)}")
-    yield (f"A helper of the type `towpath-worker` makes the repairs, {the_model(values, 'build')}" if values["helpers"] in ("build", "pieces") or the_model(values, "build") != "with no model named"
+    yield (f"A helper of the type `towpath-worker` makes the repairs, {the_model(values, 'build')}" if helped(values, "build", ("none", "checks"))
            else "You make the repairs yourself")
     yield who_settles(values)
     yield "Commit each repair, and push the branch to the server after each repair" if values["ship.way"] == "pull-request" else "Commit each repair, and bring nothing to the server"
-    if values["ask"]:
-        yield "Ask the person before a repair that " + "; that ".join(BEFORE[name] for name in values["ask"])
-    yield (f"At the end, tell the person to type `/towpath-ship {thread.short}`, and stop" if values["autonomy"] == "phases"
-           else f"At the end, open the guide `towpath-ship` with the Skill tool, with `{thread.short}`, and go on without being asked")
+    yield from asks_before(values, "Ask the person before a repair that")
+    yield at_the_end(values, "ship", thread.short)
 
 
 def holds_in_ship(values, thread):
@@ -979,44 +1030,84 @@ def moved():
 def open_phase(folder, phase, name, kind):
     if phase not in PHASES:
         raise Stop(f"--phase takes {' or '.join(PHASES)}, and not {phase!r}")
-    alone = name is None
-    if alone:
+    alone, new = name is None, name is None and phase == "idea"
+    if alone and not new:
         there = open_threads(folder)
         if not there:
             raise Stop("This project has no open thread, so there is nothing to do here. Say so in one line, and that `/towpath-idea` starts one. Make no folder, and change nothing")
         if len(there) > 1:
             raise Stop(f"This project has {len(there)} open threads: {', '.join(there)}. Ask the person which one they mean, and run this again with --thread")
         name = there[0]
-    thread = Thread(folder, name)
-    if not thread.at.is_dir():
+    thread = None if new else Thread(folder, name)
+    if thread and not thread.at.is_dir():
         raise Stop(f"there is no folder {thread.at}. The open threads of this project: {', '.join(open_threads(folder)) or 'none'}")
-    note_session(folder, thread)
+    if thread:
+        note_session(folder, thread)
+    pick = {}   # the kinds that Idea has to choose from
     if kind is None:
         kind, kinds = "default", read(folder, "default")[0].kinds
         if len(kinds) > 1:
-            kind = kind_in_plan(thread)
-            if kind not in kinds:
+            kind = thread and kind_in_plan(thread)
+            if kind not in kinds and phase == "idea":
+                kind, pick = "default", kinds
+            elif kind not in kinds:
                 raise Stop(f"this repo lists kinds of work, and plan.md names none of them after `**Kind of work:**`. Say with --kind which one this is: {', '.join(kinds)}")
     file, base, head = read(folder, kind)
-    values, _, waits = thread.over(base, kind)
-    journal = (thread.at / "journal.md").read_text() if (thread.at / "journal.md").exists() else ""
-    print(("This is the only open thread of the project. " if alone else "") + f"The folder of the thread is {thread.at}. Read `journal.md` in it from the top, then `plan.md`.")
+    values, counts, waits = thread.over(base, kind) if thread else (base, {}, {})
+    journal = (thread.at / "journal.md").read_text() if thread and (thread.at / "journal.md").exists() else ""
+    if new:
+        print(f"This is for a new thread. It is made with `{Path(__file__).resolve()} start --name \"<its name in words>\"`.")
+        if there := open_threads(folder):
+            print(f"These threads of the project are open: {', '.join(there)}.")
+    else:
+        print(("This is the only open thread of the project. " if alone else "") + f"The folder of the thread is {thread.at}. Read `journal.md` in it from the top, then `plan.md`." if (thread.at / "plan.md").exists() or phase != "idea" else f"The folder of the thread is {thread.at}. Read `journal.md` in it from the top. There is no plan yet.")
     print(f"\nWhat holds in {phase.capitalize()}:")
-    print("\n".join(f"- {line}." if line[-1] not in '."' else f"- {line}" for line in (holds_in_verify if phase == "verify" else holds_in_ship)(values, thread)))
+    lines = list(holds_in_idea(values, thread.short if thread else "<thread>", counts, {**file.kinds["default"], **file.kinds.get(kind, {})}) if phase == "idea" else {"build": holds_in_build, "verify": holds_in_verify, "ship": holds_in_ship}[phase](values, thread))
+    if pick:
+        lines.append("This repo lists kinds of work: " + "; ".join(f"`{name}`" + (f", when {own['when']}" if "when" in own else ", when no other fits") for name, own in sorted(pick.items(), key=lambda kind: kind[0] == "default"))
+                     + ". Write the right one into the plan, after `**Kind of work:**`, and run this again with `--kind` as soon as you know it")
+    print("\n".join(f"- {line}." if line[-1] not in '."' else f"- {line}" for line in lines))
     pages = [(there, why) for there, why, wanted in (
-        ("towpath-forms/parts.md", "this thread is a part of a larger work, and there some things are done in another way", "**Part of:**" in journal.split("\n## ")[0] or (thread.at / "part-of.md").exists()),
+        ("towpath-forms/parts.md", "this thread is a part of a larger work, and there some things are done in another way", "**Part of:**" in journal.split("\n## ")[0] or thread and (thread.at / "part-of.md").exists()),
         ("towpath-forms/agy.md", "some things have another name in Antigravity", any(os.environ.get(name) for name in SESSION[1:])),
         ("towpath-forms/openspec.md", "this repo writes its changes down with OpenSpec", values["build.openspec"] != "none"),
+        ("towpath-build/with-a-helper.md", "a helper builds, and you talk with the person", phase == "build" and helped(values, "build", ("none", "checks"))),
         ("towpath-ship/by-yourself.md", "a part of bringing it out is yours", phase == "ship" and (values["ship.review"] == "automated" or values["ship.shipped_by"] == "agent"))) if wanted]
     if pages:
         print("\nOpen also:\n" + "\n".join(f"- {GUIDES / there}: {why}" for there, why in pages))
-    tell = [line for line in head if line.startswith("Not up to date")] + [f"Not understood in {FILE}: {line}" for line in [*file.wrong, *thread.wrong]] + moved()
+    tell = [line for line in head if line.startswith("Not up to date")] + [f"Not understood in {FILE}: {line}" for line in [*file.wrong, *(thread.wrong if thread else [])]] + moved()
     if tell:
         print("\nTell the person:\n" + "\n".join(f"- {line}" for line in tell))
     if line := about_server(folder):
         print(f"\n{line}")
     say_card(folder, thread, kind, waits, file)
-    join_the_inbox()
+    if thread:
+        join_the_inbox()
+
+
+def begin(folder, name, short):
+    """Makes the folder of a new thread, and its journal with the head. No agent types what programs look for"""
+    name = " ".join(name.split())
+    if not re.search(r"[^\W_]", name):
+        raise Stop("--name takes the name of the thread in words, such as \"Swap a booking\"")
+    plain = "".join(c for c in unicodedata.normalize("NFKD", name.lower().translate(str.maketrans(LETTERS))) if not unicodedata.combining(c))
+    if short == "":
+        raise Stop("--thread takes the name of the folder, in letters, digits and hyphens")
+    short = short or re.sub(r"[^a-z0-9]+", "-", plain).strip("-")
+    if not short:
+        raise Stop(f"no folder can be made of the name {name!r}. Give one with --thread, in small letters, digits and hyphens")
+    thread, project = Thread(folder, short), main_folder(folder)
+    if thread.at.exists():
+        how = "closed" if (thread.at / "journal.md").exists() and short not in open_threads(folder) else "open"
+        raise Stop(f"there is a thread {short} already, and it is {how}: {thread.at}. Nothing was written into it. Ask the person for another name, or go on with that thread")
+    replace(thread.at / "journal.md", f"# {name}\n\n**Name:** {name}\n**Project:** {project} · **Branch:** none yet · **Pull request:** none yet · **Messages:** none yet\n"
+            "**Next:** Idea: write the idea below in the words of the person, look at the project, then the first questions\n\n## Idea\n")
+    print(f"The thread is made: {thread.at}\n")
+    open_phase(folder, "idea", short if "/" not in short else str(thread.at), None)
+    with contextlib.suppress(OSError, subprocess.SubprocessError, UnicodeDecodeError):
+        said = subprocess.run([sys.executable, str(Path(__file__).with_name("archive.py")), "--waiting"], cwd=folder, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+        if words := (said.stdout + said.stderr).strip():
+            print(f"\nAbout threads that are finished:\n{words}")
 
 
 def note(folder, state, thread, kind, version):
@@ -1100,8 +1191,8 @@ def main(words):
     while words:
         word = words.pop(0)
         name, is_there, value = word.partition("=")
-        if name not in ("--kind", "--thread", "--drop", "--file", "--phase") or not is_there and not words:
-            if word in ("--kind", "--thread", "--drop", "--file", "--phase"):
+        if name not in ("--kind", "--thread", "--drop", "--file", "--phase", "--name") or not is_there and not words:
+            if word in ("--kind", "--thread", "--drop", "--file", "--phase", "--name"):
                 sys.exit(f"{word} needs a value")
             rest.append(word)
             continue
@@ -1115,6 +1206,10 @@ def main(words):
         if does != "settings" or len(rest) > 1 or drops or "--file" in named:
             raise Stop(f"--phase goes with `settings` alone, and takes {' or '.join(PHASES)}. --file does not go with it")
         open_phase(rest[0] if rest else ".", named["--phase"], name, named.get("--kind"))
+    elif "--name" in named:
+        if does != "start" or len(rest) > 1 or drops or set(named) - {"--name", "--thread"}:
+            sys.exit(__doc__)
+        begin(rest[0] if rest else ".", named["--name"], name)
     elif "--file" in named:
         if does != "settings" or rest or drops or "--thread" in named:
             sys.exit(__doc__)
