@@ -166,6 +166,12 @@ class Talk:
         """What this program wrote down: [the kind, the message, whether it asks for a yes that is no button]"""
         return [(kind, message, "Their answer: " in rest) for kind, message, rest in re.findall(r"^\*\*Sent [^\n]*?:\*\* `(\w+)`, (msg_\w+)([^\n]*)", self.text, re.M)]
 
+    def waits(self, message, asked):
+        """Says in the line `Next` what this thread waits for, so that a new session can start from it. What stood there comes after the answer"""
+        text, own = self.file.read_text(), r"Wait for their answer to msg_\w+(?: \([^)]*\))?\. Then: "
+        text = re.sub(r"(?m)^(\*\*Next:\*\*)[ \t]*(.*)$", lambda m: f"{m[1]} Wait for their answer to {message} ({asked}). Then: {re.sub(own, '', m[2])}", text, count=1)
+        repo.replace(self.file, text)
+
     def note(self, kind, message, conversation, versions, yes):
         """Writes down what went out. Programs look for the last line of a thread that is closed, so that one stays the last"""
         line = f"**Sent {time.strftime('%Y-%m-%d %H:%M')}:** `{kind}`, {message}" + (f", version {' and '.join(f'`{v}`' for v in versions)}" if versions else "") + (f". Their answer: {yes}" if yes else "")
@@ -313,6 +319,19 @@ def looked(talk, versions, text):
                    "with the version that it looked at. When the settings say `helpers = none`, write into your text: `Nobody else looked.` When nothing changed but that the main branch came in: `Only the main branch came in.`")
 
 
+def old_entries(folder, version):
+    """The files with decisions of the project in which something other than new entries at the end has changed"""
+    remote = repo.the_remote(folder)
+    mains = [f"refs/remotes/{remote}/{name}" for name in ("HEAD", "main", "master")] if remote else []
+    main = next((m for m in mains if not repo.run(["git", "rev-parse", "--quiet", "--verify", m + "^{commit}"], folder, good=(0, 1, 128))[0]), None)
+    if not main or not repo.is_here(folder, version):
+        return []
+    at = real_lines.Repo(folder, main, version)
+    changed = repo.git(folder, "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", "--diff-filter=MD", at.base, version).splitlines()
+    of_decisions = [f for f in changed if re.search(r"(^|/)(adrs?|decisions?)/.*\.md$|(^|/)[^/]*decisions?[^/]*\.md$", f, re.I)]
+    return [f for f in of_decisions if any(count or start < len(at.lines(at.base, f)) for start, count, _, _ in at.hunks(f))]
+
+
 def result(kind, talk, values, folder, text):
     """What goes along with a result: the files, the one that gets Approve, what stands below the text, and the versions"""
     person, laid = values["ship.shipped_by"] == "person" and not talk.part, []
@@ -337,6 +356,9 @@ def result(kind, talk, values, folder, text):
         raise Stop("no Risks document goes along, and your text does not say why. Write this line into it: `No Risks document: <why it cannot hurt, in a few words>. A second agent (<its model>) looked for a danger and found <none, or what it was, and that it is repaired>.` When the change could hurt, make the document, as the review form says")
     if values["ship.review"] == "guided" and (act or talk.part) and not talk.leads:
         looked(talk, versions, text)
+    if "decided" in values["ask"] and versions and not talk.leads and not re.search(r"\bdecision changed:", text, re.I) and (files_of := old_entries(folder, versions[0])):
+        raise Stop(f"an entry that stood in {files_of[0]} before is changed, and it is the person's. Was the person asked about this entry, and did they say which one holds? Their idea, or their yes to the plan, is no such answer: they may not know that the entry is there. "
+                   "If they were not asked: take the change of this entry back, send no result, and ask with `message.py questions` which one holds. If they were: write into your text `Decision changed: <which entry, and how>. You said so on <date>: \"<their words about it>\"`")
     if person:
         return files, None, act, versions
     if risks:
@@ -497,6 +519,8 @@ def main(words):
     message, conversation = send(fields | {"idempotency_key": f"towpath-{key}"})
     if f"{message}" not in talk.text:
         talk.note(kind, message, conversation, versions, yes if approve or asked or ":::question" in below else "")
+    if not yes.startswith("none"):
+        talk.waits(message, {"plan": "the plan", "result": "the result", "again": "the new version"}.get(kind, "a question"))
     if kind in ("result", "again"):
         real_lines.note_seen([Path(f) for f in files])
     print(f"Sent: {message}. Files: {', '.join(Path(f).name for f in files) or 'none'}. The place for their answer: {yes}")
@@ -507,8 +531,8 @@ def main(words):
             tell()
     except (Stop, subprocess.TimeoutExpired) as e:
         print(f"The person has it. But the main agent does not know that you wait: {e}. Say it again with parts.py tell main")
-    print("It asks for nothing, so go on." if yes.startswith("none") else "Do what hangs on no answer, then write into the journal what you wait for, in the line `**Next:**`, and end your turn. Their reply starts the next one." if hand or kind == "questions"
-          else "Now write into the journal what you wait for, in the line `**Next:**`, and end your turn. Their reply starts the next one.")
+    print("It asks for nothing, so go on." if yes.startswith("none") else "The line `**Next:**` of the journal says that you wait for it. Do what hangs on no answer, and end your turn. Their reply starts the next one." if hand or kind == "questions"
+          else "The line `**Next:**` of the journal says that you wait for it. End your turn. Their reply starts the next one.")
 
 
 if __name__ == "__main__":

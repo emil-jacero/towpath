@@ -165,7 +165,7 @@ class World:
         assert new[0]["id"] in self.journal(), "its id is not in the journal"
         if TALK in old:
             assert new[0]["thread"] == TALK, f"it lies in another conversation: {new[0]['thread']}"
-            lost = [row for row in old.splitlines() if row not in self.journal().splitlines()]
+            lost = [row for row in old.splitlines() if row not in self.journal().splitlines() and not row.startswith("**Next:**")]   # that line says what the thread waits for now
             assert not lost, f"this stood in the journal before: {lost}"
         return new[0]
 
@@ -279,6 +279,46 @@ def second_look():
         w = World(f"second-look-{kind}", settings, documents=())
         w.looked = False
         assert w.send(kind), kind
+
+
+def old_decisions():
+    """a result that changes an entry of the project's decisions says where the person was asked about it. New entries at the end need nothing, and so does a repo that leaves `decided` to the agent"""
+    old = "# Decisions\n\n## 1. No names\n\nNobody is named.\n\n**Why:** a quarrel.\n"
+    line = '- **Decision changed:** 1, a gift names its flat. You said so on 2026-03-03: "decision 1 gets an exception"\n'
+
+    def world(name, change, settings=None, file="docs/decisions.md"):
+        w = World(f"old-decisions-{name}", settings, documents=())
+        at = w.project / file
+        at.parent.mkdir(parents=True, exist_ok=True)
+        at.write_text(old)
+        w.git("add", ".", cwd=w.project)
+        w.git("commit", "-qm", "decisions", cwd=w.project)
+        w.git("push", "-q", "origin", "main", cwd=w.project)
+        w.git("rebase", "-q", "main")
+        (w.at / file).write_text(change)
+        w.git("commit", "-qam", "changed")
+        w.git("push", "-q", "--force-with-lease", "origin", THREAD)
+        return w
+    changes = {"word": old.replace("Nobody", "No flat"), "between": old.replace("named.\n", "named.\n\nBut a gift is.\n"), "last": old.replace("a quarrel", "two quarrels")}
+    for name, change in changes.items():
+        w = world(name, change)
+        w.refuse("result", TEXT, "entry that stood in docs/decisions.md.*asked about this entry")
+        assert asks(w.send("result", TEXT + line)) == ["button"]
+    world("adr", changes["word"], file="docs/adr/0001-names.md").refuse("result", TEXT, "0001-names.md")
+    world("new", old + "\n## 2. At night\n\nThey wash at night.\n").send("result")
+    world("left", changes["word"], '[default]\nask = ["security"]\n').send("result")
+
+
+def next_line():
+    """`Next` says what the thread waits for, and what comes then. A message that asks for nothing leaves it"""
+    w = World("next-line")
+    following = lambda: re.search(r"^\*\*Next:\*\* (.*)$", w.journal(), re.M)[1]
+    w.send("news")
+    assert following() == "Ship", following()
+    first = w.send("questions", QUESTION)
+    assert following() == f"Wait for their answer to {first['id']} (a question). Then: Ship", following()
+    second = w.send("result")
+    assert following() == f"Wait for their answer to {second['id']} (the result). Then: Ship", following()
 
 
 def one_place():
@@ -701,7 +741,7 @@ def no_plannotator():
     assert w.run("result", TEXT, "--show")[0] == 0
 
 
-CHECKS = [own_branch, second_look, seen_before, no_risks, nothing_goes_out, at_full, once_more, one_yes_left, journal_meanwhile, cards, kinds, no_documents, pull_requests, end_of_thread, by_hand, several_picks, no_plannotator, plan, result, fewer, agent_ships, one_place, own_thread, by_push, again, questions, news, first_message, more_files, show,
+CHECKS = [own_branch, old_decisions, next_line, second_look, seen_before, no_risks, nothing_goes_out, at_full, once_more, one_yes_left, journal_meanwhile, cards, kinds, no_documents, pull_requests, end_of_thread, by_hand, several_picks, no_plannotator, plan, result, fewer, agent_ships, one_place, own_thread, by_push, again, questions, news, first_message, more_files, show,
           too_long, bad_questions, not_pushed, old_documents, moved, own_button, no_pull_request, nothing_there, inbox_refuses]
 
 if __name__ == "__main__":

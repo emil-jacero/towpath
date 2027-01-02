@@ -78,6 +78,7 @@ It lets the person decide without reading anything else. Leave out a line that h
 - **Known faults:** <each one, also the small ones. Or: none>
 - **Not checked:** <each point, and why>
 - **Other than the plan:** <what, and why>
+- **Decision changed:** <which entry of the project, how, and where they said so. Mostly this line is left out>
 - **Who looked:** <the model of the second agent, such as Haiku 5.5, what it found, and what of it you did not take in. Or: nobody else looked>
 - **When you say yes:** <exactly what happens, and the way back>
 ```
@@ -95,7 +96,7 @@ Give it the summary as its text, and take the mark "draft" away, as [its form](.
 "SKILLS_FOLDER/towpath-guards/message.py" result --thread <name> <file with the summary>
 ```
 
-It adds the documents, the version, and the one place for the yes. Where [nobody has to look](#when-nobody-has-to-look), nothing is sent here: bring it out, then send the summary with `message.py news`. Write into the journal what you wait for, and end your turn.
+It adds the documents, the version, and the one place for the yes. Where [nobody has to look](#when-nobody-has-to-look), nothing is sent here: bring it out, then send the summary with `message.py news`. It also writes into `Next` of the journal what you wait for. Then end your turn.
 
 ### 7. When they answer
 
