@@ -20,8 +20,8 @@ PROGRAM = REPO / "guides/towpath-guards/real_lines.py"
 TOP = None
 MAP = """```mermaid
 flowchart TD
-  ask["Asks for a time<br/>CHANGED"]
-  wash["The machine starts<br/>CRITICAL"]
+  ask["<b>CHANGED</b><br/>Asks for a time"]
+  wash["<b>CRITICAL</b><br/>The machine starts"]
   ask --> wash
 ```
 
@@ -373,7 +373,7 @@ def no_lines():
 def maps():
     """a document without a map, with one that nobody can read on a phone, and two documents with different maps are refused"""
     h = House("maps")
-    for bad, says in ((MAP.split("\n```")[1].strip(), "map is missing"), (MAP.replace("TD", "LR"), "sideways"), (re.sub("<br/>[A-Z]+", "", MAP), "no box of the map has a mark")):
+    for bad, says in ((MAP.split("\n```")[1].strip(), "map is missing"), (MAP.replace("TD", "LR"), "sideways"), (re.sub("<b>[A-Z]+</b><br/>", "", MAP), "no box of the map has a mark")):
         h.refuse(risks(danger()).replace(MAP, bad), says)
     h.refuse(risks(danger()).replace(MAP + "\n\n", "") + f"\n{MAP}\n", "below the first heading")
     other = f"# How it works: washing\n\nNothing to approve.\n\n{MAP.replace('Asks for', 'Takes')}\n\n## It turns\n\nIt turns.\n\n{{{{washer.py:1-2}}}}\n"
@@ -385,6 +385,20 @@ def maps():
     assert h.run(risks(danger()))[0], "with other words in the name, two maps pass"
     code, said, _ = h.run(other, title="Risks")
     assert code and "would be named" in said, said
+
+
+def marks():
+    """the mark of a box stands above its words in bold, wherever the draft has it. Words that only contain such a word stay, and so does all outside of the map"""
+    boxes = [('a["Asks for a time<br/>CHANGED"]', 'a["<b>CHANGED</b><br/>Asks for a time"]'), ('b["<b>CRITICAL</b><br/>The machine<br/>starts"]', 'b["<b>CRITICAL</b><br/>The machine<br/>starts"]'),
+             ('c["[ NEW ]<br/>A lamp"]', 'c["<b>NEW</b><br/>A lamp"]'), ('d["What differs is named NEW"]', 'd["<b>NEW</b><br/>What differs is named"]'), ('e("Round<br/><b>NEW</b>")', 'e("<b>NEW</b><br/>Round")'),
+             ('f["A NEW lamp"]', 'f["A NEW lamp"]'), ('g["Nothing changed"]', 'g["Nothing changed"]')]
+    drawn = "```mermaid\nflowchart TD\n" + "\n".join("  " + was for was, _ in boxes) + "\n```"
+    code, got, document = House("marks").run(risks(danger()).replace(MAP, drawn + '\n\nThe page says ["Lamp<br/>NEW"].'))
+    assert code == 0, got
+    got = document.read_text()
+    for was, wanted in boxes:
+        assert "  " + wanted + "\n" in got, f"{was} became something else: {got[:900]}"
+    assert '["Lamp<br/>NEW"]' in got, got[:900]
 
 
 def last_line():
@@ -435,7 +449,7 @@ def numbers_moved():
     assert code == 0 and "other code" not in said, said
 
 
-CHECKS = [typed_code, no_lines, maps, last_line, since_the_fork, numbers_moved, version, letters, fences, counting, changed, removed, own_settings, several, not_there, no_commit, nothing_changed, strange_marks, five, proof, how_it_works]
+CHECKS = [typed_code, no_lines, maps, last_line, since_the_fork, numbers_moved, version, letters, fences, counting, changed, removed, own_settings, several, not_there, no_commit, nothing_changed, strange_marks, five, proof, how_it_works, marks]
 
 if __name__ == "__main__":
     names = [check.__name__ for check in CHECKS]

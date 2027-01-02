@@ -1,0 +1,155 @@
+diff --git a/README.md b/README.md
+index 38f3c06..07e6709 100644
+--- a/README.md
++++ b/README.md
+@@ -43,7 +43,7 @@ A payment covers the oldest bill first. The payments are reckoned from the bill
+ 
+ A letter is due when a bill is open more than 14 days after its due day, and 2.00 or more are missing. The first one is free. Each further one adds 5.00 to the bill, and comes when the deadline of the one before has passed.
+ 
+-Was the last letter about a bill a mistake? Delete its file in `reminders/`. The letter then counts as never written: its fee is gone, and the next run writes it again.
++Was the last letter about a bill a mistake? Delete its row in `reminders.csv`. The letter then counts as never written: its fee is gone, and the next run writes it again.
+ 
+ ## Try it
+ 
+diff --git a/dues/__main__.py b/dues/__main__.py
+index a9398d4..e88f3e4 100644
+--- a/dues/__main__.py
++++ b/dues/__main__.py
+@@ -80,7 +80,7 @@ def show_open(folder, club, year):
+     ]
+     for line in table(["Plot", "Year", "<Name", "Bill", "Fees", "Paid", "Open"], rows):
+         print(line)
+-    print(f"All together open: {show(sum(account.owed - account.paid for account in found))}")
++    print(f"All together open: {show(sum(bill.open for account in found for bill in account.bills))}")
+     more = [(account.plot.number, account.plot.name, show(account.too_much)) for account in found if account.too_much]
+     if more:
+         print("\nPaid more than the bills:")
+@@ -100,7 +100,7 @@ def remind(folder, club, today, look):
+         print("No letter is due.")
+         return
+     if not look:
+-        reminders.write_letters(folder, found, letters)
++        reminders.write_letters(folder, found, letters, max((p.date for p in payments.load(folder, club)), default=None))
+     for line in table(["Plot", "Year", "<Name", "Letter", "New fee", "Open"], [
+         (r.plot.number, r.bill.year, r.plot.name, r.letter.number, show(r.letter.fee), show(r.bill.open)) for r in found
+     ]):
+diff --git a/dues/bank.py b/dues/bank.py
+index ca6c418..3400c80 100644
+--- a/dues/bank.py
++++ b/dues/bank.py
+@@ -34,6 +34,6 @@ def bank_day(text, where):
+ 
+ def bank_cents(text, where):
+     """85,50 as 8550."""
+-    if not re.fullmatch(r"-?[0-9]+,[0-9]{2}", text):
++    if not re.fullmatch(r"-?([0-9]+|[0-9]{1,3}(\.[0-9]{3})+),[0-9]{2}", text):
+         raise Refused(f"{where}: {text!r} is no amount such as 85,50")
+-    return int(text.replace(",", ""))
++    return int(text.replace(",", "").replace(".", ""))
+diff --git a/dues/payments.py b/dues/payments.py
+index c7ba511..c10fe66 100644
+--- a/dues/payments.py
++++ b/dues/payments.py
+@@ -1,6 +1,7 @@
+ """The payments that came in, each with a number and the plot that it is for."""
+ 
+ import re
++from collections import Counter
+ from dataclasses import dataclass
+ from datetime import date
+ 
+@@ -44,12 +45,13 @@ def save(folder, payments):
+ 
+ 
+ def take_in(payments, lines, club):
+-    """The payments among these lines of the bank that are new. Two equal lines in one file are two payments."""
+-    known = {same(payment) for payment in payments}
++    """The payments among these lines of the bank that are new. Equal lines are counted."""
++    known = Counter(same(payment) for payment in payments)
+     number = max((payment.number for payment in payments), default=0)
+     new = []
+     for line in lines:
+-        if same(line) in known:
++        if known[same(line)]:
++            known[same(line)] -= 1
+             continue
+         number += 1
+         new.append(Payment(number, line.date, line.payer, line.text, line.amount, plot_in(line.text, club)))
+@@ -63,8 +65,8 @@ def same(line):
+ 
+ def plot_in(text, club):
+     """The plot that the text of a transfer names, or None."""
+-    named = PLOT.search(text)
+-    number = int(named[1]) if named else None
++    named = {int(number) for number in PLOT.findall(text)}
++    number = named.pop() if len(named) == 1 else None
+     return number if number in club.plots else None
+ 
+ 
+diff --git a/dues/reminders.py b/dues/reminders.py
+index 50b70c4..b46ad64 100644
+--- a/dues/reminders.py
++++ b/dues/reminders.py
+@@ -50,22 +50,23 @@ def due_reminders(club, payments, letters, today):
+     for account in accounts(club, years, payments, letters):
+         sent = [letter for letter in letters if letter.plot == account.plot.number]
+         for bill in account.bills:
+-            waiting = any(letter.year == bill.year and letter.deadline >= today for letter in sent)
++            about = [letter for letter in sent if letter.year == bill.year]
++            waiting = any(letter.deadline >= today for letter in about)
+             if bill.open < LEAST or waiting:
+                 continue
+-            fee = FEE if sent else 0
++            fee = FEE if about else 0
+             bill.fees += fee
+-            letter = Letter(today, account.plot.number, bill.year, len(sent) + 1, fee, today + WAIT)
++            letter = Letter(today, account.plot.number, bill.year, len(about) + 1, fee, today + WAIT)
+             found.append(Reminder(letter, account.plot, bill))
+     return found
+ 
+ 
+-def write_letters(folder, reminders, letters):
++def write_letters(folder, reminders, letters, looked):
+     """Write the letters, and then put them on the list."""
+     place = folder / "reminders"
+     place.mkdir(exist_ok=True)
+     for reminder in reminders:
+-        (place / name(reminder.letter)).write_text(text(reminder), encoding="utf-8")
++        (place / name(reminder.letter)).write_text(text(reminder, looked), encoding="utf-8")
+     write_rows(folder / FILE, HEADING, [
+         [letter.date, letter.plot, letter.year, letter.number, show(letter.fee), letter.deadline]
+         for letter in [*letters, *(reminder.letter for reminder in reminders)]
+@@ -76,7 +77,7 @@ def name(letter):
+     return f"{letter.year}-plot-{letter.plot:02d}-letter-{letter.number}.txt"
+ 
+ 
+-def text(reminder):
++def text(reminder, looked):
+     letter, plot, bill = reminder.letter, reminder.plot, reminder.bill
+     lines = [(f"Bill, due {bill.due}", bill.amount), ("Fees", bill.fees), ("Paid", bill.paid), ("Open", bill.open)]
+     return "\n".join([
+@@ -89,7 +90,7 @@ def text(reminder):
+         "",
+         *(f"{words:<30}{show(amount):>10}" for words, amount in lines),
+         "",
+-        f"Payments up to {letter.date} are counted.",
++        f"Payments up to {looked} are counted." if looked else "No payment has come in yet.",
+         f"Please pay {show(bill.open)} by {letter.deadline}.",
+         f'Write "Plot {plot.number}" in the text of the transfer.',
+         "",
+diff --git a/tests/test_remind.py b/tests/test_remind.py
+index f739df1..765944b 100644
+--- a/tests/test_remind.py
++++ b/tests/test_remind.py
+@@ -64,9 +64,9 @@ class Remind(Paying):
+ 
+     def test_each_letter_says_how_to_pay(self):
+         self.remind("2026-07-20")
+-        for file in (self.folder / "reminders").glob("plot-*.txt"):
++        for file in (self.folder / "reminders").glob("*-plot-*.txt"):
+             with self.subTest(file=file.name):
+-                number = int(file.stem.split("-")[1])
++                number = int(file.stem.split("-")[2])
+                 text = file.read_text(encoding="utf-8")
+                 self.assertRegex(text, r"Please pay [0-9]+\.[0-9]{2} by 2026-08-03\.")
+                 self.assertIn(f'Write "Plot {number}" in the text of the transfer.', text)

@@ -12,7 +12,7 @@ Write it into a file in the thread folder.
 - **Say what is not done, not checked or went wrong** as plainly as what works.
 - What can be seen gets a picture, as a file beside the message. What has a shape, such as a flow, gets a small drawing.
 - **The first message of a thread** also says how far you go by yourself: the values of `autonomy` and `ask`, what they mean in a few words, and who set them (`towpath.toml`, this thread, or the default). When something waits for a press of the person, [the card for it](autonomy.md) goes before it, alone.
-- When the head of the journal names a line of `towpath.toml` that was not understood, the next message says which one, and what counts instead.
+- What the program printed under `Tell the person:` goes into your next message.
 
 ## 2. Send it
 
@@ -22,7 +22,7 @@ Write it into a file in the thread folder.
 
 | The message | Kind | What the program adds |
 | --- | --- | --- |
-| The plan is ready | `plan` | `plan.md` with Approve |
+| The plan is ready | `plan` | `plan.md`, with Approve where the plan waits for a yes |
 | The work is ready | `result` | the documents of [the review](review.md), and the button or Approve |
 | Something changed after they saw the result | `again` | the same, for the new version |
 | You need an answer | `questions` | nothing. Each question is a block, as [its form](question.md) shows |
@@ -33,7 +33,8 @@ Write it into a file in the thread folder.
 - `--show` prints the message and sends nothing. `--file <path>` sends one more file, such as a picture. `--kind <name>` is the kind of work, where the settings list some and `plan.md` does not name it.
 - **A part of a larger work** and its main thread use the same command. [The form for the parts](parts.md#where-you-ask) says what the program does otherwise there.
 - **The card for a looser setting** goes alone, with `news`. Never in a message that asks for something else too.
-- **No thread folder yet,** a tag, or an act that no command can do: [by hand](by-hand.md).
+- **An act that no command can do,** such as sending a letter: a block `:::action` in a `news`, with what to do in its first line, then why.
+- **No thread folder yet,** or a tag: [by hand](by-hand.md).
 
 Afterwards the chat gets one line that says what went to the Inbox, and no copy.
 
@@ -56,12 +57,12 @@ Only these are a yes: words of the person about this version, their Approve, or 
 
 ## When they answer
 
+To the result: [what Ship does then](../towpath-ship/after-their-answer.md). To the plan:
+
 | They | You do |
 | --- | --- |
-| pressed the button, or approved | Write it into the journal with the version, and go on |
-| approved, and wrote a comment that asks for a change | That is no yes to the change. Make it, and send `again` |
-| wrote a comment or asked for a change | Answer at once what you will do. Say that the button of the old version must not be pressed. Make the change, and send `again` |
-| pressed the old button before the change was there | The work is out. Say so, and propose the change as work of its own |
+| approved | Write it into the journal, and go on |
+| asked for a change, also together with a yes | That is no yes to the change. Make it, and send `plan` again |
 | wrote a rule, or something about other work | Answer it. It is no yes |
 
 ## With no Plannotator

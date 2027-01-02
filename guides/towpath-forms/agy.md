@@ -16,7 +16,7 @@ The guides are written with the words of Claude Code. In Antigravity (`agy`) all
 A command in agy's sandbox has no net and no login, cannot write outside the project, and runs an older git. So run these
 **with `BypassSandbox` true**, each in a command of its own where you can:
 
-- the programs of Towpath: `repo.py`, `parts.py`, `archive.py`, `forgejo.py`, `message.py`, `real_lines.py`, and `towpath`
+- the programs of Towpath: `repo.py`, `parts.py`, `archive.py`, `forgejo.py`, `message.py`, `real_lines.py`, `check_list.py`, and `towpath`
 - `plannotator`, `gh`, and `git push`, `git fetch` and what else reaches a server
 - what writes into a thread folder under `~/.towpath/threads/`
 - what writes into `.git`, such as `git add`, `git commit` and `git checkout`

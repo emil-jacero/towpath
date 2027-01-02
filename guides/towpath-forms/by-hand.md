@@ -1,14 +1,13 @@
 # A message that the program cannot send
 
-`message.py` needs a thread folder, and knows two last acts: a merge, and a push to the main branch. For these cases you write the message yourself. [The message form](message.md) says what the text is like.
+`message.py` needs a thread folder, except for questions alone (`questions --new "<subject>"`), and knows two last acts: a merge, and a push to the main branch. For these cases you write the message yourself. [The message form](message.md) says what the text is like.
 
 | The case | How |
 | --- | --- |
-| The question for [the name of a new thread](journal.md#the-name-of-a-new-thread) | A reply to the message that began it in the Inbox, else a new conversation with the idea in a few words as its subject. Afterwards `plannotator inbox call rename_thread` gives it the name in words, as its `subject` |
-| The settings of a repo | A conversation of its own, with `subject` |
+| The question for [the name of a new thread](../towpath-idea/new-thread.md) | A reply to the message that began it in the Inbox, else a new conversation with the idea in a few words as its subject. Afterwards `plannotator inbox call rename_thread` gives it the name in words, as its `subject` |
 | A text that waits for a yes, without a thread | `attachments` with the file, and `approval` with the same path |
 | A tag, or a merge without a thread | A button, as below |
-| An act that no command can do, such as sending a letter | A block `:::action`: what to do in the first line, then why |
+| An act that no command can do, such as sending a letter, without a thread | A block `:::action`: what to do in the first line, then why |
 
 ## How to send it
 

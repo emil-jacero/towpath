@@ -2,6 +2,7 @@
 """Sends a message into the conversation of a thread, with what has one right answer put in by this program.
 
   message.py <plan|result|again|questions|news> --thread <name> [--kind <name>] [--plan <path>] [--file <path>] [--show] <text file>
+  message.py questions --new <subject> [--show] <text file>
 
   plan        the plan is ready: plan.md goes along with Approve on it
   result      the work is ready: the documents of its review go along, and the one place for the yes
@@ -14,6 +15,8 @@ conversation. It refuses a text that lacks something, and says what to do. --sho
 --file, as often as you like, sends one more file along, such as a picture. --plan, with `plan`, names the file that gets
 Approve in place of plan.md, such as an OpenSpec change. --kind is the kind of work that this is, where the settings list some
 and plan.md does not name it.
+
+--new is for questions that belong to no thread, such as those of Setup. They begin a conversation with that subject.
 
 A part of a large work and its main thread use the same command. A yes to a part brings nothing out, so there is no button.
 Where a part asks through the main agent, its text goes there, with the command that sends it. In the main thread, `result`
@@ -219,8 +222,8 @@ class Pull:
         where = found and (found[1] or "") + found[2]
         self.where = self.own if not where or where.removeprefix("github.com/") == self.own.removeprefix("github.com/") else where
         self.mine = self.where == self.own
-        said = json.loads(self.ask(folder, "pr", "view", self.number, "--json", "state,isDraft,headRefOid,headRefName,baseRefName"))
-        self.version, self.branch, self.main = said["headRefOid"], said["headRefName"], said["baseRefName"]
+        said = json.loads(self.ask(folder, "pr", "view", self.number, "--json", "state,isDraft,title,headRefOid,headRefName,baseRefName"))
+        self.version, self.branch, self.main, self.title = said["headRefOid"], said["headRefName"], said["baseRefName"], said["title"]
         name = f"pull request {self.number}"
         if said["state"] != "OPEN":
             raise Stop(f"{name} is not open, it is {said['state'].lower()}. Look at the number in the head of the journal. When your work is out already, its summary goes as `news`")
@@ -269,18 +272,24 @@ def the_whole(talk):
 NOTHING = "nothing to bring out"
 
 
+def titles_of(folder, version):
+    """The titles of the commits that would go out. None where the version or the main branch is not on this computer"""
+    now = repo.server(folder, repo.the_remote(folder))[1]
+    return repo.git(folder, "log", "--format=%s", f"{now}..{version}").splitlines() if repo.is_here(folder, now) and repo.is_here(folder, version) else []
+
+
 def last_act(talk, values, folder):
-    """The versions that would go out, and the button that brings them out. None when nothing goes out: no git, no server, or the journal says so"""
+    """The versions that would go out, the button that brings them out, and the titles of this work. No button when nothing goes out: no git, no server, or the journal says so"""
     back = "The way back is one more commit that undoes it."
     inside = repo.in_git(folder)
     remote, named = inside and repo.the_remote(folder), archive.pulls_of(talk.head)
     if not named and (not remote or (talk.field("Pull request") or "").strip("`").lower().startswith(NOTHING)):
-        return [talk.version(folder)] if inside and talk.branch else [], ""
+        return [talk.version(folder)] if inside and talk.branch else [], "", []
     if values["ship.way"] == "push":
         version, (main, now) = talk.version(folder), repo.server(folder, remote)
         if repo.is_here(folder, now) and repo.contains(folder, now, version):
             raise Stop(f"the version {version[:12]} of the branch {talk.branch} is on the branch {main} of the server already, so there is nothing to push. Look at the branch in the head of the journal, and at whether all is committed. When your work is out already, its summary goes as `news`")
-        return [version], button(f"Push {talk.name or 'this work'} to the branch {main}\nVersion {version[:12]}. {back}", f"env -u GIT_CONFIG_COUNT git push {remote} {version}:{main}")
+        return [version], button(f"Push {talk.name or 'this work'} to the branch {main}\nVersion {version[:12]}. {back}", f"env -u GIT_CONFIG_COUNT git push {remote} {version}:{main}"), titles_of(folder, version)
     if not named:
         raise Stop(f"the head of {talk.file} names no pull request, or something that is not clear. Write it as `**Pull request:** <its number>`, and on a Forgejo its whole address. When this work changed nothing in git, write `**Pull request:** {NOTHING}`")
     pulls = [Pull(name, folder) for name in named]
@@ -288,7 +297,7 @@ def last_act(talk, values, folder):
         raise Stop(f"the head of {talk.file} names the branch {talk.branch}, and pull request {own[0].number} is that of the branch {own[0].branch}. Look at which of the two is wrong")
     into = " and ".join(dict.fromkeys(p.main for p in pulls))
     what = " and ".join(f"pull request {p.number}" + ("" if p.mine else f" of {p.where}") for p in pulls)
-    return [p.version for p in pulls], button(f"Merge {what} into the branch {into}\n{' and '.join('Version ' + p.version[:12] for p in pulls)}. {back}", " && \\\n".join(p.merge(folder) for p in pulls))
+    return [p.version for p in pulls], button(f"Merge {what} into the branch {into}\n{' and '.join('Version ' + p.version[:12] for p in pulls)}. {back}", " && \\\n".join(p.merge(folder) for p in pulls)), [t for p in pulls for t in [p.title, *(titles_of(folder, p.version) if p.mine else [])]]
 
 
 ASK = """:::question
@@ -340,7 +349,7 @@ def looked(talk, versions, text, folder, seen):
     there = "\n".join(f.read_text(errors="replace") for f in (talk.thread.at / "evidence").glob("second-look*.md"))
     if missing := [v for v in versions if v[:7] not in there and not only_main_came(folder, seen, v)]:
         raise Stop(f"no report of a second agent names the version {missing[0][:12]}, which would go out. Start the second agent for it, as step 5 of the review form says, also for a small change, and keep its report as {talk.thread.at}/evidence/second-look.md, "
-                   "with the version that it looked at. When the settings say `helpers = none`, write into your text: `Nobody else looked.`")
+                   "with the version that it looked at. When `repo.py settings --phase ship` said that there is no second agent, write into your text: `Nobody else looked.`")
 
 
 def old_entries(folder, version):
@@ -365,8 +374,8 @@ def result(kind, talk, values, folder, text):
     elif talk.part and values["ship.way"] == "push":   # nothing of it is pushed by this yes
         versions, act = [talk.version(folder)], ""
     else:
-        versions, act = last_act(talk, values, folder)
-        person = person and bool(act)
+        versions, act, titles = last_act(talk, values, folder)
+        person = bool(act) and (person or not talk.part and repo.releases(values, titles))   # a release stays with the person, also where the agent ships the rest
     which = f"Version {versions[0][:12]}" if versions else "The work"
     there = documents(talk.thread) if talk.leads or values["ship.review"] == "guided" else []
     fits = [d for d in there if all(any(v.startswith(own) for v in versions + laid) for own in d[2])]
@@ -377,7 +386,7 @@ def result(kind, talk, values, folder, text):
     files = [str(file) for _, file, _ in fits]
     risks = next((str(file) for name, file, _ in fits if name == "Risks"), None)
     if kind == "result" and not risks and (act or talk.part) and not talk.leads and values["ship.review"] == "guided" and not re.search(r"\bno risks\b", text, re.I):
-        raise Stop("no Risks document goes along, and your text does not say why. Write this line into it: `No Risks document: <why it cannot hurt, in a few words>. A second agent (<its model>) looked for a danger and found <none, or what it was, and that it is repaired>.` When the change could hurt, make the document, as the review form says")
+        raise Stop("no Risks document goes along, and your text does not say why. Write this line into it: `No Risks document: <why it cannot hurt, in a few words>. A second agent (<its model>) looked for a danger and found <none, or what it was, and that it is repaired>.` When there is no second agent, it ends with `Nobody else looked.` in place of that sentence. When the change could hurt, make the document, as the review form says")
     if values["ship.review"] == "guided" and (act or talk.part) and not talk.leads:
         looked(talk, versions, text, folder, talk.seen() if kind == "again" else None)
     if "decided" in values["ask"] and versions and not talk.leads and not re.search(r"\bdecision changed:", text, re.I) and (mine := old_entries(folder, versions[0]) - (old_entries(folder, talk.seen()) if kind == "again" and talk.seen() else set())):
@@ -418,7 +427,7 @@ def place(name):
 
 def send(fields):
     if not shutil.which("plannotator"):
-        raise Stop("Plannotator is not on this computer, so nothing was sent to an Inbox. Write the message in the chat, as `--show` prints it")
+        raise Stop("Plannotator is not on this computer, so nothing was sent to an Inbox. Run this again with --show, and write what it prints into the chat")
     try:
         said = repo.run(["plannotator", "inbox", "call", "send_message", json.dumps(fields)], Path.home(), timeout=120)[1]
     except Stop as e:
@@ -438,10 +447,8 @@ def kind_of_work(talk, file, kind):
     others = [name for name in file.kinds if name != "default"]
     if not others or kind in ("questions", "news"):
         return "default"
-    plan = talk.thread.at / "plan.md"
-    found = re.search(r"^\*\*Kind of work:\*\*[ \t]*`?([\w-]+)", plan.read_text(), re.M) if plan.exists() else None
-    if found and found[1] in file.kinds:
-        return found[1]
+    if (found := repo.kind_in_plan(talk.thread)) in file.kinds:
+        return found
     if talk.leads:
         return "default"
     raise Stop(f"this repo lists kinds of work, and plan.md names none of them after `**Kind of work:**`. Say with --kind which one this is: {', '.join(file.kinds)}")
@@ -474,6 +481,20 @@ def by_part(talk, kind, again, asked, change):
     return (lambda: parts.tell(thread, "main", f"ASK: {what}")) if what else None, itself
 
 
+def ask_alone(subject, text, show):
+    """Questions that belong to no thread, in a conversation of their own"""
+    if not subject:
+        raise Stop("--new needs the words that the conversation begins with")
+    here = Path.cwd()
+    fields = {"subject": subject, "body": text + "\n", "project_path": str(repo.main_folder(here) if repo.in_git(here) else here)}
+    if show:
+        print(f"Not sent, only shown. Conversation: a new one, {subject}\n\n{text}")
+        return
+    key = hashlib.sha256(json.dumps(fields).encode()).hexdigest()[:32]   # the same message after an answer that got lost is one message
+    message, _ = send(fields | {"idempotency_key": f"towpath-{key}"})
+    print(f"Sent: {message}. End your turn. Their reply starts the next one.")
+
+
 def main(words):
     named, rest, more, show, words = {}, [], [], False, list(words)
     while words:
@@ -481,7 +502,7 @@ def main(words):
         name, is_there, value = word.partition("=")
         if word == "--show":
             show = True
-        elif name in ("--thread", "--kind", "--plan", "--file"):
+        elif name in ("--thread", "--kind", "--plan", "--file", "--new"):
             if not is_there and not words:
                 raise Stop(f"{name} needs a value")
             value = value if is_there else words.pop(0)
@@ -491,7 +512,8 @@ def main(words):
                 named[name] = value
         else:
             rest.append(word)
-    if len(rest) != 2 or "--thread" not in named or rest[0] not in KINDS or "--plan" in named and rest[0] != "plan":
+    alone = set(named) == {"--new"} and not more and rest[:1] == ["questions"]
+    if len(rest) != 2 or not alone and ("--thread" not in named or "--new" in named) or rest[0] not in KINDS or "--plan" in named and rest[0] != "plan":
         sys.exit(__doc__)
     kind, file = rest
     try:
@@ -504,6 +526,8 @@ def main(words):
     if gone := [f for f in [*more, *([other] if other else [])] if not f.is_file()]:
         raise Stop(f"{gone[0]} is not a file")
     asked = check(kind, text)
+    if alone:
+        return ask_alone(named["--new"].strip(), text, show)
     talk, folder = place(named["--thread"])
     work = named.get("--kind") or kind_of_work(talk, repo.read(folder, "default")[0], kind)
     _, base, _ = repo.read(folder, work)
@@ -558,8 +582,8 @@ def main(words):
             tell()
     except (Stop, subprocess.TimeoutExpired) as e:
         print(f"The person has it. But the main agent does not know that you wait: {e}. Say it again with parts.py tell main")
-    print("It asks for nothing, so go on." if yes.startswith("none") else "The line `**Next:**` of the journal says that you wait for it. Do what hangs on no answer, and end your turn. Their reply starts the next one." if hand or kind == "questions"
-          else "The line `**Next:**` of the journal says that you wait for it. End your turn. Their reply starts the next one.")
+    print("It asks for nothing, so go on." if yes.startswith("none") else "The line `**Next:**` at the top of the journal says that you wait for it, and after `Then:` what comes next: correct that part when the work has gone on. Do what hangs on no answer, and end your turn. Their reply starts the next one." if hand or kind == "questions"
+          else "The line `**Next:**` at the top of the journal says that you wait for it. End your turn. Their reply starts the next one.")
 
 
 if __name__ == "__main__":

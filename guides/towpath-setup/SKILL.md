@@ -22,108 +22,133 @@ hooks:
 
 **What to reach.** This repo has the settings that the person wants, and they know what each one means for their day. That is a file `towpath.toml` on the main branch, or no file at all when the defaults fit.
 
+Do the steps in their order. This is no thread: make no thread folder and no journal. Change nothing in the repo but `towpath.toml`.
+
 What they typed, if anything: $ARGUMENTS
 
-This is not a thread: make no thread folder and no journal. Where a form names one, the conversation with the person takes its place. Look first whether a setup of this repo was left half way: a conversation, a branch or an open pull request. Then go on with that one. It is about the one repo in which you stand, or about [the folder that holds several repos](#a-folder-that-holds-several-repos). Change nothing in it but `towpath.toml`. All fields stand in [the list of settings](settings.md).
+## 1. Look before you ask
 
-## Look before you ask
+Run this in the repo, or in the folder that holds several repos:
 
-- Run [`repo.py settings`](../towpath-guards/repo.py) in the repo. It says what counts now, whether there is a file, and what in it is not understood.
-- How work gets to the main branch: by pull requests or by pushes, and who merges. The history and `gh pr list --state merged` show it.
-- Whether a tool makes releases, and by which branch names and titles they can be known.
-- Where decisions and words are kept.
-- What `AGENTS.md`, `CLAUDE.md` or the README say about merging, releasing and asking.
-- Whether there is an `i2c.yaml`. [More below](#a-repo-with-an-i2cyaml).
-- Whether there is a folder `openspec`. [More below](#a-repo-with-openspec).
-- Run `towpath check --newer` when this computer has the command. When it names a newer Towpath, your first message says so, with the command. It may bring settings that this guide does not know. **Never run the update yourself:** it changes the whole computer, also for the person's other work.
+```sh
+"SKILLS_FOLDER/towpath-guards/repo.py" settings --phase setup
+```
 
-## Talk with the person
+It prints what counts now, what the repo shows, and how the file goes out. Open each page that it names under `Open also:`. Such a page says what is different in the steps below. What stands under `Tell the person:` goes into your first message. When that names a command that updates Towpath, pass it on and do not run it: it changes the whole computer.
 
-Messages and questions go as [the message form](../towpath-forms/message.md) and [the question form](../towpath-forms/question.md) say. A conversation of its own, with the subject "Towpath settings of <repo>". There is no thread folder, so you send everything [by hand](../towpath-forms/by-hand.md).
+Then read what `AGENTS.md`, `CLAUDE.md` and the README say about merging, releasing and asking.
 
-**One round, and at most four questions.** These four, unless the person already answered one of them today or in what they typed:
+## 2. Ask, in one round
 
-| | The question | The field |
+Ask these four questions, and no other. Leave out one that they answered already, today or in what they typed.
+
+| The question | The field | What each value means. The default is bold |
 | --- | --- | --- |
-| 1 | How far does the agent go by itself? | `autonomy` |
-| 2 | What does it always bring to you, however far it goes? | `ask` |
-| 3 | How do you look at finished work? | `ship.review` |
-| 4 | Who brings it out? | `ship.shipped_by` |
+| How far does the agent go by itself? | `autonomy` | `phases`: they decide what a user would notice, approve the plan, and start each phase. **`gates`**: the same, but the phases follow each other. `design`: they decide the outline and approve a short plan. `full`: the agent decides, and does not wait for a yes to the plan |
+| What does it always bring to you, however far it goes? | `ask` | a list of: `irreversible` (cannot be undone, or others see it), `spending` (costs money), `decided` (changes what was decided), `security` (access, passwords, private data), `breaking` (breaks what others use), `dependency` (something new that the project needs). **All six** |
+| How do you look at finished work? | `ship.review` | **`guided`**: a summary, and documents that show where a fault would hurt and how it works. `approval`: the summary. `automated`: nobody looks before it is out |
+| Who brings it out? | `ship.shipped_by` | **`person`**: they press a button. `agent`: it does so after their yes |
 
-- **Walk one piece of work through all the choices,** the same one in all four questions, and one that could really come up in this repo. The names of the values mean nothing to somebody who has not used them. Say what the person does and what the agent does, at each value.
-- **Say what counts today,** and recommend one with its reason in this repo. Without a reason from the repo or from their words, recommend what counts today. Something looser needs such a reason, and the question says what can then happen without them.
-- **Everything else you do not ask.** After the questions comes one short list, "What I would write without asking", a line each with where you found it, such as the way to the main branch, releases, and the place of the decisions. One line names what stays at its default and could be different: the number of helpers, the end of the conversation, the models. They can object to each.
-- **A wish that only one piece of work has** does not belong in the file. Say that a thread can differ: they tell the agent at its start.
+1. **Write the questions** as [their form](../towpath-forms/question.md) shows, one block each, all in one text file. The one about `ask` is a `:::question-multi`.
+2. **Walk one piece of work through all the choices,** the same one in all four questions, and one that could really come up in this repo. Say what the person does and what the agent does. The names of the values mean nothing to them.
+3. **Say what counts today,** and recommend one. Without a reason in this repo or in their words, recommend what counts today. When you recommend something looser, say what can then happen without them.
+4. **Below the questions stands a list, "What I would write without asking":** a line for each other field that should differ from its default, with where you saw it. For example `ship.way = "push"`, when the work here goes straight to the main branch. Each field stands in [the list of settings](settings.md): open it only when you need one. The list ends with this line: "All else stays as it is, such as the number of helpers, the models, and what happens to a finished conversation. Say so if you want one of them different."
+5. **Send it** as [a message](#a-message), and end your turn.
 
-## The file
+What they want for one piece of work only does not belong in the file. They tell the agent at the start of that work.
 
-Write **only what differs from the default.** A field that says the same as the default hides the ones that matter, and does not follow when the default gets better.
+## 3. Write the file
 
-**When nothing differs, there is no file.** Say what counts then, that it counts already, and that `/towpath-setup` can be called again at any time. That is the end.
+Write **only what differs from the default,** into `towpath.toml` in a new temporary folder:
 
 ```toml
-# How Towpath behaves in this repo. Set up with /towpath-setup, which knew the settings up to <day, as 2026-01-31>.
+# How Towpath behaves in this repo. Set up with /towpath-setup, which knew the settings up to <day>.
 # Each field: https://github.com/emil-jacero/towpath/blob/main/docs/configuration.md
 [default]
 autonomy = "design"
+
+[default.ship]
+review = "approval"
 ```
 
-- The day is the newest one in [the list of settings](settings.md), and not today: this guide can be older than the newest Towpath. The line stays in this form, because the next setup reads it.
-- A comment stands only where the value does not say why it is there.
-- Write it in a temporary folder first and run `repo.py settings --file <path>`, for each kind of work once more with `--kind <name>`. It prints what would count. Nothing may be named as not understood, and what counts must be what the person said.
+- `<day>` is the one that the program printed as the day for the comment, and not today.
+- **When nothing differs, there is no file.** Tell them what counts, that it counts already, and that `/towpath-setup` can be typed again at any time. Then stop.
 
-**Send the whole file for approval,** as an attachment that is named in `approval`, with a table of what changes: the field, what counts today, what will count, and what that means for them. Nothing goes to the server before their yes.
+**Check it:** `repo.py settings --file <path of the file>`, and once more with `--kind <name>` for each other kind of work in it. No line may begin with `Not understood`, and each value must be what the person said.
 
-## Bring it out
+## 4. Put it on a branch
 
-The file counts only on the main branch, and the person brings it there, whatever `ship.shipped_by` says or will say.
+The person's own files and branch stay as they are. Run one command after the other, in the repo. Take the address of the server as the program named it:
 
-1. Make a branch from the main branch as the server has it, in a worktree of its own in a temporary folder. So the person's own files and branch stay as they are.
-2. Commit the file and nothing else, in the way that the repo writes its commits. Push the branch and open a pull request with [its form](../towpath-forms/pull-request.md). It is not a draft.
-3. Send the person the button that merges exactly this version, as [this form](../towpath-forms/by-hand.md#a-button) shows, in the way of merging that the server has as the default of the repo. Where work is pushed to the main branch, or the server is neither GitHub nor a Forgejo that this computer has a login for, the button pushes this commit there. In a repo without a server, it brings the commit to the main branch on this computer.
-4. After the press, run `repo.py settings` again and look that it prints what they approved. Tell them so, and what it means for threads that are open now: who reviews and who ships counts at once, and the rest when the agent opens the thread the next time or begins its next phase. Remove your worktree and the branch.
+```sh
+git fetch origin
+git worktree add --no-track -b towpath-settings <new temporary folder>/settings origin/<main branch>
+cp <path of the file> <that worktree>/towpath.toml
+git -C <that worktree> add towpath.toml
+git -C <that worktree> commit -m "<a title, as this repo writes them>"
+git -C <that worktree> push -u origin towpath-settings
+gh pr create --head towpath-settings --title "<the title>" --body "<what changes for who works here, in two sentences>"
+git -C <that worktree> rev-parse HEAD
+```
 
-A repo without a commit has no main branch yet. There the file goes in with the first commit, and that one is the person's: give them the file and say so.
+The last line prints the commit for the button. The pull request is no draft, and its text names no person and no path of this computer.
 
-## A repo that has a file
-
-Its comment says up to which day the last setup knew the settings. What came **after** that day is new. Without such a line, everything is new that came **on or after** the day on which the file was made: the last line of `git log --format=%as <main branch> -- towpath.toml`.
-
-Tell the person in one message:
-
-- **What is not understood,** what has counted because of it, and the repair that you suggest. A repair can make things looser than they were until now, for example when a wrong letter in `shipped_by` kept the merges with the person. Say that where it is so.
-- **What is new** and does not stand in the file, from [the list of settings](settings.md). For each, a line in the message itself: what it is for, what counts today without it, and whether you would set it here.
-- **What they typed,** as a change of the file.
-
-Ask only what they have to decide, in one round of at most four questions. **Everything else in the file stays as it is,** letter by letter: its values, its order and its comments, also where you would write it differently. When you see something there that surprises you, say it and leave it.
-
-When nothing is wrong, nothing is new and they typed nothing, say so, say in a few lines what counts now in this repo, and that `/towpath-setup` with a wish behind it changes it, such as `/towpath-setup ask me less`. Then stop. Else go on as with a new file: the check, the whole file for approval, with what changed in it, and the button. The line with the day is brought up to date, and a file without one gets it.
-
-## A folder that holds several repos
-
-Large work across repos is led from there, and the table `[workspace]` says how. What each repo says about its own work stays in that repo, so here nothing else is asked or written, unless the folder is itself a repo with work of its own.
-
-- **One question:** where the parts put their questions, `workspace.questions`. Walk one piece of work through both choices that two of these repos would share. The other three fields go into the list of what you would write without asking.
-- **When the folder is a git repo with a server,** all goes on as above.
-- **Else the file on the disk counts.** Send the whole file for approval all the same. After their yes write it there, with no branch, no pull request and no button. Then run `repo.py settings` in the folder and look that it prints what they approved. In a git repo without a server, only `[workspace]` counts from the disk: when the file holds more, it goes to the main branch too, as [above](#bring-it-out).
-
-## A repo with OpenSpec
-
-- **Suggest `build.openspec = "write"`** in the list of what you would write without asking, with what it brings: the repo keeps what was asked and designed for each piece of work, and its specs follow. Name `"approve"` beside it, for who wants to read each change first. When the repo has the folder and nobody has used it for months, say that and suggest nothing.
-- **Look for the program too.** When this computer has no `openspec` and the repo pins none, say so: the setting needs it.
-- **List the lines that nobody follows any more.** OpenSpec hands `context` and `rules` of `openspec/config.yaml` to every agent. Lines there, and in `AGENTS.md`, that belong to another way of working, such as the gates, skills, commands and slices of Idea to Code, are left out by the agents of Towpath, and each one has to be told apart from the rules of the project every time. One list with file and line, and what stays. Change none of it: cleaning them is work of its own, and you offer it as a thread.
-
-## A repo with an `i2c.yaml`
-
-It belongs to another tool, Idea to Code. **Read it for suggestions and never change it.** Towpath itself takes nothing from it, so a value counts only once it stands in `towpath.toml`.
-
-| There | Here |
+| The program said | What is different |
 | --- | --- |
-| `glossary`, `adr_folder`, the home of the decisions | `design.words`, `design.decisions` |
-| `gates` for the plan and the result | `autonomy`, `ship.review`. Both on is the default |
-| `autonomy` | `autonomy`, with other values: `step` is most like `phases`, and `run` like `gates` |
-| The rule about merging | `ship.shipped_by`, `ship.way`, perhaps a kind of work with its own values |
-| The rule about releases | `ship.release` |
+| The file goes out by a pull request | nothing. When it named `forgejo.py`, that takes the place of `gh` |
+| by a push to the main branch | no push here, and no `gh pr create` |
+| on this computer | the same, and no fetch. The worktree begins at `<main branch>` |
+| This repo has no commit yet | no branch. The file goes in with the first commit, which is the person's: give them the file, say so, and stop |
 
-- **The rules are written in words, with conditions.** A setting has none. Take the value that holds in every case that the rule names. When one case would need more care, the careful value holds for all, or a kind of work of its own when one sentence can say which work it is.
-- **Name what has no setting here,** key by key through the whole file: each switch, each condition that is lost, and each rule that nobody would follow any more, such as the form of commits, the commands for the tests or the words that a pull request may have. One list, a line each. An agent of Towpath reads `AGENTS.md` and `CLAUDE.md`: say which of these rules stand there already. The others are the person's to move, and not part of this.
+## 5. Send it with the button
+
+Their press is the yes to the file. **You never merge it yourself,** whatever `ship.shipped_by` says. Write this text, of 300 words at most:
+
+````markdown
+<What changes for them, in one or two sentences, and that the button makes it count.>
+
+| What | Today | From now on | What that means for you |
+| --- | --- | --- | --- |
+| <one line for each field of the file> |
+
+The whole file is attached. If something is not right, write it here and do not press.
+
+:::run
+Make these settings count in <repo>
+They count as soon as the file is on the main branch. The way back is one more commit.
+
+```sh
+<the command>
+```
+:::
+````
+
+| The file goes out | The command |
+| --- | --- |
+| by a pull request | `gh pr merge <number> --<way> --match-head-commit <commit>`. The way is `squash`, `merge` or `rebase`, as `gh repo view --json viewerDefaultMergeMethod` says |
+| by a push to the main branch | `env -u GIT_CONFIG_COUNT git push origin <commit>:refs/heads/<main branch>` |
+| on this computer | `git merge --ff-only <commit>` when the main branch is checked out there, else `git fetch . <commit>:<main branch>` |
+
+Send it as [a message](#a-message) with the file, and end your turn. When they want something different, change the file, check it, commit and push it on the same branch, and send the message again with the new commit.
+
+## 6. After the press
+
+1. Run `repo.py settings` again. It must print what they approved.
+2. Send them [a message](#a-message), and not only a line in the chat: the settings count now. In threads that are open, who reviews and who brings it out counts at once. The rest counts when the agent next opens the thread or begins a phase.
+3. Remove what you made: `git worktree remove <that worktree>`, `git branch -D towpath-settings`, and `git push origin --delete towpath-settings` when it was pushed.
+
+## A message
+
+Write the text into a file first. The questions begin a conversation of their own. Run this in the repo. It refuses a question that lacks something, and says what:
+
+```sh
+"SKILLS_FOLDER/towpath-guards/message.py" questions --new "Towpath settings of <repo>" <text file>
+```
+
+Each later one is a reply. Leave out `attachments` when no file goes along:
+
+```sh
+jq -Rs '{reply_to: "<id of their last message>", body: ., attachments: ["<path of the file>"]}' <text file> | plannotator inbox call send_message -
+```
+
+With no Plannotator, write the text into the chat, with the command for them to run.

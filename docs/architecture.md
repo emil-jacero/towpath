@@ -48,13 +48,13 @@ The question to ask is: *if the agent gets this wrong once, can you take it back
 | Part | What it does | What it is made of |
 | --- | --- | --- |
 | **Installer** | Puts Towpath and its Plannotator on the computer, in a fixed version. Checks them, updates them, removes them. Asks for a lowest version of what the computer brings itself | A program |
-| **Guides** | One short text for each phase: what to reach, what must hold, and why | Text |
+| **Guides** | One text for each phase, in numbered steps: what to reach, what to do, and why. What only some threads need stands on a page of its own, which the agent opens when it is told to | Text |
 | **Forms** | One short pattern each for the journal, a question, a message, a plan, a report and the text of a pull request. One more says how far the agent goes by itself, and one how an OpenSpec change is written and archived | Text |
 | **Guards** | Stop an act that cannot be taken back | Small programs that Claude Code and git call before an act |
-| **Settings** | Say how Towpath behaves in one repo: how far the agent goes by itself, how many helpers it uses, who reviews and ships, which model builds and verifies, where decisions are kept. Every field is in [the reference](configuration.md) | The file `towpath.toml` in the repo, and one program that reads it |
+| **Settings** | Say how Towpath behaves in one repo: how far the agent goes by itself, how many helpers it uses, who reviews and ships, which model builds and verifies, where decisions are kept. Every field is in [the reference](configuration.md) | The file `towpath.toml` in the repo, and one program that reads it. At the start of a phase it tells the agent in sentences what follows from them |
 | **Parts** | Hold large work together: the list of its parts, their agents, the watcher, the check of the whole and the way out. [Large work](large-work.md) says how it is used | One program, `parts.py`, with `agent.py` and `permission.py` beside it, one guide and one form |
 | **Helper type** | `towpath-worker`: does one job of a phase, such as the whole of Build or one piece of it, with the model that the settings name. It talks with the agent that started it, never with the person | Text, with the guards and the keeper in its head |
-| **Review and messages** | Put the real lines of code into the documents of a review. Send a message with its files and the one place for the answer | Two programs, `real_lines.py` and `message.py` |
+| **Review and messages** | Put the real lines of code into the documents of a review. Send a message with its files and the one place for the answer. List every sentence of the plan that Verify has to check, so that none is left out | Three programs, `real_lines.py`, `message.py` and `check_list.py` |
 | **Keepers** | Save what must not be lost, such as the state of the thread before a conversation is shortened | Small programs. Claude Code or a guide calls them at fixed moments |
 | **Thread folder** | Everything about one piece of work | Files |
 | **Project knowledge** | What later threads must know: decisions, words, standards, how to run and try the project | Files in the project |
@@ -68,8 +68,8 @@ Three things in the picture are not part of Towpath: Claude Code, Plannotator, a
 
 These limits keep a change in one place from spreading. The first one answers the problem that started this project: Plannotator changes often, and each change cost work in Idea to Code.
 
-- **Only the forms and `message.py` know how Plannotator writes a question or a button.** A guide says "ask", and never how. When Plannotator changes its format, one form and that program change. When Plannotator is off, the same question goes to the chat.
-- **The form of `autonomy` says what each step means.** A guide names a step only where the agent does something else at that very place, such as the command to type at `phases`. So a new step changes the form, and the places that `grep -rn autonomy guides` shows.
+- **Only the forms and `message.py` know how Plannotator writes a question or a button.** A guide says "ask", and never how. When Plannotator changes its format, one form and that program change. The guide of the setup is the one exception: it has no thread, so it writes its button itself. When Plannotator is off, the same question goes to the chat.
+- **No guide says "where the settings say".** `repo.py settings --phase <phase>` turns the values into sentences for that phase, such as "Ask the person before a repair that costs money". A guide says "as the program said". So a new value changes that program, and [the form of `autonomy`](../guides/towpath-forms/autonomy.md), which says what each step means when somebody wants it different in one thread.
 - **Only the form for a pull request knows how the server is told about it.** A guide says when it is opened and what it shows.
 - **Only `forgejo.py` knows how a [Forgejo](forgejo.md) is spoken to.** `repo.py` asks it whether a repo lies on one. It takes the words of `gh`, so the guides have no second set of commands.
 - **Only the form `openspec.md` knows how an OpenSpec change is written, shown and archived.** The guides say when, and no program of Towpath reads or writes one. That the list of a large work can stand in an OpenSpec store is another matter, and `parts.py` knows that.
@@ -80,7 +80,7 @@ These limits keep a change in one place from spreading. The first one answers th
 - **`permission.py` knows the main thread and the number of its part,** and nothing of the list. It is the one other program that writes a question the way Plannotator reads it, because no agent may come between the command and the person.
 - **Only `repo.py` brings work out for the agent.** A guide never writes a push to the main branch or a merge itself.
 - **The settings of a repo know nothing of a thread.** Which kind of work a thread is stands in its plan. That a version was approved stands in a note in git.
-- **Only the installer knows versions.** The journal form knows one command of it, `towpath check --short`, and the guide of the setup another one, `towpath check --newer`. Both pass on what it says.
+- **Only the installer knows versions.** `repo.py` knows two commands of it: `towpath check --short` when a phase begins, and `towpath check --newer` for the setup. It passes on what they say.
 - **Only the installer knows that Plannotator runs in a container.** For everything else it is the command `plannotator`.
 - **Project knowledge knows nothing of Towpath.** The one file that does is `towpath.toml`. The rest is plain text that a person or another tool can read, and it stays useful if Towpath is removed.
 - **A guide does not name another guide's inside.** What one phase hands to the next is in the thread folder, and nowhere else.
@@ -109,7 +109,7 @@ These limits keep a change in one place from spreading. The first one answers th
   thread.toml   what this thread wants to be different from the repo
   evidence/     research, experiments, pictures, and the output of each check on a real system
   findings.md   what was seen on the way and left alone
-  reports/      what Build made and what Verify found
+  reports/      what Build made, what Verify found, and the list of what it had to check
   review/       the documents that the person gets with the result, and their drafts
   saved/        the sessions, the messages and their files, copied at the end for later analysis
 ```
@@ -196,7 +196,7 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | Both documents begin with the same map, with the marks CRITICAL, CHANGED and NEW. Each danger has its code and its proof, or the words "No test" | The person wanted the marks: they show at once what is critical |
 | The review is made of documents, and not a guided review of Plannotator. With a button in the message, "Risks" has no Approve | The map can stand on top, and one file can hold several dangers. Two places for one yes would leave one of them open after the press |
 | A program puts the code into the documents, and another one sends the message with the button and its version. Words stay with the agent | An agent that types code or a version can get it wrong, and the person would approve something else. In trials small models sent a plan without Approve, and buttons with a wrong version |
-| A second agent looks at each change before you get it, also where no "Risks" was written. Not with `helpers = "none"` | Each time that this was tried, something in the review was not so, and mostly a fault of the change itself came out too. What a review calls safe is skipped. The person decided it |
+| A second agent looks at each change that gets a guided review, before you get it, also where no "Risks" was written. Not with `helpers = "none"` | Each time that this was tried, something in the review was not so, and mostly a fault of the change itself came out too. What a review calls safe is skipped. The person decided it |
 | With `review = "automated"` the agent still asks when a fault is left, a point was not proved as the plan wants, or the result differs from the plan in what the person gets | The yes to the plan is the only one in this form. In a trial the agent brought out more than the plan held |
 | How many helpers work is a setting of its own with four steps, and the checks of Verify are the default | Fresh eyes find what the builder does not see. In one trial more helpers took longer and cost more, and the main conversation stayed smaller where helpers built |
 | A model or an effort that is named for a phase always means a helper | A running session cannot change its own model. Who wants no helper sets the name to `session` |
@@ -207,7 +207,9 @@ About the settings of a repo. What concerns the guards stands in [guards and kee
 | Another agent writes the tests, before the code. The builder may correct one that is wrong, and says so | It cannot copy a mistake from the code. A lock on test files in Idea to Code once blocked a fix |
 | Verify has a third job, for tests, specs and documents | The two others are not told to look there. [Whether it is worth its price](../research/tests-specs-and-docs.md) is looked at after five real threads |
 | Idea and Ship have no model of their own | Idea's session runs already when it reads the file, and Ship is mostly a talk with the person |
-| A guide sets up the file with the person. It asks four things and shows the whole file. When the defaults fit, there is no file | The setup of Idea to Code asked about 30 questions for each repo |
+| A guide sets up the file with the person. It asks four things, and shows the whole file together with the button that makes it count. When the defaults fit, there is no file | The setup of Idea to Code asked about 30 questions for each repo. One press is one yes, as for every other change |
+| The guides are written for a small model: numbered steps, one way to do each thing, a pattern to copy, and a program for what has one right answer. They are tried with the smallest Claude model | The person wants to run Towpath on small models of their own. A model that a guide lets choose between forms gets the exact parts wrong |
+| The agent reads 3,000 words of guides in an ordinary phase at most, and a test counts them | Ship had grown to about 8,700. What a small model reads at the beginning is weaker at the end |
 | No setting is taken from `i2c.yaml` | It belongs to another tool. In trials the agent weighed the two against each other, and once did not ship because of it |
 | How far the agent goes is one value for the whole thread, and no program checks it. In trials the agent kept to it | A program sees a merge, but not whether a choice was a critical one |
 | Critical decisions go to the person at every step of autonomy, and a repo can leave each of the six kinds to the agent | A wrong one costs more than a question. In some projects the person wants even those decided |

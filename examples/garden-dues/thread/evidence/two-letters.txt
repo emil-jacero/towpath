@@ -1,0 +1,105 @@
+The sample club, from the first file of the bank to the second letter.
+
+$ python3 -m dues read sample/bank-june.csv --data trial
+New: 7. Known already: 0. Left out, because no money came in: 1.
+New ones without a plot: 1. The command open shows them.
+
+$ python3 -m dues open 2026 --data trial
+Plot  Year  Name                    Bill  Fees    Paid    Open
+   2  2026  Oskar Holm            170.00  0.00  100.00   70.00
+   3  2026  Nadia Petrov          124.00  0.00    0.00  124.00
+   5  2026  Ruth and Karl Ahrens  167.00  0.00  100.00   67.00
+   7  2026  Lotte Brandt          135.00  0.00    0.00  135.00
+   8  2026  Pavel Novak           190.00  0.00    0.00  190.00
+All together open: 586.00
+
+Payments without a plot:
+Number        Date  Payer         Amount  Text
+     3  2026-06-15  Nadia Petrov  124.00  Garden dues 2026
+
+$ python3 -m dues assign 3 3 --data trial
+Payment 3 of 124.00 is for plot 3 now.
+
+$ python3 -m dues remind --look --on 2026-07-20 --data trial
+Plot  Year  Name                  Letter  New fee    Open
+   2  2026  Oskar Holm                 1     0.00   70.00
+   5  2026  Ruth and Karl Ahrens       1     0.00   67.00
+   7  2026  Lotte Brandt               1     0.00  135.00
+   8  2026  Pavel Novak                1     0.00  190.00
+Nothing was written.
+
+$ ls trial
+bank-july.csv
+bank-june.csv
+payments.csv
+plots.csv
+rates.csv
+water.csv
+
+$ python3 -m dues remind --on 2026-07-20 --data trial
+Plot  Year  Name                  Letter  New fee    Open
+   2  2026  Oskar Holm                 1     0.00   70.00
+   5  2026  Ruth and Karl Ahrens       1     0.00   67.00
+   7  2026  Lotte Brandt               1     0.00  135.00
+   8  2026  Pavel Novak                1     0.00  190.00
+The letters are in trial/reminders
+
+$ cat trial/reminders/2026-plot-02-letter-1.txt
+The allotment club
+2026-07-20
+
+Oskar Holm, plot 2
+
+Bill of 2026, reminder 1
+
+Bill, due 2026-06-30              170.00
+Fees                                0.00
+Paid                              100.00
+Open                               70.00
+
+Payments up to 2026-07-20 are counted.
+Please pay 70.00 by 2026-08-03.
+Write "Plot 2" in the text of the transfer.
+
+$ python3 -m dues remind --on 2026-07-20 --data trial
+No letter is due.
+
+$ python3 -m dues read sample/bank-july.csv --data trial
+New: 2. Known already: 3. Left out, because no money came in: 1.
+
+$ python3 -m dues read sample/bank-july.csv --data trial
+New: 0. Known already: 5. Left out, because no money came in: 1.
+
+$ python3 -m dues remind --on 2026-08-10 --data trial
+Plot  Year  Name                  Letter  New fee    Open
+   2  2026  Oskar Holm                 2     5.00   45.00
+   5  2026  Ruth and Karl Ahrens       2     5.00   72.00
+   8  2026  Pavel Novak                2     5.00  195.00
+The letters are in trial/reminders
+
+$ cat trial/reminders/2026-plot-02-letter-2.txt
+The allotment club
+2026-08-10
+
+Oskar Holm, plot 2
+
+Bill of 2026, reminder 2
+
+Bill, due 2026-06-30              170.00
+Fees                                5.00
+Paid                              130.00
+Open                               45.00
+
+Payments up to 2026-08-10 are counted.
+Please pay 45.00 by 2026-08-24.
+Write "Plot 2" in the text of the transfer.
+
+$ cat trial/reminders.csv
+date,plot,year,letter,fee,deadline
+2026-07-20,2,2026,1,0.00,2026-08-03
+2026-07-20,5,2026,1,0.00,2026-08-03
+2026-07-20,7,2026,1,0.00,2026-08-03
+2026-07-20,8,2026,1,0.00,2026-08-03
+2026-08-10,2,2026,2,5.00,2026-08-24
+2026-08-10,5,2026,2,5.00,2026-08-24
+2026-08-10,8,2026,2,5.00,2026-08-24

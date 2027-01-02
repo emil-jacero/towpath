@@ -1,0 +1,29 @@
+The commands from before, in the version before this work (old) and after it (new), on the same sample.
+
+$ for v in old new; do (cd $v; for y in 2025 2026; do python3 -m dues list $y --data trial; python3 -m dues bills $y --data trial; done) > $v.txt; done
+
+$ diff old.txt new.txt
+
+$ diff -r old/trial new/trial
+
+$ wc -l old.txt new.txt
+  22 old.txt
+  22 new.txt
+  44 total
+
+$ ls new/trial new/trial/bills/2026
+new/trial:
+bills
+plots.csv
+rates.csv
+water.csv
+
+new/trial/bills/2026:
+plot-01.txt
+plot-02.txt
+plot-03.txt
+plot-04.txt
+plot-05.txt
+plot-06.txt
+plot-07.txt
+plot-08.txt

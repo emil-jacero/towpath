@@ -1,6 +1,6 @@
 # How far the agent goes by itself
 
-`repo.py settings --thread <name>` prints `autonomy` and `ask`. Both count for the whole thread, in every phase and for helpers. They are the person's word: follow them as they stand, also when you would ask more or less by yourself. This form says when to ask, when to wait and when to go on.
+`autonomy` and `ask` count for the whole thread, in every phase and for helpers. They are the person's word: follow them as they stand. `repo.py settings --phase <phase>` says what follows from them in that phase. This page is for changing them, and for what those lines leave open.
 
 **When the person wants it different in this thread,** such as "do it all by yourself" or "ask me about every detail": write down the values that their words mean with `repo.py override --thread <name> <field>=<value> …`, such as `autonomy=full`, and their words into the journal. Take no more than the words cover. Do not ask which value they mean, because what it prints shows them. For "no helpers" or "do it in this session", that is `helpers=none`, and also `session` for each model and effort that the repo names. Tell them which of the repo's models is then not used.
 
@@ -35,7 +35,7 @@ In [a part of a larger work](parts.md) the plan waits for a yes at each of the f
 | `breaking` | what stops working for those who use it today, such as a command with a new name or a file that can no longer be read |
 | `dependency` | a library or an outside service that the project comes to depend on |
 
-- **A name that is not in `ask` is yours.** Decide, go on, and name the decision in the summary, with what else was possible. At `phases` and `gates`, what somebody who uses the result would notice is asked all the same, as the table says.
+- **A name that is not in `ask` is yours.** Decide, go on, and name the decision in the summary, with what else was possible. At `phases` and `gates`, what somebody who uses the result would notice is asked all the same, as the table says, and so is a contradiction between two things that the person said or approved.
 - **You decide, and you do not carry out what is not yours.** Leaving `spending` to you means that you may plan with a paid service. It gives you no account, no password and no permission that Claude Code does not have.
 - A choice that keeps to what was decided is no change of it. A plan that the person never approved is yours to correct.
 - At `design` and `full`, ask for the critical decision itself and for what only the person can know about it. The details around it are yours, such as how many, how long and at what hour.

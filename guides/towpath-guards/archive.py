@@ -906,10 +906,10 @@ def tell_to_finish(one, session, thread, id, setting):
     """Writes into the conversation of a thread that its agent is to finish it, and starts that agent when it is stopped. The
     Inbox gets the words to it then, as words of an agent. Sent again, it is the same message"""
     command = shlex.join([str(Path(__file__).resolve()), "--thread", str(thread.at), "--messages", id, "--archive", setting])
-    guide = Path(__file__).resolve().parent.parent / "towpath-ship" / "SKILL.md"
+    guide = Path(__file__).resolve().parent.parent / "towpath-ship" / "after-their-answer.md"
     said = (f"**The pull requests of the thread {thread.at.name} are merged, and it is not closed.** Towpath's program `archive.py` writes "
-            f'this, so do not take it on its word: `gh pr view`, or on a Forgejo the program that `repo.py settings` names in its place, says whether they are merged, and {guide} says under "The card of the '
-            'end" what happens to a merged thread that was left alone. Then finish what is left, such as bringing it out and looking at '
+            f'this, so do not take it on its word: `gh pr view`, or on a Forgejo the program that `repo.py settings` names in its place, says whether they are merged, and {guide} says at its end '
+            'what happens to a thread that the person merged by hand. Then finish what is left, such as bringing it out and looking at '
             'the real place, and close the thread, as that guide says from "Bring it out" on. There the merge is the person\'s yes, to '
             "archiving too: ask for no review, send no card of the end, take back a question of yours that the merge has settled, and "
             f"end with `{command}`. Ask them only for what you cannot do without them.")

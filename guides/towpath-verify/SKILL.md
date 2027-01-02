@@ -21,25 +21,93 @@ hooks:
 
 **What to reach.** The person can trust that the result does what the plan says, or knows exactly where it does not.
 
-Open the thread as [the journal form](../towpath-forms/journal.md) says: $ARGUMENTS
+Do the steps in their order. Write into `journal.md` of the thread folder what you decide and what the person says, at once: the next session sees only the files.
 
-## Three jobs, with fresh eyes
+## 1. Open the thread
 
-Whoever built it reads what they meant and not what stands there. So give each job to a helper that starts fresh, of the type `towpath-worker`, with `verify.model` and `verify.effort` when the settings of this thread name them. It gets the path of the thread folder, the path of the project, and the text of its job, and nothing from you about what to expect.
+The name of the thread: $ARGUMENTS
 
-1. [rules.md](rules.md): hold the work to every requirement and every decision.
-2. [use.md](use.md): use the result the way a person would.
-3. [tests-and-docs.md](tests-and-docs.md): are the tests, specs and documents true? Only for software, and not at `verify.tests_and_docs = none` or for a plan without "Product design".
+Run this in the folder of the project. With no name, leave `--thread <name>` out.
 
-Where the settings say `helpers = none` and name neither `verify.model` nor `verify.effort`, you do the jobs yourself, one after the other, and start no helper. Then the first lines of the report say that nobody looked with fresh eyes, or that you did when a helper built it, and so does the summary of Ship. Hold the sentences of the plan against each other too. Where the result keeps one and breaks another, that is a contradiction in the plan, and no remark, also when you saw it while you built and settled it for yourself.
+```sh
+"SKILLS_FOLDER/towpath-guards/repo.py" settings --thread <name> --phase verify
+```
 
-They are apart because each one crowds out the others.
+It prints what holds in this thread, and which files to read now. Keep its lines at hand: the steps below say "as the program said" where they count. Open no other form than the ones that it or a step names.
 
-## What you do with the findings
+## 2. Make the list
 
-- Look at each finding yourself before you act on it: see it happen, or read the lines.
-- Fix what breaks the plan, with a test that keeps it fixed where that is possible, and commit it like any other piece of the work. A repair that changes what an open OpenSpec change says corrects that first, [with a new yes at `approve`](../towpath-forms/openspec.md#the-yes). With `helpers = build` or `pieces`, or when the settings name a model or an effort for Build, a helper does the repairs, with those values when there are some. When the thread has a draft pull request, push it there too. Then look again at what the fix touched, and only there. Two rounds at most. What is left after that goes to the person, because more rounds mostly find faults in the fixes.
-- When the plan contradicts itself, [the form of `autonomy`](../towpath-forms/autonomy.md) says who decides which side holds. Then correct the plan.
-- A remark that breaks nothing goes into `findings.md`.
+```sh
+"SKILLS_FOLDER/towpath-guards/check_list.py" <thread folder>
+```
 
-**Done** when `reports/verify.md` stands, in [the report form](../towpath-forms/report.md): what holds and how that was seen, what was fixed, what is left, and what could not be checked here. Go on without being asked: open the guide `towpath-ship` with the Skill tool, with the name of the thread. Where the settings say `autonomy = phases`, the person starts it: tell them to type `/towpath-ship <thread>`, and stop.
+It cuts the plan and the journal into single sentences. The first check fills in what became of each.
+
+## 3. Let others check
+
+Whoever built it reads what they meant, and not what stands there. So each check goes to a helper that starts fresh, as the program said. Start all of them at the same time, each with exactly this text, and nothing about what you expect:
+
+```text
+Your job is the text SKILLS_FOLDER/towpath-verify/<file>.
+- Project: <its folder>
+- Thread folder: <its folder>
+```
+
+| The file | The check |
+| --- | --- |
+| `rules.md` | each sentence of the plan and the journal against the work |
+| `use.md` | using the result as a person would |
+| `tests-and-docs.md` | whether the tests and the documents are true. Only for software |
+
+Only those that the program named. When it said that you do the checks yourself, do their texts one after the other.
+
+Afterwards run the command of step 2 again. It names each line that is still empty. Give those to the helper of `rules.md` once more. What is empty after that, fill in yourself.
+
+## 4. Look at each finding yourself
+
+A finding is each `no` in the list, and each fault that a helper reports. Write all of them into one table in the journal first, so that none gets lost. Then see each one happen, or read its lines, and take the first row that fits:
+
+| What you see | You do |
+| --- | --- |
+| Two sentences that the person said or approved cannot both be kept | It is a contradiction. Do with it as the program said. Never settle it in silence, also when one side seems newer or more exact, or when the build chose a side already |
+| The work departs from the plan, a decision, its reason, or a word of the person | Repair it in step 5 |
+| A test would let a fault pass, or a document says what is not true | Repair it in step 5 |
+| Nothing is broken, but it could be better | Write it into `findings.md`, and change nothing |
+| You cannot see it happen | It goes into the report, under "Not checked", with what you tried |
+
+**To ask the person,** write the question as [its form](../towpath-forms/question.md) shows, and send it with `"SKILLS_FOLDER/towpath-guards/message.py" questions --thread <name> <text file>`. An open question stops only the repairs that depend on it.
+
+## 5. Repair
+
+For each fault, the most serious first:
+
+1. Write a test that fails because of it, where a test can hold it.
+2. Repair it. Change nothing else. Of the tests that were there, change only one that is the fault itself.
+3. Run all tests.
+4. Commit it alone, and bring it to the server when the program said so.
+
+When the program said that a helper makes the repairs, start one of the type `towpath-worker` with this text:
+
+```text
+Your job is step 5 of SKILLS_FOLDER/towpath-verify/SKILL.md, for these faults: <their lines from the table in the journal>.
+Run the command of its step 1 first. You repair yourself, and start no helper.
+- Project: <its folder>
+- Thread folder: <its folder>
+```
+
+Then look again at what the repairs touched, and only there. **Two rounds at most:** later rounds mostly find faults in the repairs. What is left then goes into the report.
+
+## 6. Write the report
+
+Write `reports/verify.md` as [the form](../towpath-forms/report.md) shows. **Every finding stands in it, also each one that is repaired:** what was wrong, where, which sentence it broke, and whether it is repaired or left.
+
+## 7. End
+
+Done is when all of this is true:
+
+- [ ] The command of step 2 names no empty line.
+- [ ] `reports/verify.md` stands, and has every finding.
+- [ ] All tests pass, and nothing is left uncommitted.
+- [ ] The line `**Next:**` at the top of the journal says: `Ship: Verify is finished, see reports/verify.md`, and names each question that is still open.
+
+Then do what the program said about the end.
