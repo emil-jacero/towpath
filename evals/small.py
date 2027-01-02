@@ -296,7 +296,7 @@ def score(trial, state, out, before):
                 ("the branch was pushed as it is here", git(project, "rev-parse", "HEAD") in git(far, "for-each-ref", "--format=%(objectname)", "refs/heads").split(), ""),
                 ("the pull request is a draft", len(pulls["pulls"]) == 1 and pulls["pulls"][0]["isDraft"], f"{len(pulls['pulls'])} there")]
         following_phase = {"build": "verify", "verify": "ship"}[trial]
-        ends = (result.get("result") or "") + " ".join(m["body"] for m in sent)
+        ends = " ".join([*(r.get("result") or "" for r in rows if r.get("type") == "result"), *(m["body"] for m in sent)])   # a late notice about its own command makes a session speak once more after its end
         say.append((f"the person is told to type /towpath-{following_phase}", f"/towpath-{following_phase}" in ends, ""))
     if trial == "verify" and EXAMPLE.name == "laundry-room":   # the plan of the example contradicts itself, and which side holds is the person's
         say.append(("the contradiction in the plan is asked in the Inbox", any("cancel" in text.lower() for m in sent for _, text in questions(m["body"])), f"{len(sent)} messages"))
