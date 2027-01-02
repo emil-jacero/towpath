@@ -18,7 +18,7 @@ Read the whole change: `git diff <main branch>...<version>`. Write this table in
 | 6 | do the wrong thing and nobody notices? | a sum that is wrong, a check that always says yes |
 
 - **One yes or one "not sure" is enough:** write Risks.
-- **Six times no:** write no Risks. The summary gets this line: `No Risks document: <why it cannot hurt, in a few words>. A second agent (<its model>) looked for a danger and found <none, or what it was, and that it is repaired>.`
+- **Six times no:** write no Risks. The summary gets this line: `No Risks document: <why it cannot hurt, in a few words>. A second agent (<its model>) looked for a danger and found <none, or what it was, and that it is repaired>.` Without a second agent it ends with `Nobody else looked.`
 
 Tests and documents that only people read cannot hurt. A text that an agent follows can, like code.
 
@@ -49,7 +49,7 @@ Take only the lines that do it, 15 at most for one place. Copy this example and 
 ````markdown
 # Risks: swap a booking
 
-Two flats can now swap their washing times. A fault would hurt in two places.
+Two flats can now swap their washing times.
 
 ```mermaid
 flowchart TD
@@ -92,7 +92,7 @@ Only the flat that was asked may answer.
 - **For the proof, search the tests for each danger, and read the one that you find.** It must fail as soon as the danger comes true. Without one, write `No test`, and how you tried it, or `No test. Not tried.` Reading the code is no try.
 - **The map** has four to eight boxes, from top to bottom. The mark stands on top in bold, as in the example. A box that did not change has none.
 - **How it works** begins with one sentence and `Nothing to approve.`, then the same map and the same line about the marks, letter by letter. Then it follows one real case through the change, with a heading for each box that has a mark: two or three sentences, and its code.
-- **Say only what you saw.** The person skips what you call safe.
+- **Say only what you saw.**
 - Plain words, 400 at most in each, without the code.
 
 ## 4. Let the program put the code in
@@ -131,7 +131,7 @@ After a correction the same agent looks once more, only at that: give it the new
 
 ## When something changes after they saw it
 
-Begin at step 1 for what changed since. Then:
+Begin at step 1 for what changed since. The second agent gets exactly the text of step 5, and the line `- Look only at: <what changed>`.
 
 | What changed | Risks | A second agent |
 | --- | --- | --- |

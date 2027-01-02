@@ -8,11 +8,20 @@ With parts, settle here only what holds for all of them: the product design, whi
 
 In the plan stands the list of [the form for the parts](../towpath-forms/parts.md).
 
-## When you send the plan
+## Before you send the plan
 
-The message also says one thing: the parts start when the person sends `/swarm` as a reply in this thread of the Inbox, and not in Claude Code, because the agents talk through it and only the person can begin it. When Swarm is not switched on in Plannotator, it says where: Settings, Capabilities. And it asks two things, each as a question of its own:
+Two questions, in one message of their own with `message.py questions`. Leave out one that they answered already. Write the answers into the plan.
 
 - **Who puts the questions of the parts:** you, for all of them, or each part by itself. Both come into this thread. Recommend what `workspace.questions` in the settings says.
-- **How deep the person goes into the parts.** They design each part along: they answer its questions, approve its plan and say whether its result is right. Or the parts decide by themselves: they hear only the critical decisions that `ask` names, and see the results at the end, all together. Or some of the parts, which they name. Walk one real decision of one part through the choices, and say that the second needs one press afterwards. Recommend that they design along, unless their words or the settings of the repos say otherwise. When they said it already, do not ask.
+- **How deep the person goes into the parts.** Walk one real decision of one part through the choices:
+  - They design each part along: they answer its questions, approve its plan and say whether its result is right. Recommend this one, unless their words or the settings of the repos say otherwise.
+  - The parts decide by themselves: they hear only the critical decisions that `ask` names, and see the results at the end, all together. That needs one press afterwards.
+  - Some of the parts decide by themselves, which they name.
 
-When the list is to stand in an issue or a store, show the text that `parts.py make <file>` prints, and who can read it there. After the yes open the guide `towpath-lead` in the same way, and not `towpath-build`. At `autonomy = phases` the person types `/towpath-lead <thread>`.
+When the list of the parts is to stand in an issue or a store, the same message shows the text that `parts.py make <file>` prints, and says who can read it there.
+
+## When you send the plan
+
+The message also says how the parts start: when the person sends `/swarm` as a reply in this thread of the Inbox, and not in Claude Code. The agents talk through it, and only the person can begin it. When Swarm is not switched on in Plannotator, say where: Settings, Capabilities.
+
+After the yes, open the guide `towpath-lead`, and not `towpath-build`. At `autonomy = phases` the person types `/towpath-lead <thread>`.

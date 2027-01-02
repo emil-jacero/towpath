@@ -59,7 +59,7 @@ Your job is the text SKILLS_FOLDER/towpath-verify/<file>.
 | `use.md` | using the result as a person would |
 | `tests-and-docs.md` | whether the tests and the documents are true. Only for software |
 
-When the program said that you do the checks yourself, do these three texts one after the other.
+Only those that the program named. When it said that you do the checks yourself, do their texts one after the other.
 
 Afterwards run the command of step 2 again. It names each line that is still empty. Give those to the helper of `rules.md` once more. What is empty after that, fill in yourself.
 
@@ -85,6 +85,15 @@ For each fault, the most serious first:
 2. Repair it. Change nothing else, and no old test.
 3. Run all tests.
 4. Commit it alone, and bring it to the server when the program said so.
+
+When the program said that a helper makes the repairs, start one of the type `towpath-worker` with this text:
+
+```text
+Your job is step 5 of SKILLS_FOLDER/towpath-verify/SKILL.md, for these faults: <their lines from the table in the journal>.
+Run the command of its step 1 first. You repair yourself, and start no helper.
+- Project: <its folder>
+- Thread folder: <its folder>
+```
 
 Then look again at what the repairs touched, and only there. **Two rounds at most:** later rounds mostly find faults in the repairs. What is left then goes into the report.
 

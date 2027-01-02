@@ -1557,7 +1557,7 @@ def end(thread, approved=None):
     apart = lambda n: thread.of(n).get("closed") or thread.of(n).get("released")   # a thread that ended before, or goes on alone
     open = {n: why for n in parts.parts if thread.of(n).get("folder") and not apart(n) and (why := not_closed(Path(thread.of(n)["folder"])))}
     if open:
-        raise Stop("; ".join(f"part {said(n for n in open if open[n] == why)} has not closed its thread: {why}" for why in dict.fromkeys(open.values())) + f". {FORM.parent.parent}/towpath-ship/SKILL.md says how, under \"Close the thread\". Tell it that it is out, and when its agent is gone, close the thread yourself: {', '.join(thread.of(n)['folder'] for n in open)}")
+        raise Stop("; ".join(f"part {said(n for n in open if open[n] == why)} has not closed its thread: {why}" for why in dict.fromkeys(open.values())) + f". {FORM.parent.parent}/towpath-ship/after-their-answer.md says how, under \"Close the thread\". Tell it that it is out, and when its agent is gone, close the thread yourself: {', '.join(thread.of(n)['folder'] for n in open)}")
     for n in parts.parts:   # what the person allowed a part ends with it, also when its agent did not come to that
         own = thread.of(n).get("folder") and not apart(n) and repo.Thread(thread.of(n)["repo"], thread.of(n)["folder"])
         if own and (own.file.exists() or own.record.exists()):

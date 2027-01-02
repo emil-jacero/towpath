@@ -15,11 +15,10 @@ Tell them at once what you will do, and that the button of the old version must 
 
 - **It changes a point of "What must hold" or a decision of the plan:** say so, and ask whether you go back to Idea with it. Do so only when they agree.
 - **Anything else is a repair,** and you do it now:
-  1. Change exactly what they asked for. Where a word, a decision or the plan says it otherwise, correct that too, and name it: what they say now holds. What else you would change, you only say.
-  2. Run all tests, commit, and push the branch.
-  3. Follow "When something changes after they saw it" in [the review](../towpath-forms/review.md#when-something-changes-after-they-saw-it).
-  4. Bring the text of the pull request up to date.
-  5. Write a new file that says only what changed since, in 200 words at most. Send it with `"SKILLS_FOLDER/towpath-guards/message.py" again --thread <name> <text file>`, and end your turn.
+  1. Change exactly what they asked for. Where a word, a decision or the plan says it otherwise, correct that too, and name it: what they say now holds. What else could change, such as the same word in another place, you only name in the message: do not ask first.
+  2. Run all tests, and commit. With a pull request, push the branch and bring its text up to date.
+  3. When documents are made, follow "When something changes after they saw it" in [the review](../towpath-forms/review.md#when-something-changes-after-they-saw-it).
+  4. Write a new file that says only what changed since, in 200 words at most. Send it with `"SKILLS_FOLDER/towpath-guards/message.py" again --thread <name> <text file>`, and end your turn.
 
 ## After the yes
 

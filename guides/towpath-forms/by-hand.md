@@ -8,7 +8,7 @@
 | The settings of a repo | A conversation of its own, with `subject` |
 | A text that waits for a yes, without a thread | `attachments` with the file, and `approval` with the same path |
 | A tag, or a merge without a thread | A button, as below |
-| An act that no command can do, such as sending a letter | A block `:::action`: what to do in the first line, then why |
+| An act that no command can do, such as sending a letter, without a thread | A block `:::action`: what to do in the first line, then why |
 
 ## How to send it
 

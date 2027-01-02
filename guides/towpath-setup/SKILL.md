@@ -34,7 +34,7 @@ Run this in the repo, or in the folder that holds several repos:
 "SKILLS_FOLDER/towpath-guards/repo.py" settings --phase setup
 ```
 
-It prints what counts now and what the repo shows. Open each page that it names under `Open also:`. Such a page says what is different in the steps below. What stands under `Tell the person:` goes into your first message. When that names a command that updates Towpath, pass it on and do not run it: it changes the whole computer.
+It prints what counts now, what the repo shows, and how the file goes out. Open each page that it names under `Open also:`. Such a page says what is different in the steps below. What stands under `Tell the person:` goes into your first message. When that names a command that updates Towpath, pass it on and do not run it: it changes the whole computer.
 
 Then read what `AGENTS.md`, `CLAUDE.md` and the README say about merging, releasing and asking.
 
@@ -78,11 +78,11 @@ review = "approval"
 
 ## 4. Put it on a branch
 
-The person's own files and branch stay as they are. Run one command after the other, in the repo:
+The person's own files and branch stay as they are. Run one command after the other, in the repo. Take the address of the server as the program named it:
 
 ```sh
 git fetch origin
-git worktree add -b towpath-settings <new temporary folder>/settings origin/<main branch>
+git worktree add --no-track -b towpath-settings <new temporary folder>/settings origin/<main branch>
 cp <path of the file> <that worktree>/towpath.toml
 git -C <that worktree> add towpath.toml
 git -C <that worktree> commit -m "<a title, as this repo writes them>"
@@ -93,11 +93,12 @@ git -C <that worktree> rev-parse HEAD
 
 The last line prints the commit for the button. The pull request is no draft, and its text names no person and no path of this computer.
 
-| The repo | What is different |
+| The program said | What is different |
 | --- | --- |
-| Work is pushed to the main branch, or its server is neither GitHub nor a Forgejo with a login here | no push, and no `gh pr create` |
-| It has no server | the same, and no fetch. The worktree begins at `<main branch>` |
-| It has no commit | no branch. The file goes in with the first commit, which is the person's: give them the file, say so, and stop |
+| The file goes out by a pull request | nothing. When it named `forgejo.py`, that takes the place of `gh` |
+| by a push to the main branch | no push here, and no `gh pr create` |
+| on this computer | the same, and no fetch. The worktree begins at `<main branch>` |
+| This repo has no commit yet | no branch. The file goes in with the first commit, which is the person's: give them the file, say so, and stop |
 
 ## 5. Send it with the button
 
@@ -122,11 +123,11 @@ They count as soon as the file is on the main branch. The way back is one more c
 :::
 ````
 
-| The repo | The command |
+| The file goes out | The command |
 | --- | --- |
-| With a pull request | `gh pr merge <number> --<way> --match-head-commit <commit>`. The way is `squash`, `merge` or `rebase`, as `gh repo view --json viewerDefaultMergeMethod` says |
-| Work is pushed to its server | `env -u GIT_CONFIG_COUNT git push origin <commit>:refs/heads/<main branch>` |
-| No server | `git merge --ff-only <commit>` when the main branch is checked out there, else `git fetch . <commit>:<main branch>` |
+| by a pull request | `gh pr merge <number> --<way> --match-head-commit <commit>`. The way is `squash`, `merge` or `rebase`, as `gh repo view --json viewerDefaultMergeMethod` says |
+| by a push to the main branch | `env -u GIT_CONFIG_COUNT git push origin <commit>:refs/heads/<main branch>` |
+| on this computer | `git merge --ff-only <commit>` when the main branch is checked out there, else `git fetch . <commit>:<main branch>` |
 
 Send it as [a message](#a-message) with the file, and end your turn. When they want something different, change the file, check it, commit and push it on the same branch, and send the message again with the new commit.
 
@@ -134,7 +135,7 @@ Send it as [a message](#a-message) with the file, and end your turn. When they w
 
 1. Run `repo.py settings` again. It must print what they approved.
 2. Send them [a message](#a-message), and not only a line in the chat: the settings count now. In threads that are open, who reviews and who brings it out counts at once. The rest counts when the agent next opens the thread or begins a phase.
-3. Remove what you made: `git worktree remove <that worktree>`, and `git branch -D towpath-settings`.
+3. Remove what you made: `git worktree remove <that worktree>`, `git branch -D towpath-settings`, and `git push origin --delete towpath-settings` when it was pushed.
 
 ## A message
 

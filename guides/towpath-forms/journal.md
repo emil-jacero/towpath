@@ -14,7 +14,7 @@ A thread is one piece of work from the idea to the finished result, and it is it
 | `part-of.md` | only in a thread that became a part of a larger work later: of which one. `parts.py` writes it |
 | `saved/` | the messages, their files and the sessions. `archive.py` copies them at the end |
 
-**To open a thread,** run `"SKILLS_FOLDER/towpath-guards/repo.py" settings --thread <name> --phase <idea, build, verify or ship>` in the project. It finds the only open thread by itself, and says what holds and what to read. Without `--phase` it prints the bare values, for a main thread with parts. In that case look also whether `towpath check --short` prints a line, and tell the person that line.
+**To open a thread,** run `"SKILLS_FOLDER/towpath-guards/repo.py" settings --thread <name> --phase <idea, build, verify or ship>` in the project. Without a name it takes the only open thread. It says what holds and what to read. Without `--phase` it prints the bare values, for a main thread with parts, and there it needs the name. In that case look also whether `towpath check --short` prints a line, and tell the person that line.
 
 **Only Idea starts a thread,** with `repo.py start`, which writes the head of the journal.
 
@@ -26,7 +26,6 @@ A thread is one piece of work from the idea to the finished result, and it is it
 **Name:** <the name in words, as the person picked it>
 **Project:** <folder, with its whole path> · **Branch:** <name> · **Pull request:** <its number, once there is one, and on a Forgejo its whole address. `nothing to bring out` when the work changed nothing in git> · **Messages:** <where the thread talks with the person>
 **Part of:** <only in a part, and `parts.py` writes it: its number, and the folder of the main thread>
-**Not understood in `towpath.toml`:** <each such line, else leave this out>
 **Next:** <the phase, and the very next act, so that a session that knows nothing can start>
 
 ## Idea

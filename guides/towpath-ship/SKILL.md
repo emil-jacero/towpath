@@ -44,7 +44,7 @@ Read "What does not" in `reports/verify.md`, and `findings.md`. Hold each fault 
 | The fault | You do |
 | --- | --- |
 | breaks a point or a decision, and you can repair it | Repair it now: a test that fails because of it, the repair, all tests, a commit of its own. Write into `reports/verify.md` that it is repaired |
-| breaks one, and you cannot repair it, or the repair would change what the person gets | Send no result. Ask what to do, and stop until they answer |
+| breaks one, and you cannot repair it, or the repair would change what they get | Send no result. Ask, and stop until they answer |
 | is a contradiction: two things that the person said or approved, or the work and a decision of the project, and nobody asked them which one holds | Do as the program said about contradictions. To ask: send no result, and stop until they answer. Never choose yourself because one seems newer or more exact |
 | breaks nothing in the plan | Name it in the summary |
 
@@ -64,7 +64,7 @@ It goes out with the work. A small change mostly has nothing of this. The progra
 
 ## 4. Commit, and push the branch
 
-What you push now is the version that would go out. When there is no pull request, leave out the push.
+When there is no pull request, leave out the push.
 
 ## 5. Make what the person reads
 
@@ -72,7 +72,7 @@ When the program said that documents are made, follow [the review](../towpath-fo
 
 ## 6. Write the summary
 
-Into `summary.md` in the thread folder, in 300 plain words at most. The person decides by it without reading anything else. Leave out a line that has nothing to say, but never the faults.
+Into `summary.md` in the thread folder, in 300 plain words at most. The person decides by it alone. Leave out a line that has nothing to say, but never the faults.
 
 ```markdown
 <What they get now that they did not have before. Nothing is asked but the yes below.>
@@ -92,7 +92,7 @@ When `reports/verify.md` says that nobody looked with fresh eyes, the summary sa
 
 ## 7. Make the pull request ready
 
-Its text is the summary without the line "When you say yes". Everybody can read it: no names of people, no path of a home folder, no `@` before a word.
+Only when there is one. Its text is the summary without the line "When you say yes". Everybody can read it: no names of people, no path of a home folder, no `@` before a word.
 
 ```sh
 gh pr edit <number> --body-file <file>
@@ -105,6 +105,6 @@ gh pr ready <number>
 "SKILLS_FOLDER/towpath-guards/message.py" result --thread <name> <summary>
 ```
 
-It adds the documents, the version and the one place for the yes, and writes into the journal what you wait for. Never write a button yourself. When it refuses, nothing was sent: put right what it says, and run it again. When it says that Plannotator is not there, run it with `--show`, and write what it prints into the chat.
+It adds the documents, the version and the one place for the yes, and writes into the journal what you wait for. Never write a button yourself. When it refuses, nothing was sent: put right what it says, and run it again.
 
 Then write one line in the chat that says what went to the Inbox, and end your turn. When they answer, go on with [after their answer](after-their-answer.md).

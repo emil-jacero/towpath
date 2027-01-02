@@ -12,7 +12,7 @@ Write it into a file in the thread folder.
 - **Say what is not done, not checked or went wrong** as plainly as what works.
 - What can be seen gets a picture, as a file beside the message. What has a shape, such as a flow, gets a small drawing.
 - **The first message of a thread** also says how far you go by yourself: the values of `autonomy` and `ask`, what they mean in a few words, and who set them (`towpath.toml`, this thread, or the default). When something waits for a press of the person, [the card for it](autonomy.md) goes before it, alone.
-- When the head of the journal names a line of `towpath.toml` that was not understood, the next message says which one, and what counts instead.
+- What the program printed under `Tell the person:` goes into your next message.
 
 ## 2. Send it
 
@@ -33,7 +33,8 @@ Write it into a file in the thread folder.
 - `--show` prints the message and sends nothing. `--file <path>` sends one more file, such as a picture. `--kind <name>` is the kind of work, where the settings list some and `plan.md` does not name it.
 - **A part of a larger work** and its main thread use the same command. [The form for the parts](parts.md#where-you-ask) says what the program does otherwise there.
 - **The card for a looser setting** goes alone, with `news`. Never in a message that asks for something else too.
-- **No thread folder yet,** a tag, or an act that no command can do: [by hand](by-hand.md).
+- **An act that no command can do,** such as sending a letter: a block `:::action` in a `news`, with what to do in its first line, then why.
+- **No thread folder yet,** or a tag: [by hand](by-hand.md).
 
 Afterwards the chat gets one line that says what went to the Inbox, and no copy.
 

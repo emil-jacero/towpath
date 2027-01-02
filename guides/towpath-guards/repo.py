@@ -919,10 +919,25 @@ def kind_in_plan(thread):
     return found and found[1]
 
 
+def kind_of(folder, thread):
+    """The kind of work for a command that names none: that of the plan, when the repo lists it. So a press is never for another kind than the one that counts"""
+    found = kind_in_plan(thread)
+    return found if found and found in read(folder, "default")[0].kinds else "default"
+
+
 def open_threads(folder):
     """The threads of this project that are not closed"""
     at = ROOT / "threads" / main_folder(folder).name
     return [j.parent.name for j in sorted(at.glob("*/journal.md")) if not re.search(r"^\s*The thread is closed\.", j.read_text(errors="replace"), re.M)]
+
+
+def elsewhere(name):
+    """The folders of the projects that have a thread of this name, for a session that stands in another folder"""
+    found = []
+    for journal in sorted((ROOT / "threads").glob("*/*/journal.md")):
+        if journal.parent.name == name and (at := re.search(r"^\*\*Project:\*\* *`?(.+?)`?(?: ·.*)?$", journal.read_text(errors="replace"), re.M)) and Path(at[1]).is_dir():
+            found.append(at[1])
+    return found
 
 
 def the_model(values, phase):
@@ -985,6 +1000,7 @@ def holds_in_build(values, thread):
            else "Whoever builds writes the tests of each piece before its code, as `tests.md` says")
     yield "The plan turns out wrong: " + {"design": "ask the person when the outline changes, which is for whom it is, what it does and what must never happen. Else decide, correct the plan, and say so", "full": "decide, correct the plan, and say so"}.get(
         values["autonomy"], "ask the person when they would get something else than they approved")
+    yield who_settles(values)
     yield from asks_before(values, "Whatever else holds, ask the person before you decide on something that")
     yield ("Bring the branch to the server after each piece, with a draft pull request from the first piece on" if values["ship.way"] == "pull-request"
            else "There is no pull request, and nothing goes to the server. Commit each piece")
@@ -1008,11 +1024,14 @@ def holds_in_ship(values, thread):
     yield {"guided": "Make the documents of the review. They go to the person with the summary", "approval": "Make no documents. The summary goes to the person alone",
            "automated": "Nobody has to look at the result, when all is true that `by-yourself.md` asks for. Read that page first"}[values["ship.review"]]
     yield ("There is no second agent. The summary says: \"Nobody else looked.\"" if values["helpers"] == "none"
+           else "There is no second agent, because there are no documents. The summary says who checked the work in Verify" if values["ship.review"] != "guided"
            else f"A second agent looks, of the type `towpath-worker`, {the_model(values, 'verify')}" + (". So it has the model of your own session: name that one in the summary" if the_model(values, "verify") == "with no model named" else ""))
     yield who_settles(values)
     yield ("The person brings the work out, with the button that `message.py` adds. You bring nothing out: no merge, and no push to the main branch" if values["ship.shipped_by"] == "person"
            else "The work is yours to bring out: you bring it out after their yes" + (", or at once where nobody has to look" if values["ship.review"] == "automated" else "") + ", as `by-yourself.md` says")
     yield "The work goes out by the pull request" if values["ship.way"] == "pull-request" else "There is no pull request: the commits go to the main branch themselves. Until then push nothing"
+    if values["autonomy"] == "full":
+        yield "A repair that would change what the person gets: decide yourself, correct the plan, and say so in the summary. Ask only when you cannot repair it"
     yield "Decisions are kept in {}, and words in {}".format(*(values.get(f"design.{field}", f"the place in use, else docs/{field}.md") for field in FIELDS["design"]))
     if values["autonomy"] in ("design", "full"):
         yield "The summary names the choices of yours that somebody would notice, and where to change each"
@@ -1053,6 +1072,9 @@ def open_phase(folder, phase, name, kind):
         name = there[0]
     thread = None if new else Thread(folder, name)
     if thread and not thread.at.is_dir():
+        if there := elsewhere(name):
+            raise Stop(f"the thread {name} belongs to another folder than this one: {' or '.join(there)}. "
+                       + ("Go there with `cd`, and run this again. All else of this thread is done there too" if len(there) == 1 else "Ask the person which one they mean"))
         raise Stop(f"there is no folder {thread.at}. The open threads of this project: {', '.join(open_threads(folder)) or 'none'}")
     if thread:
         note_session(folder, thread)
@@ -1115,11 +1137,16 @@ def repos_below(folder):
     return found
 
 
+def by_pull_request(line):
+    """Whether a commit of the main branch came by a pull request. `line`: its id and those of its parents, a tab, and its title"""
+    commits, title = line.split("\t", 1)
+    return len(commits.split()) > 2 and title.startswith(("Merge pull request ", "Merge branch ")) or bool(re.search(r" \(#\d+\)$", title))
+
+
 def signs(folder, version):
     """What the main branch of a repo shows about how work is done there"""
-    came = [line.split("\t", 1) for line in git(folder, "log", "--first-parent", "-50", "--format=%H %P%x09%s", version).split("\n")]
-    by_pull = sum(len(commits.split()) > 2 and title.startswith(("Merge pull request ", "Merge branch ")) or bool(re.search(r" \(#\d+\)$", title)) for commits, title in came)
-    yield f"{by_pull} of the last {len(came)} commits on the main branch came by a pull request"
+    came = git(folder, "log", "--first-parent", "-50", "--format=%H %P%x09%s", version).split("\n")
+    yield f"{sum(map(by_pull_request, came))} of the last {len(came)} commits on the main branch came by a pull request"
     files = git(folder, "ls-tree", "-r", "--full-tree", "--name-only", version).splitlines()
     tops = {file.split("/")[0] for file in files}
     tools = sorted(name for name in tops if re.fullmatch(RELEASES, name))
@@ -1145,8 +1172,26 @@ def signs(folder, version):
     if "i2c.yaml" in tops:
         yield "There is an i2c.yaml, which belongs to Idea to Code"
     there = [name for name in git(folder, "for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes").splitlines() if name == HALF_WAY or name.endswith("/" + HALF_WAY)]
+    of = lambda at: run(["git", "rev-parse", "--verify", "--quiet", f"{at}:{FILE}"], folder, good=(0, 1, 128))[1]
+    there = [name for name in there if not of(name) or of(name) != of(version)]   # one that says what counts already is at its end
     if there:
         yield f"A setup was left half way: the branch {' and '.join(there)} is there. Go on with it, and with its pull request and its conversation, and begin no second one"
+
+
+def the_way_out(folder, version, pushes):
+    """How the file of Setup gets to the main branch of this repo. `pushes`: the repo says so itself, in the file that it has"""
+    if not the_remote(folder):
+        return "on this computer, because the repo has no server"
+    address = address_of(folder)
+    titles = git(folder, "log", "--first-parent", "-50", "--format=%H %P%x09%s", version).split("\n")
+    if pushes or len(titles) >= 5 and not any(by_pull_request(line) for line in titles):
+        return "by a push to the main branch, because work goes there without pull requests"
+    try:
+        if stranger(address, folder):
+            return f"by a push to the main branch, because no program here has a login for its server, {address}"
+        return f"by a pull request, with `{program(repo_of(folder))[0]}`, in the repo {repo_of(folder)}"
+    except Stop:   # an address such as a folder or a share
+        return f"by a push to the main branch, because its server, {address}, has no pull requests"
 
 
 def rows_of_settings():
@@ -1195,6 +1240,8 @@ def look_for_setup(folder):
         print("\nWhat counts now:\n" + "\n".join(f"- {line}" for line in lines))
         if version:
             print("\nWhat this repo shows:\n" + "\n".join(f"- {line}" for line in signs(folder, version)))
+    if version:
+        print(f"\nThe file goes out {the_way_out(folder, version, file.kinds['default'].get('ship.way') == 'push')}.")
     rows = rows_of_settings()
     if text is not None:
         known = re.search(r"knew the settings up to (\d{4}-\d\d-\d\d)", text)
@@ -1360,11 +1407,12 @@ def main(words):
             raise Stop(f"there is no folder {thread.at}. The thread needs one first")
         if thread:
             note_session(folder, thread)
+            kind = named.get("--kind") or kind_of(folder, thread)
         show(folder, kind, thread)
         if thread:
             join_the_inbox()
     elif does == "override" and name is not None:
-        override(".", name, kind, rest, drops)
+        override(".", name, named.get("--kind") or kind_of(".", Thread(".", name)), rest, drops)
     elif does == "allow" and name is not None and len(rest) in (1, 2) and not drops:
         allow([(rest[1] if len(rest) == 2 else ".", name, kind)], rest[0])
     elif does == "close" and name is not None and not rest and not drops and "--kind" not in named:

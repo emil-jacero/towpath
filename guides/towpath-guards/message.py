@@ -377,7 +377,7 @@ def result(kind, talk, values, folder, text):
     files = [str(file) for _, file, _ in fits]
     risks = next((str(file) for name, file, _ in fits if name == "Risks"), None)
     if kind == "result" and not risks and (act or talk.part) and not talk.leads and values["ship.review"] == "guided" and not re.search(r"\bno risks\b", text, re.I):
-        raise Stop("no Risks document goes along, and your text does not say why. Write this line into it: `No Risks document: <why it cannot hurt, in a few words>. A second agent (<its model>) looked for a danger and found <none, or what it was, and that it is repaired>.` When the change could hurt, make the document, as the review form says")
+        raise Stop("no Risks document goes along, and your text does not say why. Write this line into it: `No Risks document: <why it cannot hurt, in a few words>. A second agent (<its model>) looked for a danger and found <none, or what it was, and that it is repaired>.` When there is no second agent, it ends with `Nobody else looked.` in place of that sentence. When the change could hurt, make the document, as the review form says")
     if values["ship.review"] == "guided" and (act or talk.part) and not talk.leads:
         looked(talk, versions, text, folder, talk.seen() if kind == "again" else None)
     if "decided" in values["ask"] and versions and not talk.leads and not re.search(r"\bdecision changed:", text, re.I) and (mine := old_entries(folder, versions[0]) - (old_entries(folder, talk.seen()) if kind == "again" and talk.seen() else set())):
@@ -418,7 +418,7 @@ def place(name):
 
 def send(fields):
     if not shutil.which("plannotator"):
-        raise Stop("Plannotator is not on this computer, so nothing was sent to an Inbox. Write the message in the chat, as `--show` prints it")
+        raise Stop("Plannotator is not on this computer, so nothing was sent to an Inbox. Run this again with --show, and write what it prints into the chat")
     try:
         said = repo.run(["plannotator", "inbox", "call", "send_message", json.dumps(fields)], Path.home(), timeout=120)[1]
     except Stop as e:

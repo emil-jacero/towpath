@@ -33,7 +33,7 @@ Run this in the folder of the project. With no name, leave `--thread <name>` out
 "SKILLS_FOLDER/towpath-guards/repo.py" settings --thread <name> --phase build
 ```
 
-It prints what holds in this thread, and which files to read now. Keep its lines at hand: the steps below say "as the program said" where they count. Open no other form than the ones that it or a step names. When a helper builds, go on with the page that it names.
+It prints what holds in this thread, and which files to read now. Keep its lines at hand: the steps below say "as the program said" where they count. Open no other form than the ones that it or a step names. When a helper builds, follow the page that it names in place of steps 2 and 3.
 
 When something is missing in the plan and the journal, write that into `findings.md`: the next session would miss it too.
 
@@ -66,7 +66,8 @@ In the order of the plan. Take the next one only when this one is done.
 
 | What you meet | You do |
 | --- | --- |
-| The plan cannot be done as it stands, or two sentences of it contradict each other | The plan turned out wrong. Do as the program said, and correct the plan |
+| The plan cannot be done as it stands | The plan turned out wrong. Do as the program said, and correct the plan |
+| Two sentences of it cannot both be kept | It is a contradiction. Do with it as the program said, and never settle it in silence |
 | Another way is better, small, and easy to undo | Do it. The journal says what the plan said, what you did, and why |
 | The proof in the plan is wrong | The plan turned out wrong, as above. Never change the proof in silence: it is the meaning of "done" |
 | A fault next door, or a weak spot | Write it into `findings.md`, and leave it alone |

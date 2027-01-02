@@ -428,6 +428,18 @@ def refused():
         h.refuse("--thread", "nobody", "--phase", phase, says=("nobody",))
 
 
+def another_folder():
+    """a thread that is opened from another folder is not said to be missing: the folder of its project is named. With two of that name the person is asked"""
+    h = House("another-folder")
+    said = h.refuse("--thread", "swap", "--phase", "ship", says=("another folder", "`cd`"), folder=h.home)
+    assert said.text.count(str(h.project)) == 1 and h.call("settings", "--thread", "swap", "--phase", "ship", folder=h.project).holds, said.text
+    h.refuse("--thread", "swop", "--phase", "ship", says=("there is no folder",), folder=h.home)
+    (h.home / "other").mkdir()
+    at = h.start("swap", project="other")
+    (at / "journal.md").write_text((at / "journal.md").read_text().replace(str(h.project), str(h.home / "other")))
+    h.refuse("--thread", "swap", "--phase", "ship", says=("another folder", "Ask the person", re.escape(str(h.project)), re.escape(str(h.home / "other"))), folder=h.home)
+
+
 # ---- Verify
 
 def checks():
@@ -490,7 +502,7 @@ def contradictions():
     they, mine = [line, ASKS], [line, DECIDES, r"correct the plan", r"\bname\b"]
     both = [line, ASKS, r"outline", r"detail", DECIDES, r"correct the plan"]
     without = [name for name in SIX if name != "decided"]
-    for phase in ("verify", "ship"):
+    for phase in ("build", "verify", "ship"):
         every(phase, [
             *(({"autonomy": a, "ask": ask}, [they], [f"{line}.*{DECIDES_ITSELF}"]) for a in ("phases", "gates") for ask in (list(SIX), without, [])),
             ({"autonomy": "design"}, [both], []),
@@ -512,13 +524,32 @@ def review():
 
 
 def second_agent():
-    """a second agent looks, with the model and effort that are named for Verify. Without helpers there is none, and the summary says so"""
+    """a second agent looks at each guided review, with the model and effort that are named for Verify. Without helpers, or without documents, there is none, and the summary says what there was"""
     looks, nobody = [r"second agent", r"towpath-worker"], r"Nobody else looked\."
     every("ship", [
         ({}, [looks], [nobody, r"\bopus\b"]),
         ({"verify.model": "opus", "verify.effort": "max", "build.model": "haiku"}, [[*looks, r"\bopus\b", r"\bmax\b"]], [nobody, r"\bhaiku\b"]),
         ({"helpers": "none"}, [[nobody, r"\bsummary\b"]], [r"towpath-worker"]),
+        ({"ship.review": "approval"}, [[r"no second agent", r"\bsummary\b.*Verify"]], [r"towpath-worker"]),
+        ({"ship.review": "approval", "helpers": "none"}, [[nobody]], [r"towpath-worker"]),
     ])
+
+
+def full_repairs():
+    """a repair that would change what the person gets is the agent's own only at `full`"""
+    line = r"repair that would change what the person gets"
+    every("ship", [({"autonomy": "full"}, [[line, r"decide yourself"]], []), *(({"autonomy": a}, [], [line]) for a in ("phases", "gates", "design"))])
+
+
+def kind_of_the_plan():
+    """without --phase and --kind, what a thread wants and what counts are about the kind that its plan names, so that a press is never for another one"""
+    h = House("kind-plan", {"docs.when": "only documents change", "docs.autonomy": "phases"}, "docs")
+    assert "autonomy = phases" in h.call("settings", "--thread", "swap").text and "autonomy = gates" in h.call("settings", "--thread", "swap", "--kind", "default").text
+    card = h.call("override", "--thread", "swap", "autonomy=full").text
+    assert "work of the kind docs" in card and "--kind docs" in card, card
+    assert "fits none of the kinds" in h.call("override", "--thread", "swap", "--kind", "default", "autonomy=full").text
+    other = House("kind-plan-none", {"docs.when": "only documents change", "docs.autonomy": "phases"}, "nobody")
+    assert "autonomy = gates" in other.call("settings", "--thread", "swap").text
 
 
 def brings_out():
@@ -890,8 +921,8 @@ def start_looks_back():
         assert name == "iron" or said.text.index("the page is white") > said.text.index(idea), said.text
 
 
-CHECKS = [order, nothing_more, pages, tell_settings, tell_tools, tools_hang, other_server, card, session, as_before, one_open, several, no_thread, kinds, refused,
-          checks, repairs, asks_before, after_verify, contradictions, review, second_agent, brings_out, remembers, own_choices, end,
+CHECKS = [order, nothing_more, pages, tell_settings, tell_tools, tools_hang, other_server, card, session, as_before, one_open, several, no_thread, kinds, refused, another_folder,
+          checks, repairs, asks_before, after_verify, contradictions, review, second_agent, full_repairs, kind_of_the_plan, brings_out, remembers, own_choices, end,
           idea_new, idea_new_rest, idea_kinds, questions, approval, searches, first_message, for_the_plan, after_idea, asks_always, builds, writes_tests, plan_is_wrong, branch, after_build,
           start_folder, start_journal, start_prints, start_taken, start_refused, start_no_git, start_looks_back]
 

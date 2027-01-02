@@ -24,6 +24,7 @@ from phases import ALSO, GUIDES, MOVED, OTHER_SERVER, TELL, toml  # noqa: E402
 
 COUNTS, SHOWS, DAY = "What counts now:", "What this repo shows:", "The day for the comment of the file: "
 SEVERAL, EMPTY = "This folder holds several repos: ", "This repo has no commit yet"
+GOES = "The file goes out "
 HAS, NONE, UNKNOWN = "This repo has a towpath.toml on its main branch", "This repo has no towpath.toml", "Whether this repo has a towpath.toml is not known"
 NEWER = "There is a newer Towpath: 1234567. Here is 7654321. To get it: towpath update"
 ASK = "irreversible, spending, decided, security, breaking, dependency"
@@ -148,7 +149,7 @@ def order():
     h.program("towpath", f"echo '{MOVED}'")
     h.on_server("https://forge.test/house/laundry.git")
     said = h.setup()
-    heads = [HAS, COUNTS, SHOWS, r"New since 2026-12-24:$", DAY + r"\d{4}-\d\d-\d\d$", ALSO, TELL, OTHER_SERVER]
+    heads = [HAS, COUNTS, SHOWS, GOES, r"New since 2026-12-24:$", DAY + r"\d{4}-\d\d-\d\d$", ALSO, TELL, OTHER_SERVER]
     assert len(said.blocks) == len(heads) and all(re.match(head, block[0]) for head, block in zip(heads, said.blocks)), said.text
     assert all(len(block) > 1 for block, head in zip(said.blocks, heads) if head.endswith((":", ":$"))), f"a heading with nothing below it: {said.text}"
 
@@ -156,8 +157,8 @@ def order():
 def nothing_more():
     """where there is nothing to say, the block is left out with its heading"""
     said = House("nothing-more").setup()
-    assert [block[0] for block in said.blocks[1:]] and len(said.blocks) == 4, said.text
-    assert said.case.startswith(NONE) and [block[0] for block in said.blocks[1:3]] == [COUNTS, SHOWS] and said.blocks[3][0].startswith(DAY), said.text
+    assert [block[0] for block in said.blocks[1:]] and len(said.blocks) == 5, said.text
+    assert said.case.startswith(NONE) and [block[0] for block in said.blocks[1:3]] == [COUNTS, SHOWS] and said.blocks[3][0].startswith(GOES) and said.blocks[4][0].startswith(DAY), said.text
 
 
 def changes_nothing():
@@ -340,6 +341,24 @@ def by_pull_request():
     count(none, 0, 2)
 
 
+def goes_out():
+    """the one way in which the file gets to the main branch of this repo: a pull request where the server has them and the work uses them, else a push, and without a server on this computer"""
+    def way(name, does, *said):
+        h = House(f"goes-{name}")
+        does(h)
+        rows = [line for block in h.setup().blocks for line in block if line.startswith(GOES)]
+        assert len(rows) == 1 and all(part in rows[0] for part in said), f"{name}: {rows}"
+    hub, straight = "git@github.com:house/laundry.git", lambda h: [h.put({}, f"Work {i}") for i in range(4)]   # with the first commit there are five
+    way("github", lambda h: h.on_server(hub), "by a pull request", "`gh`", "github.com/house/laundry")
+    way("github-pushed", lambda h: (straight(h), h.on_server(hub)), "by a push to the main branch", "without pull requests")
+    way("github-both", lambda h: (straight(h), h.put({}, "One more (#3)"), h.on_server(hub)), "by a pull request")
+    way("file-says", lambda h: (h.put({"towpath.toml": toml({"ship.way": "push"})}), h.on_server(hub)), "by a push to the main branch")
+    way("forgejo", lambda h: h.on_server("https://forge.test/house/laundry.git"), "by a pull request", "forgejo.py`")
+    way("stranger", lambda h: h.on_server("https://forge.test/house/laundry.git", known=None), "by a push to the main branch", "no program here has a login", "forge.test")
+    way("folder", lambda h: None, "by a push to the main branch")
+    way("no-server", lambda h: h.sh(h.project, "git branch -q -m main; git remote remove origin"), "on this computer", "no server")
+
+
 def releases():
     """the files of a release tool on the main branch by their names, and the newest tag. Without both it says so"""
     names = ["release-please-config.json", ".release-please-manifest.json", ".releaserc", ".releaserc.yml", "release.config.mjs", ".goreleaser.yml", ".goreleaser.yaml", "cliff.toml"]
@@ -412,6 +431,7 @@ def half_way():
         else:
             said.none(SHOWS, "towpath-settings")
     each([("here", "git branch towpath-settings", True), ("there", "git push -q origin HEAD:refs/heads/towpath-settings; git fetch -q", True),
+          ("at its end", "git branch towpath-settings; echo > towpath.toml; git add .; git commit -qm a; git push -q origin trunk; git branch -f towpath-settings", False),
           ("both", "git branch towpath-settings; git push -q origin towpath-settings; git fetch -q", True), ("similar", "git branch towpath-settings-old; git branch my-towpath-settings", False)], does)
 
 
@@ -597,7 +617,7 @@ def names_pages(phase):
     found = {(at / link).resolve() for link in re.findall(r"\]\((?!https?:)([^)#\s]+\.md)(?:#[^)]*)?\)", text)}
     found |= {GUIDES / path for path in re.findall(r"SKILLS_FOLDER/([\w/-]+\.md)", text)}
     found |= {at / name for name in re.findall(r"`([\w-]+\.md)`", text) if (at / name).exists()}
-    return {str(path.relative_to(GUIDES)) for path in found}
+    return {str(path.relative_to(GUIDES)) for path in found} - {f"towpath-{phase}/SKILL.md"}   # its own, for a helper that does a step of it
 
 
 def words():
@@ -617,7 +637,7 @@ def words_of_every_page():
 
 
 CHECKS = [order, nothing_more, changes_nothing, same_from_anywhere, refused, case, several, not_known, counts, counts_workspace,
-          by_pull_request, releases, places, openspec_and_i2c, half_way, shows_with_several, new_by_comment, new_by_age, new_with_several, the_day,
+          by_pull_request, goes_out, releases, places, openspec_and_i2c, half_way, shows_with_several, new_by_comment, new_by_age, new_with_several, the_day,
           pages, tell_settings, tell_tools, tools_hang, other_server, words, words_of_every_page]
 
 if __name__ == "__main__":

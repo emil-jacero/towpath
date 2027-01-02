@@ -35,7 +35,7 @@ In [a part of a larger work](parts.md) the plan waits for a yes at each of the f
 | `breaking` | what stops working for those who use it today, such as a command with a new name or a file that can no longer be read |
 | `dependency` | a library or an outside service that the project comes to depend on |
 
-- **A name that is not in `ask` is yours.** Decide, go on, and name the decision in the summary, with what else was possible. At `phases` and `gates`, what somebody who uses the result would notice is asked all the same, as the table says.
+- **A name that is not in `ask` is yours.** Decide, go on, and name the decision in the summary, with what else was possible. At `phases` and `gates`, what somebody who uses the result would notice is asked all the same, as the table says, and so is a contradiction between two things that the person said or approved.
 - **You decide, and you do not carry out what is not yours.** Leaving `spending` to you means that you may plan with a paid service. It gives you no account, no password and no permission that Claude Code does not have.
 - A choice that keeps to what was decided is no change of it. A plan that the person never approved is yours to correct.
 - At `design` and `full`, ask for the critical decision itself and for what only the person can know about it. The details around it are yours, such as how many, how long and at what hour.

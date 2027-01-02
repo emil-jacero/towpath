@@ -11,7 +11,7 @@ Only when `repo.py settings --phase ship` named this page.
 - At `autonomy = full`, the plan went to Plannotator before the work began. When it was only written in the chat, the person may not have seen it, and could stop nothing.
 - The work does not change `towpath.toml`, and `ship.shipped_by` is `agent`.
 
-When it holds: bring the work out as below, and send the summary afterwards with `message.py news`. Where `archive = ask`, the card of the end stands in it.
+When it holds: bring the work out as below, and send the summary afterwards with `message.py news`. Nobody answers then, so go on at once with "After the yes" in [after their answer](after-their-answer.md): the card of the end, the look at the real place, and closing the thread.
 
 ## When you bring it out
 
@@ -20,6 +20,8 @@ Only after the person said yes to this version, or at once where nobody has to l
 1. Note the version: `"SKILLS_FOLDER/towpath-guards/repo.py" note approved --thread <name> --kind <kind> <commit>`. Where nobody was asked, it is `note verified`. It lists every commit that goes out: when one stands there that the person did not hear of, ask.
 2. `"SKILLS_FOLDER/towpath-guards/repo.py" ship <number of the pull request>` merges it. With `ship.way = push`, `repo.py ship <commit>` pushes it.
 3. When it refuses, it says why. Put that right, or give the person the button with `message.py result` when it calls the act theirs. Nothing else brings the work out.
+
+Then go on with "Look at the real place" in [after their answer](after-their-answer.md).
 
 ## A release
 
