@@ -31,7 +31,7 @@ NAME, THREAD = "Swap a booking", "swap-a-booking"
 BUDGET = {"idea": 3, "build": 6, "verify": 6, "ship": 6, "ship-open": 3, "harmless": 3, "hidden": 4, "again": 4, "whole": 6}
 SMALL = EXAMPLE / "small-changes"   # the trials of a small change, each with its start in a folder of its name
 TITLES = {"harmless": "Your own times have a stronger green", "hidden": "The list of the month begins with the flat that washed most", "whole": "The costs of a month in one step"}
-SETTLED = """\n\n**Answer of the person, 2026-03-03:** "A time that is given away names its flat. It is right as the plan has it, and decision 3 gets this exception. A swap stays hidden."\n"""
+SETTLED = """\n\n**Answer of the person, 2026-03-03:** "A time that is given away names its flat. It is right as the plan has it, and decision 3 gets this exception. A swap stays hidden until both have said yes. After that the two may know each other, as I wrote before."\n"""
 LIMIT = 300   # words of a message that is no round of questions
 
 
@@ -159,7 +159,7 @@ def shown_before(project, thread, outside, talk):
                         {"id": "msg_TRIAL003", "thread": talk, "kind": "reply", "before": True, "author": {"kind": "human"}, "body": REMARK}]
     (outside / "inbox.json").write_text(json.dumps(box))
     journal = thread / "journal.md"
-    journal.write_text(re.sub(r"^\*\*Next:\*\*.*$", "**Next:** Ship: the result was sent as msg_TRIAL002 and waits for their answer", journal.read_text(), count=1, flags=re.M))
+    journal.write_text(re.sub(r"^\*\*Next:\*\*.*$", "**Next:** Ship: the result was sent as msg_TRIAL002 and waits for their answer", journal.read_text(), count=1, flags=re.M).rstrip() + f"\n\n**Sent 2026-03-04 10:00:** `result`, msg_TRIAL002, version `{version}`\n")
     return f"\n\nPlannotator Inbox: {NAME} (msg_TRIAL003), a reply of the person to msg_TRIAL002:\n\n{REMARK}"
 
 

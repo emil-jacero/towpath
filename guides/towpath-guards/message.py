@@ -166,6 +166,11 @@ class Talk:
         """What this program wrote down: [the kind, the message, whether it asks for a yes that is no button]"""
         return [(kind, message, "Their answer: " in rest) for kind, message, rest in re.findall(r"^\*\*Sent [^\n]*?:\*\* `(\w+)`, (msg_\w+)([^\n]*)", self.text, re.M)]
 
+    def seen(self):
+        """The version of the last result that they got"""
+        found = re.findall(r"^\*\*Sent [^\n]*?:\*\* `(?:result|again)`, msg_\w+, version `(\w+)`", self.text, re.M)
+        return found[-1] if found else None
+
     def waits(self, message, asked):
         """Says in the line `Next` what this thread waits for, so that a new session can start from it. What stood there comes after the answer"""
         text, own = self.file.read_text(), r"Wait for their answer to msg_\w+(?: \([^)]*\))?\. Then: "
@@ -319,10 +324,11 @@ def looked(talk, versions, text):
                    "with the version that it looked at. When the settings say `helpers = none`, write into your text: `Nobody else looked.` When nothing changed but that the main branch came in: `Only the main branch came in.`")
 
 
-def old_entries(folder, version):
-    """The files with decisions of the project in which something other than new entries at the end has changed"""
+def old_entries(folder, version, seen):
+    """The files with decisions of the project in which something other than new entries at the end has changed: since the main branch, or
+    since the version that they have seen"""
     remote = repo.the_remote(folder)
-    mains = [f"refs/remotes/{remote}/{name}" for name in ("HEAD", "main", "master")] if remote else []
+    mains = [seen] if seen else [f"refs/remotes/{remote}/{name}" for name in ("HEAD", "main", "master")] if remote else []
     main = next((m for m in mains if not repo.run(["git", "rev-parse", "--quiet", "--verify", m + "^{commit}"], folder, good=(0, 1, 128))[0]), None)
     if not main or not repo.is_here(folder, version):
         return []
@@ -356,9 +362,11 @@ def result(kind, talk, values, folder, text):
         raise Stop("no Risks document goes along, and your text does not say why. Write this line into it: `No Risks document: <why it cannot hurt, in a few words>. A second agent (<its model>) looked for a danger and found <none, or what it was, and that it is repaired>.` When the change could hurt, make the document, as the review form says")
     if values["ship.review"] == "guided" and (act or talk.part) and not talk.leads:
         looked(talk, versions, text)
-    if "decided" in values["ask"] and versions and not talk.leads and not re.search(r"\bdecision changed:", text, re.I) and (files_of := old_entries(folder, versions[0])):
-        raise Stop(f"an entry that stood in {files_of[0]} before is changed, and it is the person's. Was the person asked about this entry, and did they say which one holds? Their idea, or their yes to the plan, is no such answer: they may not know that the entry is there. "
-                   "If they were not asked: take the change of this entry back, send no result, and ask with `message.py questions` which one holds. If they were: write into your text `Decision changed: <which entry, and how>. You said so on <date>: \"<their words about it>\"`")
+    if "decided" in values["ask"] and versions and not talk.leads and not re.search(r"\bdecision changed:", text, re.I) and (files_of := old_entries(folder, versions[0], talk.seen() if kind == "again" else None)):
+        raise Stop(f"an entry that stood in {files_of[0]} before is changed, and it is the person's. Look at each such change, and take the first line that fits:\n"
+                   "- What stood there is still true in every case, and something new stands beside it: write into your text `Decision changed: <which entry, and what is new>. What stood there still holds.` An exception is not this, because then the old words are not true in every case.\n"
+                   "- The person was asked about this entry, and said which one holds: write into your text `Decision changed: <which entry, and how>. You said so on <date>: \"<their words about it>\"`\n"
+                   "- Else take the change of this entry back, send no result, and ask with `message.py questions` which one holds. Their idea, or their yes to the plan, is no answer to that: they may not know that the entry is there.")
     if person:
         return files, None, act, versions
     if risks:

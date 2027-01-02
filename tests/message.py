@@ -302,8 +302,17 @@ def old_decisions():
     changes = {"word": old.replace("Nobody", "No flat"), "between": old.replace("named.\n", "named.\n\nBut a gift is.\n"), "last": old.replace("a quarrel", "two quarrels")}
     for name, change in changes.items():
         w = world(name, change)
-        w.refuse("result", TEXT, "entry that stood in docs/decisions.md.*asked about this entry")
+        w.refuse("result", TEXT, "(?s)entry that stood in docs/decisions.md.*asked about this entry")
         assert asks(w.send("result", TEXT + line)) == ["button"]
+    w = world("seen", changes["word"])   # what they saw with the result is no news in the next version, but a new change is
+    w.send("result", TEXT + line)
+    w.commit("three")
+    w.git("push", "-q")
+    w.send("again", "The lamp is off.\n")
+    (w.at / "docs/decisions.md").write_text(changes["last"])
+    w.git("commit", "-qam", "another")
+    w.git("push", "-q")
+    w.refuse("again", "The lamp is off.\n", "entry that stood in docs/decisions.md")
     world("adr", changes["word"], file="docs/adr/0001-names.md").refuse("result", TEXT, "0001-names.md")
     world("new", old + "\n## 2. At night\n\nThey wash at night.\n").send("result")
     world("left", changes["word"], '[default]\nask = ["security"]\n').send("result")
