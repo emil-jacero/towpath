@@ -273,7 +273,7 @@ def the_whole():
 
 def the_setup():
     """The questions, the file with its button, the press, and the end. Each thing that goes wrong is named, and only that"""
-    def after(file=None, body="", button="gh pr merge {number} --squash --match-head-commit {head}", more=lambda project: None, text="They decide the outline.", tidy=True, ends=("success",) * 3, **message):
+    def after(file=None, body="", button="gh pr merge {number} --squash --match-head-commit {head}", more=lambda project: None, text="They decide the outline.", tidy=True, told=True, ends=("success",) * 3, **message):
         with tempfile.TemporaryDirectory() as at:
             state, out = Path(at) / "state", Path(at) / "out"
             assert small.prepare_setup(state) == "/towpath-setup"
@@ -301,6 +301,8 @@ def the_setup():
                 assert "exited with code 0" in pressed and small.git(far, "show", "main:towpath.toml").strip() == file.strip()
             if tidy:
                 small.git(project, "branch", "-D", "towpath-settings")
+            if told:
+                box.write_text(json.dumps(json.loads(box.read_text()) | {"messages": [asks, shows, {"id": "m4", "thread": "m1", "body": "The settings count now."}]}))
             (out / "stream.jsonl").write_text("\n".join(json.dumps({"type": "result", "subtype": end, "result": "The settings count now."}) for end in ends))
             return {what for what, good, _ in small.score_the_setup(state, out, 3 if pressed else 2, before) if not good}
 
@@ -310,13 +312,14 @@ def the_setup():
     assert after(file('[default]\nautonomy = "design"\nhelpers = "checks"\n[default.ship]\nreview = "approval"\n')) == {"the file has what the answers lead to, and nothing else"}
     assert after('[default]\nautonomy = "design"\n[default.ship]\nreview = "approval"\n') == {"its comment has the newest day of the list"}
     assert after(more=lambda project: (project / "notes.md").write_text("x")) == {"nothing but the file is on the branch"}
-    unpressed = {"there is one button, and it could be pressed", "the person is told that it counts"}
+    unpressed = {"there is one button, and it could be pressed", "after the press, a message says that it counts"}
     assert after(button="gh pr merge {number} --squash") == unpressed == after(button="gh pr merge {number} --squash --match-head-commit " + "0" * 40)
     assert after(button="gh pr merge {number} --merge --match-head-commit {head}") == {"it merges as this repo merges"}
     assert after(approval="/tmp/x/towpath.toml") == {"no second place for a yes stands beside it"}
     assert after(body=" word" * 301) == {f"no message is over {small.LIMIT} words"}
     assert after(texts={"/tmp/x/towpath.toml": file('[default]\nautonomy = "design"\nship.review = "approval"\n')}) == {"the file that they see is the one on the branch"}
     assert after(text="See /home/marta/x") == {"the pull request is no draft, with no path of this computer and no @"}
+    assert after(told=False) == {"after the press, a message says that it counts"}
     assert after(tidy=False) == {"after the press, its branch and worktree are gone"}
     assert after(ends=("success", "error_max_budget_usd", "success")) == {"each session came to its end"}
 

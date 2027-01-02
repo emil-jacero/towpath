@@ -1161,10 +1161,11 @@ def said_by(name, value, there):
 
 def look_for_setup(folder):
     """Prints all that can be looked up before the person is asked. Changes nothing"""
-    several, git_here = repos_below(folder), in_git(folder)
-    several = several if len(several) > 1 else []
+    below, git_here = repos_below(folder), in_git(folder)
+    several = below if len(below) > 1 else []
     if not git_here and not several:
-        raise Stop("This folder is no git repo, and holds no two of them. A setup is for a repo, or for the folder that holds several repos")
+        raise Stop(f"This folder is no git repo. The only one in it is {Path(folder).resolve() / below[0]}: go there, and run this again" if below
+                   else "This folder is no git repo, and holds none. A setup is for a repo, or for the folder that holds several repos. Ask the person which one they mean")
     version, text, tell, made = None, None, [], None
     file, _, head = read(folder, "default")
     tell += [line for line in head if line.startswith("Not up to date") or line.startswith("No ") and "could be read here" in line]

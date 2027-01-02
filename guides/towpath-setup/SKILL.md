@@ -133,7 +133,7 @@ Send it as [a message](#a-message) with the file, and end your turn. When they w
 ## 6. After the press
 
 1. Run `repo.py settings` again. It must print what they approved.
-2. Tell them that it counts. In threads that are open now, who reviews and who brings it out counts at once. The rest counts when the agent next opens the thread or begins a phase.
+2. Send them [a message](#a-message), and not only a line in the chat: the settings count now. In threads that are open, who reviews and who brings it out counts at once. The rest counts when the agent next opens the thread or begins a phase.
 3. Remove what you made: `git worktree remove <that worktree>`, and `git branch -D towpath-settings`.
 
 ## A message

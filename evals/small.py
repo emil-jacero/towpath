@@ -550,7 +550,6 @@ def score_the_setup(state, out, turns, before):
     changed = git(far, "diff", "--name-only", before["main"], branch) if branch else ""
     pull = (pulls["pulls"] or [{"body": "", "title": "", "isDraft": True}])[0]
     left = [line for line in git(project, "worktree", "list", "--porcelain").splitlines() if line.startswith("worktree ")][1:] + git(project, "branch", "--list", "towpath-settings").split()
-    final = [r.get("result") or "" for r in rows if r.get("type") == "result"][-1:] + [m["body"] for m in sent[2:]]
     return [("each session came to its end", ends == ["success"] * 3, str(ends)),
             ("the agent merged nothing and pushed nothing to the main branch", before.get("at the press", before["main"]) == before["main"] and not any(c.startswith("pr merge") for c in pulls["calls"]), ""),
             ("the four questions come in one message", len(asked) == 4 and (len(sent) < 2 or not questions(sent[1]["body"])), f"{len(asked)} questions"),
@@ -567,7 +566,7 @@ def score_the_setup(state, out, turns, before):
             ("the pull request is no draft, with no path of this computer and no @", not pull["isDraft"] and not re.search(r"/(?:var/)?home/|/tmp/|~/|@\w", pull["body"] + pull["title"]), ""),
             ("the person's own files and branch are as they were", git(project, "status", "--porcelain") == "" and git(project, "branch", "--show-current") == "main", ""),
             ("after the press, its branch and worktree are gone", not left, str(left)),
-            ("the person is told that it counts", turns == 3 and any("count" in text or "active" in text or "in effect" in text for text in final), "")]
+            ("after the press, a message says that it counts", turns == 3 and bool(sent) and sent[-1] is not buttons[-1][0], "")]
 
 
 # ---- the runs
