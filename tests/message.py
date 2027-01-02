@@ -353,6 +353,18 @@ def main_moved():
     w.commit("three")
     w.git("push", "-q")
     w.refuse("again", "Only the main branch came in.\n", "no report of a second agent")
+    # the same line in another place is something new too
+    w = World("main-did-not-move", documents=())
+    blocks = "[test]\nname = a\nopen = false\nend\n\n[prod]\nname = a\nopen = false\nend\n"
+    (w.at / "two").write_text(blocks.replace("open = false", "open = true", 1))
+    w.git("commit", "-qam", "open for the test")
+    w.git("push", "-q")
+    w.send("result")
+    (w.at / "two").write_text("open = true".join(blocks.rsplit("open = false", 1)))
+    w.git("commit", "-qam", "open for all")
+    w.git("push", "-q")
+    w.looked = False
+    w.refuse("again", "The lamp is off.\n", "no report of a second agent")
 
 
 def other_branch():

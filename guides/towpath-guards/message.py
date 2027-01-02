@@ -325,14 +325,12 @@ def main_of(folder):
 
 
 def only_main_came(folder, seen, version):
-    """Whether this work changes the same as in the version that they have seen, letter by letter, so that only the main branch is newer"""
+    """Whether the version is exactly what git makes of the one that they have seen and the main branch. Then this work has nothing new"""
     main = main_of(folder)
     if not main or not seen or not all(repo.is_here(folder, v) for v in (seen, version)):
         return False
-    both = [real_lines.Repo(folder, main, v) for v in (seen, version)]
-    said = [at.git("diff", "--binary", "--full-index", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", at.base, at.version) for at in both]
-    own = [re.sub(rb"(?m)^(@@ .*|index \w+\.\.\w+.*)$", b"", diff or b"") for diff in said]
-    return bool(own[0]) and own[0] == own[1]
+    code, made = repo.run(["git", "merge-tree", "--write-tree", seen, real_lines.Repo(folder, main, version).base], folder, good=(0, 1, 128, 129))   # 1: a conflict. An older git does not know it
+    return not code and made == repo.git(folder, "rev-parse", f"{version}^{{tree}}")
 
 
 def looked(talk, versions, text, folder, seen):
