@@ -106,8 +106,10 @@ def check(kind, text):
     asked = [(name, inside) for name, inside in blocks if name.startswith("question")]
     for name, inside in asked:
         check_question(name, inside)
-    if kind in ("plan", "result", "again") and any(name == "run" for name, _ in blocks):
-        raise Stop(f"the card for a looser setting stands in your text, and `{kind}` asks for a yes of its own. Then they would answer one and miss the other. Send the card alone first, with `news`")
+    if any(name == "run" for name, _ in blocks) and (kind in ("plan", "result", "again") or asked):
+        raise Stop("the card for a looser setting stands beside another place for an answer. Then they would answer one and miss the other. Send the card alone first, with `news`")
+    if kind in ("result", "again") and asked:
+        raise Stop("a question stands beside the yes to the result, and then nobody knows what their answer means. Send it alone first, with `questions`, and send the result when it is settled. The card of the end comes after their yes")
     if kind == "plan" and asked:
         raise Stop("a question stands beside Approve on the plan, and then nobody knows what their yes means. Send it alone first, with `questions`, and send the plan when it is settled")
     words = len(BLOCK.sub("", text).split())
@@ -143,7 +145,7 @@ class Talk:
             if not self.id:
                 raise Stop(f"the head of {self.main}/journal.md names no conversation, and the parts ask there")
         branch = [re.search(r"\*\*Branch:\*\*[ \t]*`?([^\s`,·]+)", text) for text in ([beside.read_text()] if beside.exists() else []) + [self.head]]
-        self.branch = next((found[1] for found in branch if found), None)
+        self.branch = next((found[1] for found in branch if found and found[1] != "none"), None)
         kept = thread.at / "parts.json"
         self.leads = kept.exists() and bool(json.loads(kept.read_text()).get("parts"))
 
@@ -261,7 +263,7 @@ def last_act(talk, values, folder):
     back = "The way back is one more commit that undoes it."
     inside = repo.in_git(folder)
     remote, named = inside and repo.the_remote(folder), archive.pulls_of(talk.head)
-    if not named and (not remote or (talk.field("Pull request") or "").lower().startswith(NOTHING)):
+    if not named and (not remote or (talk.field("Pull request") or "").strip("`").lower().startswith(NOTHING)):
         return [talk.version(folder)] if inside and talk.branch else [], ""
     if values["ship.way"] == "push":
         version, (main, now) = talk.version(folder), repo.server(folder, remote)
@@ -301,7 +303,7 @@ Why: it does what the plan says. What is known against it, and what was not chec
 :::"""
 
 
-def result(kind, talk, values, folder, asked):
+def result(kind, talk, values, folder, text):
     """What goes along with a result: the files, the one that gets Approve, what stands below the text, and the versions"""
     person, laid = values["ship.shipped_by"] == "person" and not talk.part, []
     if talk.leads:
@@ -319,8 +321,8 @@ def result(kind, talk, values, folder, asked):
         raise Stop(f"{old[0][1].name} shows the code of {old[0][2][0]}, and {versions[0][:12] if versions else 'nothing'} would go out. Run real_lines.py again for this version. When line numbers moved, correct the draft first")
     files = [str(file) for _, file, _ in fits]
     risks = next((str(file) for name, file, _ in fits if name == "Risks"), None)
-    if asked and (person or risks or talk.part):
-        raise Stop("a question stands beside the yes to the result, and then nobody knows what their answer means. Send it alone first, with `questions`, and send the result when it is settled")
+    if kind == "result" and not risks and (act or talk.part) and not talk.leads and values["ship.review"] == "guided" and not re.search(r"\bno risks\b", text, re.I):
+        raise Stop("no Risks document goes along, and your text does not say why. Write this line into it: `No Risks document: <why it cannot hurt, in a few words>. A second agent (<its model>) looked for a danger and found <none, or what it was, and that it is repaired>.` When the change could hurt, make the document, as the review form says")
     if person:
         return files, None, act, versions
     if risks:
@@ -328,9 +330,9 @@ def result(kind, talk, values, folder, asked):
     if talk.part:
         return files, None, RIGHT.format(of=f" of part {talk.part}", what=f"It is version {versions[0][:12]}. Nothing goes out by your yes: all parts go out together, after a check of the whole."), versions
     if not act and not talk.leads:
-        return files, None, "" if asked else RIGHT.format(of="", what=f"{which} is ready. Nothing goes out by your yes: the work stays where it is."), versions
+        return files, None, RIGHT.format(of="", what=f"{which} is ready. Nothing goes out by your yes: the work stays where it is."), versions
     ask = ASK.format(what=f"{'The whole' if talk.leads else which} is ready, and I bring it out when you say so." + (" A button for the rest comes after that." if talk.leads and act else ""), why="it does what the plan says. What is known against it, and what was not checked, stands above.")
-    return files, None, "" if asked else ask, versions
+    return files, None, ask, versions
 
 
 # ---- out it goes
@@ -359,7 +361,7 @@ def send(fields):
     except Stop as e:
         if "supersedes" not in fields or "supersede" not in str(e):
             raise
-        print("The place for a yes in your message before could not be taken back, because they have begun to answer it. Say in the next message that this one counts")   # a pick of theirs is never thrown away
+        print("The place for a yes in your message before was not taken back, because they picked something there. When no answer to it has come, say in the next message that this one counts")   # a pick of theirs is never thrown away
         return send({k: v for k, v in fields.items() if k != "supersedes"} | {"idempotency_key": fields["idempotency_key"] + "-b"})
     try:
         said = json.loads(said)
@@ -451,7 +453,7 @@ def main(words):
         change = other and values["build.openspec"] == "approve"   # the person wants to say yes to each, however far the agent goes by itself
         files, approve = [str(plan)], str(plan) if values["autonomy"] != "full" or talk.part or change else None   # at `full` nobody waits for a yes, but for the plan of a part
     elif kind in ("result", "again"):
-        files, approve, below, versions = result(kind, talk, values, folder, asked)
+        files, approve, below, versions = result(kind, talk, values, folder, text)
     files += [str(f) for f in more if str(f) not in files]
     if not talk.id and not talk.name:
         raise Stop(f"the head of {talk.file} has no `**Name:**`, and the conversation begins with it")
@@ -465,8 +467,8 @@ def main(words):
     body = f"{text}\n\n{below}".strip() + "\n"
     fields = {"body": body} | ({"reply_to": talk.id} if talk.id else {"subject": talk.name, "project_path": str(repo.main_folder(folder))}) | ({"attachments": files} if files else {}) | ({"approval": approve} if approve else {})
     before = talk.sent()
-    if kind in ("result", "again") and not approve and (old := [(message, yes) for what, message, yes in before if what in ("result", "again")]) and old[-1][1]:
-        fields["supersedes"] = [old[-1][0]]   # one place for the yes: the one for the version before goes. Approve on the same file gives way by itself
+    if kind in ("result", "again") and (old := [(message, yes) for what, message, yes in before if what in ("result", "again")]) and old[-1][1]:
+        fields["supersedes"] = [old[-1][0]]   # one place for the yes: the one for the version before goes
     hand = re.search(r"^:::(run|action)\b", text, re.M)
     yes = f"Approve on {Path(approve).name}" if approve else "the button" if ":::run" in below or hand and hand[1] == "run" else "a question" if asked or below else "what they do by hand" if hand else "none, it asks for nothing"
     if show:

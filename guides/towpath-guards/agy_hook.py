@@ -22,8 +22,8 @@ PROGRAMS = ("repo.py", "parts.py", "archive.py", "forgejo.py", "message.py", "re
 # agy judges each command of a line by itself, so it would ask the person about the one that stands before the pipe
 PIPED = re.compile(r"(?<!\|)\|&?\s*plannotator\s+inbox\s+call\b")
 QUOTED = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*\"""")
-BY_TOOL = ("Towpath stopped this: agy would ask the person about this line before your message reaches them. Use the tool of the server plannotator-inbox, such as "
-           "send_message. Or write its fields as JSON into a file, and run `plannotator inbox call <action> --file <that file>` as a command of its own.")
+BY_TOOL = ("Towpath stopped this: agy would ask the person about this line before your message reaches them. Send it with message.py, as the message form says, or use the tool of the server "
+           "plannotator-inbox, such as send_message. Or write its fields as JSON into a file, and run `plannotator inbox call <action> --file <that file>` as a command of its own.")
 CHANGES = ("push_files", "create_or_update_file", "delete_file", "create_release")   # tools of a server of GitHub
 
 

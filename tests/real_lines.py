@@ -357,6 +357,10 @@ def typed_code():
         block = f"{fence}\nwash = 999\n{re.match('[`~]+', fence)[0]}"
         for draft in (risks(danger(), danger(proof=f"**Proof:** a test.\n\n{block}")), risks(danger()) + f"\n{block}\n"):
             h.refuse(draft, "no code is typed")
+    for block in (f"{MAP}\n```py\nwash = 999\n```", f"{MAP}\n\n```mermaid\nwash = 999\n```", f"{MAP}\n\n    wash = 999", f"{MAP}\n\n\twash = 999", f"{MAP}\n\n> ```py\n> wash = 999\n> ```", f"{MAP}\n\n- ```py\n  wash = 999\n  ```",
+                  f"{MAP}\n\n1. ```\n   wash = 999\n   ```", f"{MAP}\n\n<pre><code>wash = 999</code></pre>"):
+        h.refuse(risks(danger()).replace(MAP, block), "no code is typed")
+    h.write(risks(danger()).replace(MAP, MAP + "\n\n- One thing\n  goes on here, with `wash`.\n    And here."))
 
 
 def no_lines():
@@ -418,6 +422,17 @@ def numbers_moved():
     other = h.commit({"washer.py": "import lamp\n" + AFTER.replace("limit(flat)", "limit(house)")})
     code, said, document = h.run(draft.replace("4-7", "5-8"), h.at, h.base, other)
     assert code == 0 and "shows other code than in the last round" in said and "limit(house)" in document.read_text(), said
+    both = risks(danger(mark="{{washer.py:1-2}}"), danger("Another", mark="{{washer.py:3-4}}"))   # the new place of the first is the old one of the second
+    h = House("numbers-moved-on")
+    h.write(both)
+    later = h.commit({"washer.py": "import lamp\nimport door\n" + AFTER})
+    code, said, _ = h.run(both, h.at, h.base, later)
+    assert code and "stand at 5-6 now" in said, said
+    half = both.replace("3-4", "5-6")
+    code, said, _ = h.run(half, h.at, h.base, later)
+    assert code and "stand at 3-4 now" in said, said
+    code, said, document = h.run(half.replace("1-2", "3-4"), h.at, h.base, later)
+    assert code == 0 and "other code" not in said, said
 
 
 CHECKS = [typed_code, no_lines, maps, last_line, since_the_fork, numbers_moved, version, letters, fences, counting, changed, removed, own_settings, several, not_there, no_commit, nothing_changed, strange_marks, five, proof, how_it_works]

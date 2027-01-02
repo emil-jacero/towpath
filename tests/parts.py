@@ -2046,7 +2046,7 @@ def rows_leave():
 
 MESSAGE = PROGRAM.parent / "message.py"
 AGENT = '[default.ship]\nshipped_by = "agent"\n'
-WORDS = "The greeting is there in two languages, för alla.\n\n- **Not checked:** the third one.\n"
+WORDS = "The greeting is there in two languages, för alla.\n\n- **Not checked:** the third one.\n- No Risks document: nobody can get hurt.\n"
 ASK = """:::question
 Which language comes first?
 
@@ -3769,7 +3769,7 @@ def agy_rules():
     files = lambda: {str(f): f.read_bytes() for top in (".gemini", ".towpath", ".claude") for f in (t.home / top).rglob("*") if f.is_file()}
     before = files()
     ours = at.with_name("message.py")   # it takes more words, as the call of the Inbox does
-    wanted = ("plannotator inbox status", "plannotator inbox antigravity", f"{at} --waiting", f"python3 {at} --waiting", str(ours), f"python3 {ours}")
+    wanted = ("plannotator inbox status", "plannotator inbox antigravity", f"{at} --waiting", f"python3 {at} --waiting", str(ours), f"python3 {ours}", f'"{ours}"', f'python3 "{ours}"')
     for name, more in (("in a plain session", {}), ("where git has variables already", {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "x.y", "GIT_CONFIG_VALUE_0": "z"})):
         done = towpath(t, "--settings", "antigravity", more=more)
         must(f"rules, {name}: one line", done.returncode == 0 and len(done.stdout.splitlines()) == 1 and not done.stderr, (done.returncode, done.stdout, done.stderr))

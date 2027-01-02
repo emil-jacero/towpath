@@ -347,10 +347,12 @@ def the_inbox(c):
     assert got == [BY_ITSELF] * 6, got
     for folder in (f"{c.at}/.gemini/config/skills/towpath-guards", PROGRAM.parent):
         ours = f"{folder}/message.py"
-        good = [f"{ours} result --thread swap {c.at}/a.md", f"{hook}python3 {ours} plan --thread swap --plan {c.at}/b.md --file x.png --show a.md", f"{ours} news a.md --thread swap"]
+        good = [f"{ours} result --thread swap {c.at}/a.md", f"{hook}python3 {ours} plan --thread swap --plan {c.at}/b.md --file x.png --show a.md", f"{ours} news a.md --thread swap",
+                f'"{ours}" result --thread swap "{c.at}/my words.md"', f"python3 '{ours}' news --thread=swap --file 'x.png' a.md"]
         got = dict(zip(good, c.questions(4, *map(about, good))))
         assert not (wrong := [line for line, is_ in got.items() if is_ != BY_ITSELF]), wrong
-        bad = [f"{ours} news --thread swap a.md; rm x", f"{ours} news --thread swap a.md\nrm x", f"{ours} news --thread swap $(rm x)", f"{ours} news --thread swap 'a.md' rm", f"{ours} --help", f"{ours} ship --thread swap a.md", f"{ours} news --thread swap a.md > /x",
+        bad = [f"{ours} news --thread swap a.md; rm x", f"{ours} news --thread swap a.md\nrm x", f"{ours} news --thread swap $(rm x)", f"{ours} news --thread swap 'a.md' rm", f"{ours} --help", f"{ours} ship --thread swap a.md", f'"{ours}" news --thread swap "$(rm x)"', f'"{ours}" news --thread swap "`rm x`"', f'"{ours}" news --thread swap "a.md', f"{ours} news --thread swap a.md b.md", f"{ours} news --thread",
+               f"{ours} news --thread swap a.md --other", f"{ours} news --thread swap a.md & rm x", f"{ours} news --thread swap $HOME/a.md", f"python3 python3 {ours} news a.md", f"{ours} news --thread swap a.md > /x",
                f"{c.at}/message.py news --thread swap a.md", f"message.py news --thread swap a.md", f"X=1 {ours} news --thread swap a.md", f"{folder}/real_lines.py news --thread swap a.md"]
         got = dict(zip(bad, c.questions(5, *map(about, bad))))
         assert not (wrong := [line for line, is_ in got.items() if is_ != BY_CALLER]), wrong

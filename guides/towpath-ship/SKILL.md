@@ -28,7 +28,7 @@ Open the thread as [the journal form](../towpath-forms/journal.md) says: $ARGUME
 This is part of the result, so that the person sees it and it goes out with the rest.
 
 - **Decisions** that a later thread needs, at their level and with the reason. Leave out what only mattered for this work. A small change mostly has none: write one only when a later thread would do harm without it.
-- **An entry that the project has already is the person's.** When the work goes against one, do not change it here: that is a contradiction, and [step 1](#1-does-a-known-fault-break-the-plan) says what to do.
+- **An entry that the project has already is the person's.** When the work goes against one, do not change it here: that is a contradiction, and [step 1](#1-does-a-known-fault-break-the-plan) says what to do. When they have said which one holds, or the plan that they approved says so, change the entry to that.
 - **Words** that got a fixed meaning.
 - **How to start and try the project,** when that changed or was hard to find out.
 - **Open points** from `findings.md` that are about the project, where the project keeps such things.
@@ -51,7 +51,7 @@ Go through "what is left" in `reports/verify.md`, and through `findings.md`. Hol
 | is a contradiction: two things that the person said or approved, or the work and an entry in the decisions of the project, and nobody asked them which one holds | Send no result. Ask which one holds, with `message.py questions`, and stop until they answer. Do not choose yourself, also when one seems newer or more exact |
 | breaks nothing in the plan | Name it in the summary |
 
-**A result with a fault that breaks the plan never goes out with a button,** also when the summary names it. They approved the plan, and would get something else. The same holds for a contradiction. Only where `decided` is not in `ask` you choose, and the summary says what.
+**A result with a fault that breaks the plan never goes out with a button,** also when the summary names it. They approved the plan, and would get something else. The same holds for a contradiction. You choose only where `decided` is not in `ask`, and at `autonomy = design` in a detail of the plan. Then the summary says what.
 
 ### 2. Push the version that would go out
 
@@ -133,7 +133,7 @@ Archive this thread when the work is done?
 ````
 
 - **Exactly these two choices.** `archive.py` knows the card by them, and reads their press itself.
-- **With no yes to give,** as with `review = automated` or when nothing goes out, the card stands in the summary.
+- **With no yes to give,** as with `review = automated`, the card stands in the summary, which goes as `news`.
 - **When they write something after the press that asks for work,** that press does not count any more. Send the card again after their next yes, or with your next summary when there is no yes to give. The newest card counts.
 - **A main thread of a large work** asks once, after the yes to the whole.
 - **A thread that was merged and left alone,** most often because they merged it by hand, gets no card. `archive.py --waiting` wakes its agent with words in its conversation: finish what is left, close the thread, and run `archive.py` as it says. Their merge is their yes, to archiving too; a "Keep" that they pressed before still holds.

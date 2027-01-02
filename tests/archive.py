@@ -845,6 +845,11 @@ def still_waits(h):
     h.agent("Good.")
     waits("the verdict was on the later one of two")
     h.says("", got | {"attachment_verdict": {"attachment_id": "att_3", "verdict": "approved"}}, questions=0)
+    h.agent("The result.", file("att_5", "/p/risks.md"), questions=1)
+    waits("the last one has no verdict")
+    last = json.loads((h.at / "inbox.json").read_text())["messages"][-1]["id"]
+    h.agent("The new version, which asks in another way.", {"supersedes": [last]}, questions=0)
+    h.says("It is right.", got)
     h.agent("Done.")
     code, out = h.end(*YES)
     assert not code and h.state() == "archived", out

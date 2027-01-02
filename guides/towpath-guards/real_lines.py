@@ -135,7 +135,7 @@ def shown(mark, repos):
 
 
 def pieces(draft):
-    """The draft line by line: [the line, whether it lies in a block of code]"""
+    """The draft line by line: [the line, whether it lies in a block of code: "begins" in its first line]"""
     fence = None
     for row in draft.split("\n"):
         opens = re.match(r" {0,3}(`{3,}|~{3,})(.*)$", row)
@@ -145,7 +145,7 @@ def pieces(draft):
                 fence = None
         elif opens and not ("`" in opens[1] and "`" in opens[2]):
             fence = opens[1]
-            yield row, True
+            yield row, "begins"
         else:
             yield row, False
 
@@ -153,6 +153,9 @@ def pieces(draft):
 def map_of(text):
     found = re.search(r"^```mermaid\n(.*?)^```", text, re.S | re.M)
     return found and found[1].strip()
+
+
+TYPED = r"[ \t>*+\-\d.]*(`{3,}|~{3,})|.*<(pre|code)\b"   # a block in a quote or in a list, and one of HTML
 
 
 def look(draft):
@@ -183,19 +186,26 @@ def look(draft):
     for name, rows in dangers:
         own = "\n".join(row for row in rows if "{{" not in row)
         proof = re.search(r"\*\*Proof:\*\*[ \t]*\n?[ \t]*(\S[^\n]*)", own, re.I)
-        if not (proof and not re.fullmatch(r"\W*(none|no|nothing|n/a|missing)?\W*", proof[1], re.I) or re.search(r"(?:^|[.:]\W*)No test\b", own, re.M)):
+        if not (proof and not re.fullmatch(r"\W*(no|nothing|n/a|missing)?\W*|\W*none\b.*", proof[1], re.I) or re.search(r"(?:^|[^\w\s,]\W*)No test\b", own, re.M)):
             raise Stop(f"the danger \"{name}\" has no proof. Write `**Proof:**` with the test that would fail, or `No test` and how you tried it")
         if not any(row.strip().startswith("{{") for row in rows):
             raise Stop(f"the danger \"{name}\" shows no code. Write {FORM} below its proof")
 
 
-def write(draft, repos):
-    look(draft)
-    out, inside = [], False
+def no_typed_code(draft):
+    above, maps = "", 0
     for row, code in pieces(draft):
-        if code and not inside and not re.fullmatch(r" {0,3}`{3,}mermaid[ \t]*", row) and "{{" not in row:
-            raise Stop(f"{row.strip()}: a block of code begins here, and no code is typed. Take it away, and write {FORM} where it stood")
-        inside = code
+        maps += code == "begins" and bool(re.fullmatch(r"```mermaid[ \t]*", row))
+        if "{{" not in row and (code == "begins" and not (maps == 1 and row.startswith("```mermaid")) or not code and (re.match(TYPED, row, re.I) or not above and re.match(r" {4}|\t", row))):
+            raise Stop(f"{row.strip()}: a block of code begins here, and no code is typed. Take it away, and write {FORM} where it stood. A line of text begins at the left edge, and the map is the only other block")
+        above = row.strip()
+
+
+def write(draft, repos):
+    no_typed_code(draft)   # first, because a block in a list can hide what stands below it
+    look(draft)
+    out = []
+    for row, code in pieces(draft):
         if "{{" not in row and "}}" not in row:
             out.append(row)
         elif code:
@@ -239,7 +249,7 @@ def marks_of(draft):
 def moved(before, draft, repos):
     """A mark that stood in the last round has the same numbers, and other lines may stand there by now. Then the sentence above it speaks
     of something else. Where the old lines stand elsewhere, their new numbers are said, and nothing is written"""
-    notes = []
+    notes, places = [], {(path, int(first), int(last or first)) for path, first, last, _ in (MARK.fullmatch(m).groups() for m in marks_of(draft))}
     for mark in dict.fromkeys(m for m in marks_of(draft) if m in before.get("marks", [])):
         path, first, last, how = MARK.fullmatch(mark).groups()
         name, _, inside = path.partition("/")
@@ -252,6 +262,8 @@ def moved(before, draft, repos):
         if not any(row.strip() for row in was) or now[first - 1:last] == was:
             continue
         there = [i + 1 for i in range(len(now) - len(was) + 1) if now[i:i + len(was)] == was]
+        if len(there) == 1 and (path, there[0], there[0] + len(was) - 1) in places:
+            continue   # the numbers are corrected already, and what stood above now has the old ones of this
         if len(there) == 1:
             raise Stop(f"{mark}: these lines stand at {there[0]}-{there[0] + len(was) - 1} now, because others came above them. Correct the numbers in the draft")
         notes.append(f"{mark} shows other code than in the last round. Read whether your sentences above it are still true, and whether the numbers are right")

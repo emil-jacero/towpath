@@ -39,7 +39,7 @@ It stays on.
 TOP = None
 NAME, THREAD = "Wash at night", "wash-at-night"
 TALK, OTHER = "msg_01TALK", "msg_01OTHER"   # the conversation of this thread, and that of another one
-TEXT = 'The machines wash at night now, für alla in the house.\n\n- **What breaks:** nothing — the old "quiet" list still works.\n- **Not checked:** the lamp in the cellar.\n'
+TEXT = 'The machines wash at night now, für alla in the house.\n\n- **What breaks:** nothing — the old "quiet" list still works.\n- **Not checked:** the lamp in the cellar.\n- No Risks document: nobody can get hurt.\n'
 AGENT = '[default.ship]\nshipped_by = "agent"\n'
 PUSH = '[default.ship]\nway = "push"\n'
 QUESTION = """:::question
@@ -247,10 +247,17 @@ def agent_ships():
     assert asks(m) == [f"Approve on {w.document('Risks').name}"], asks(m)
     for i, titles in enumerate((("How it works",), ())):
         w = World(f"agent-ships-{i}", AGENT, documents=titles)
-        m = w.send("result", TEXT + "\n" + OUT)
+        m = w.send("result")
         assert asks(m) == ["question"] and len(files(m)) == len(titles), (asks(m), files(m))
-        code, said = w.run("result", TEXT)   # the text asks nothing. Then the program asks, or it does not go out
-        assert code and re.search("question", said, re.I) and len(w.sent()) == 1 or len(w.sent()) == 2 and asks(w.sent()[1]) == ["question"], f"a result went out that asks for nothing: {said}"
+        w.refuse("result", TEXT + "\n" + OUT, "Send it alone first")
+
+
+def no_risks():
+    """a result without Risks says why there is none, where a review is wanted and something would go out"""
+    bare = TEXT.replace("- No Risks document: nobody can get hurt.\n", "")
+    World("no-risks", documents=()).refuse("result", bare, "No Risks document: <why it cannot hurt")
+    assert World("no-risks-made").send("result", bare)
+    assert World("no-risks-approval", '[default.ship]\nreview = "approval"\n', documents=()).send("result", bare)
 
 
 def one_place():
@@ -476,6 +483,8 @@ def nothing_goes_out():
     w.head_of_journal(" · **Messages:**", " · **Pull request:** nothing to bring out · **Messages:**")
     m = w.send("result")
     assert asks(m) == ["question"] and "Nothing goes out by your yes" in m["body"], m["body"]
+    w.head_of_journal("nothing to bring out", "`nothing to bring out`")
+    assert w.run("result", TEXT, "--show")[0] == 0, "in the marks of the form it is not understood"
     w = World("no-server", PUSH, pull=False, documents=("Risks",))
     w.git("remote", "remove", "origin")
     m = w.send("result")
@@ -532,6 +541,13 @@ def one_yes_left():
         m = w.send("again", f"The lamp is off, {name}.\n")
         assert asks(m) == ["question"] and m.get("supersedes") == [first["id"]], (asks(m), m.get("supersedes"))
         first = m
+    w = World("one-yes-left-danger", AGENT, documents=())   # first a question, then a danger was found and Risks came
+    first = w.send("result")
+    w.commit("three")
+    w.git("push", "-q")
+    w.write("Risks")
+    m = w.send("again")
+    assert asks(m) == [f"Approve on {w.document('Risks').name}"] and m.get("supersedes") == [first["id"]], (asks(m), m.get("supersedes"))
     w = World("one-yes-left-button")
     w.send("result")
     w.commit("three")
@@ -558,6 +574,8 @@ def cards():
         assert code == 0 and asks(w.sent()[-1]) == ["button"] and "so go on" not in said and "end your turn" in said, said
         for kind in ("plan", "result", "again"):
             w.refuse(kind, TEXT + "\n" + card, "Send the card alone")
+        for kind in ("questions", "news"):
+            w.refuse(kind, QUESTION + "\n" + card, "Send the card alone")
     w.refuse("plan", TEXT + "\n" + QUESTION, "Send it alone first")
     code, said = w.run("news", TEXT + "\n:::action\nSign in at the forge\nOnly you can.\n:::\n")
     assert code == 0 and "so go on" not in said, said
@@ -642,7 +660,7 @@ def no_plannotator():
     assert w.run("result", TEXT, "--show")[0] == 0
 
 
-CHECKS = [own_branch, nothing_goes_out, at_full, once_more, one_yes_left, journal_meanwhile, cards, kinds, no_documents, pull_requests, end_of_thread, by_hand, several_picks, no_plannotator, plan, result, fewer, agent_ships, one_place, own_thread, by_push, again, questions, news, first_message, more_files, show,
+CHECKS = [own_branch, no_risks, nothing_goes_out, at_full, once_more, one_yes_left, journal_meanwhile, cards, kinds, no_documents, pull_requests, end_of_thread, by_hand, several_picks, no_plannotator, plan, result, fewer, agent_ships, one_place, own_thread, by_push, again, questions, news, first_message, more_files, show,
           too_long, bad_questions, not_pushed, old_documents, moved, own_button, no_pull_request, nothing_there, inbox_refuses]
 
 if __name__ == "__main__":

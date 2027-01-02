@@ -133,7 +133,7 @@ Keep its report as `evidence/second-look.md`. Then:
 | The change itself has a fault | Repair it as Verify does, and begin again at step 1 with the new version |
 | You think that it is wrong | Leave it, and say so in the summary with your reason |
 
-After a correction the same agent looks once more, and only at that. When it cannot be asked again, start a new one with the same words and the line `- Look only at: <what was corrected>`. Where the settings say `helpers = none`, there is no second agent, and the summary says that nobody else looked.
+After a correction the same agent looks once more, and only at that: give it the new version. When it cannot be asked again, start a new one with the same words and the line `- Look only at: <what was corrected>`. Where the settings say `helpers = none`, there is no second agent, and the summary says that nobody else looked.
 
 **Done** when the documents that are needed stand in `review/`, and the second agent found nothing more that is serious. `message.py result` sends them: never send them yourself.
 

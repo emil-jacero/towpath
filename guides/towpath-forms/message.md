@@ -11,7 +11,7 @@ Write it into a file in the thread folder.
 - Plain words. Name things by what they do, not by their name in the code.
 - **Say what is not done, not checked or went wrong** as plainly as what works.
 - What can be seen gets a picture, as a file beside the message. What has a shape, such as a flow, gets a small drawing.
-- **The first message of a thread** also says how far you go by yourself: the values of `autonomy` and `ask`, what they mean in a few words, and who set them (`towpath.toml`, this thread, or the default). When something waits for a press of the person, the card that `repo.py settings --thread <name>` prints stands in it [as it is](autonomy.md).
+- **The first message of a thread** also says how far you go by yourself: the values of `autonomy` and `ask`, what they mean in a few words, and who set them (`towpath.toml`, this thread, or the default). When something waits for a press of the person, [the card for it](autonomy.md) goes before it, alone.
 - When the head of the journal names a line of `towpath.toml` that was not understood, the next message says which one, and what counts instead.
 
 ## 2. Send it
@@ -32,7 +32,7 @@ Write it into a file in the thread folder.
 - **When it refuses, nothing was sent.** It says what to put right. Do that, and run it again.
 - `--show` prints the message and sends nothing. `--file <path>` sends one more file, such as a picture. `--kind <name>` is the kind of work, where the settings list some and `plan.md` does not name it.
 - **A part of a larger work** and its main thread use the same command. [The form for the parts](parts.md#where-you-ask) says what the program does otherwise there.
-- **The card for a looser setting** goes alone, with `news`. Never in a message that asks for another yes.
+- **The card for a looser setting** goes alone, with `news`. Never in a message that asks for something else too.
 - **No thread folder yet,** a tag, or an act that no command can do: [by hand](by-hand.md).
 
 Afterwards the chat gets one line that says what went to the Inbox, and no copy.
