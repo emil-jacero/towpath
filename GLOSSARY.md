@@ -45,8 +45,12 @@ _Avoid_: Checkpoint, approval step
 How far the agent goes by itself, from the idea to the checked result. It has four steps: `phases`, `gates`, `design` and `full`. Who reviews and who ships is not part of it.
 _Avoid_: Mode, level
 
-**Guided review**:
-The changes of a result, ordered into chapters that lead the person to the risk first. It asks for a verdict. A large change has up to three: the code review, the test review and the docs review.
+**Risks**:
+The document of a result that the person judges by. It names the few places where a fault would hurt, five at most, each with its code and its proof. A change that could not hurt has none.
+_Avoid_: Guided review, code review
+
+**How it works**:
+The document that explains what a result brings that is new. It follows one real case through the change, and asks for nothing.
 _Avoid_: Walkthrough, tour
 
 **Critical decision**:

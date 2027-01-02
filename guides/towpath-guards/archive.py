@@ -230,9 +230,10 @@ def has_comments(id):
 
 
 def waiting_files(messages):
-    """Where in the thread a file stands that waits for the person's yes, as the Inbox counts it: it has no verdict, and no newer version was sent"""
+    """Where in the thread a file stands that waits for the person's yes, as the Inbox counts it: it has no verdict, no newer version was sent, and no newer message took it back"""
     return [i for i, m in enumerate(messages) if m["author"]["kind"] == "agent" for f in m.get("attachments") or [] if f.get("needs_approval")
-            and not any((x.get("attachment_verdict") or {}).get("attachment_id") == f["id"] or x["author"]["kind"] == "agent" and any(a.get("needs_approval") and a.get("path") == f.get("path") for a in x.get("attachments") or []) for x in messages[i + 1:])]
+            and not any((x.get("attachment_verdict") or {}).get("attachment_id") == f["id"] or x["author"]["kind"] == "agent" and any(a.get("needs_approval") and a.get("path") == f.get("path") for a in x.get("attachments") or [])
+                       or m["id"] in (x.get("supersedes") or []) for x in messages[i + 1:])]
 
 
 class Conversation:

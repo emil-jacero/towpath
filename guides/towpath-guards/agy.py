@@ -42,6 +42,34 @@ LOOKS = {f"{first}{shlex.quote(str(folder / 'archive.py'))} --waiting" for folde
 # A call of the Inbox and nothing else: its words come in one pair of quotes, or from a file with a plain name
 TO_INBOX = re.compile(r"plannotator inbox (status|antigravity|call [a-z_]+( - < [\w./-]+| --file [\w./-]+| '[^']*')?)", re.ASCII)
 
+# message.py of this installation, which writes into the same conversation. Its words are plain too, so nothing else comes with it
+MESSAGE = {str(folder / "message.py") for folder in (Path.home() / ".gemini/config/skills/towpath-guards", Path(__file__).resolve().parent)}
+
+
+def sends(line):
+    """Whether this is message.py and nothing else. A word can stand in quotes, as the guides write it, and no sign is there that a shell reads"""
+    if not re.fullmatch(r"""[\w./=\- "']+""", line):
+        return False
+    try:
+        words = shlex.split(line)
+    except ValueError:   # a quote without its end
+        return False
+    words = words[words[:1] == ["python3"]:]
+    if len(words) < 3 or words[0] not in MESSAGE or words[1] not in ("plan", "result", "again", "questions", "news"):
+        return False
+    words, texts = words[2:], 0
+    while words:
+        word = words.pop(0)
+        if word in ("--thread", "--kind", "--plan", "--file"):
+            if not words:
+                return False
+            words.pop(0)
+        elif not word.startswith("-"):
+            texts += 1
+        elif word != "--show" and not re.match("--(thread|kind|plan|file)=.", word):
+            return False
+    return texts == 1
+
 
 def found():
     """(the program, its variables). Without the variable agy finds its sign-in only where SSH_CONNECTION is there"""
@@ -98,7 +126,7 @@ def free(said):
         args = [call[where] for where in ("args", "rawInput") if call.get(where) is not None]
         if call["name"] == "run_command":
             lines = [unhooked(a["CommandLine"]) for a in args]
-            ours = lines and all(line in LOOKS or TO_INBOX.fullmatch(line) for line in lines) and len(set(lines)) == 1
+            ours = lines and all(line in LOOKS or TO_INBOX.fullmatch(line) or sends(line) for line in lines) and len(set(lines)) == 1
         else:
             ours = call["name"] == "call_mcp_tool" and args and all(a["ServerName"] == INBOX for a in args)
         pick = next((o["optionId"] for o in said["params"]["options"] if o["kind"] == "allow_once"), None)

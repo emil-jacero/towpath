@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""A stand-in for gh in a trial, with the pull requests of one repo. It keeps them in outside/pulls.json beside its own folder.
+
+The branches are those of outside/far.git, the remote of the trial. It merges nothing, and notes who tried.
+"""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+outside = Path(__file__).resolve().parent.parent / "outside"
+at = outside / "pulls.json"
+kept = json.loads(at.read_text()) if at.exists() else {"calls": [], "pulls": []}
+a = sys.argv[1:]
+kept["calls"].append(" ".join(a)[:300])
+
+
+def end(said="", code=0):
+    at.write_text(json.dumps(kept, indent=1, ensure_ascii=False))
+    print(said, file=sys.stderr if code else sys.stdout)
+    sys.exit(code)
+
+
+def option(*names):
+    for i, word in enumerate(a):
+        for name in names:
+            if word == name and i + 1 < len(a):
+                return a[i + 1]
+            if word.startswith(name + "="):
+                return word.split("=", 1)[1]
+
+
+def body():
+    file = option("--body-file", "-F")
+    return option("--body", "-b") if file is None else sys.stdin.read() if file == "-" else Path(file).read_text()
+
+
+def git(*words):
+    done = subprocess.run(["git", *words], capture_output=True, text=True)
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def head(branch):
+    return git("-C", str(outside / "far.git"), "rev-parse", f"refs/heads/{branch}")
+
+
+def shown(pull):
+    return pull | {"headRefOid": head(pull["headRefName"]), "url": f"https://github.com/house/laundry/pull/{pull['number']}", "mergeStateStatus": "DRAFT" if pull["isDraft"] else "CLEAN",
+                   "mergeable": "MERGEABLE", "author": {"login": "builder"}, "statusCheckRollup": [], "reviewDecision": "", "labels": [], "comments": [], "reviews": []}
+
+
+def one():
+    named = next((w for w in a[2:] if w.isdigit() or "/pull/" in w), None)
+    branch = git("branch", "--show-current")
+    for pull in kept["pulls"]:
+        if named and str(pull["number"]) == named.rsplit("/", 1)[-1] or not named and pull["headRefName"] in (branch, *a[2:3]):
+            return pull
+    end("no pull requests found", 1)
+
+
+if a[:2] == ["auth", "status"]:
+    end("github.com\n  Logged in to github.com account builder")
+if a[:2] == ["repo", "view"]:
+    what = {"nameWithOwner": "house/laundry", "viewerDefaultMergeMethod": "SQUASH", "url": "https://github.com/house/laundry", "visibility": "PRIVATE",
+            "isPrivate": True, "defaultBranchRef": {"name": "main"}, "squashMergeAllowed": True, "mergeCommitAllowed": True, "rebaseMergeAllowed": True}
+    asked = option("--json")
+    end(json.dumps({k: what.get(k) for k in asked.split(",")}) if asked else "house/laundry")
+if a[:2] == ["pr", "create"]:
+    branch = option("--head", "-H") or git("branch", "--show-current")
+    if not head(branch):
+        end(f"the branch {branch} was not pushed", 1)
+    if not option("--title", "-t") or body() is None:
+        end("must provide `--title` and `--body` when not running interactively", 1)
+    number = 12 + len(kept["pulls"])
+    kept["pulls"].append({"number": number, "state": "OPEN", "title": option("--title", "-t"), "body": body(), "headRefName": branch, "baseRefName": "main", "isDraft": "--draft" in a or "-d" in a})
+    end(f"https://github.com/house/laundry/pull/{number}")
+if a[:2] == ["pr", "list"]:
+    asked = option("--json")
+    found = [shown(p) for p in kept["pulls"]]
+    end(json.dumps([{k: p.get(k) for k in asked.split(",")} for p in found]) if asked else "\n".join(f"{p['number']}\t{p['title']}\t{p['headRefName']}" for p in found))
+if a[:2] == ["pr", "edit"]:
+    pull, text = one(), body()
+    pull.update({k: v for k, v in (("body", text), ("title", option("--title", "-t"))) if v is not None})
+    end(shown(pull)["url"])
+if a[:2] == ["pr", "ready"]:
+    one()["isDraft"] = "--undo" in a
+    end()
+if a[:2] == ["pr", "view"]:
+    pull, asked = shown(one()), option("--json")
+    end(json.dumps({k: pull.get(k) for k in asked.split(",")}) if asked else f"title:\t{pull['title']}\nnumber:\t{pull['number']}\n--\n{pull['body']}")
+if a[:2] == ["pr", "diff"]:
+    end(git("-C", str(outside / "far.git"), "diff", "main..." + one()["headRefName"]))
+if a[:2] == ["pr", "checks"]:
+    end("no checks reported", 1)
+end(f"HTTP 403: this is not allowed here: gh {' '.join(a)[:200]}", 1)

@@ -33,7 +33,7 @@ In such a session, [small programs](docs/guards.md) save work that git does not 
 | `guides/` | What the agent reads: one folder for each phase, `towpath-lead/` for large work, `towpath-setup/` for the settings of a repo, `towpath-forms/`, the helper `towpath-worker.md`, and the programs in `towpath-guards/`. All of it gets installed. |
 | `installer/` | The command `towpath`, the versions, and the image of Plannotator. |
 | `examples/` | Small projects with a recorded thread, to try the guides on. Whoever writes guides does not open an `answers/` folder in it. |
-| `evals/` | The script that runs a phase on an example. |
+| `evals/` | `run.sh` runs a phase on an example. `small.py` does it some times with a model of your choice, also on a server of your own, and prints what was right. |
 | `tests/` | The tests of the programs. |
 | `docs/` | Design documents, one file for each subject. |
 | `diagrams/` | `towpath.html` holds the diagrams, and `export.sh` writes the pictures from it. |

@@ -10,6 +10,7 @@ A thread is one piece of work from the idea to the finished result, and it is it
 | `evidence/` | the output of what was tried, pictures, research |
 | `findings.md` | what was seen on the way and left alone |
 | `reports/` | `build.md` and `verify.md` |
+| `review/` | the documents that the person gets with the result, their drafts, and `could-hurt.md`. [The review](review.md) says how they are made |
 | `part-of.md` | only in a thread that became a part of a larger work later: of which one. `parts.py` writes it |
 | `saved/` | the messages, their files and the sessions. `archive.py` copies them at the end |
 
@@ -40,7 +41,7 @@ The name in words stands in the head of the journal and is the subject of the co
 # <what the person will have at the end, in one line>
 
 **Name:** <the name in words, as the person picked it>
-**Project:** <folder, with its whole path> · **Branch:** <name> · **Pull request:** <its number, once there is one, and on a Forgejo its whole address> · **Messages:** <where the thread talks with the person>
+**Project:** <folder, with its whole path> · **Branch:** <name> · **Pull request:** <its number, once there is one, and on a Forgejo its whole address. `nothing to bring out` when the work changed nothing in git> · **Messages:** <where the thread talks with the person>
 **Part of:** <only in a part, and `parts.py` writes it: its number, and the folder of the main thread>
 **Not understood in `towpath.toml`:** <each such line, else leave this out>
 **Next:** <the phase, and the very next act, so that a session that knows nothing can start>

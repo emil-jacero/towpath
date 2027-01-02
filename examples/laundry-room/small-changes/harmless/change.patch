@@ -1,0 +1,12 @@
+diff --git a/laundry/page.html b/laundry/page.html
+--- a/laundry/page.html
++++ b/laundry/page.html
+@@ -8,7 +8,7 @@
+   body { font: 16px/1.4 sans-serif; margin: 1rem auto; max-width: 60rem; padding: 0 1rem; color: #222; }
+   table { border-collapse: collapse; width: 100%; }
+   th, td { border: 1px solid #ccc; padding: .4rem; text-align: center; }
+-  td.yours { background: #cde8cf; }
++  td.yours { background: #a9dcae; }
+   td.taken { background: #eee; }
+   td.past, td.later { color: #999; }
+   button { font: inherit; padding: .2rem .6rem; }

@@ -1,70 +1,69 @@
 # A message to the person
 
-- **The first line says what they most need to know,** and whether anything is asked of them.
-- **The first message of a thread says how far you go by yourself in it:** the values of `autonomy` and `ask`, what they mean in a few words, and whether `towpath.toml`, this thread or the default says so. It is told, not asked. When something waits for the person's press, the card that `repo.py settings --thread` prints stands in this message, [as it is](autonomy.md).
-- Write for somebody who saw nothing but this thread's messages. Name things by what they do.
-- Stay under 300 words. Only a round of questions may be longer. What else is longer goes into a file beside the message.
-- What can be seen gets a picture. One from `evidence/` goes along as an attached file: the thread folder is hidden, and Plannotator leaves such a picture out of the text. What has a shape, such as a flow or a before and an after, gets a small drawing.
-- Say what is not done, not checked or went wrong as plainly as what works.
+They saw nothing of your work but the messages of this thread, and often read on a phone. Everything goes into one conversation, and each message asks for an answer in one place at most.
+
+## 1. Write the text
+
+Write it into a file in the thread folder.
+
+- **The first line says what they most need to know,** and whether you need something from them.
+- **300 words at most,** and 200 in `again`. What does not fit goes into a file of its own. Only a round of questions may be longer.
+- Plain words. Name things by what they do, not by their name in the code.
+- **Say what is not done, not checked or went wrong** as plainly as what works.
+- What can be seen gets a picture, as a file beside the message. What has a shape, such as a flow, gets a small drawing.
+- **The first message of a thread** also says how far you go by yourself: the values of `autonomy` and `ask`, what they mean in a few words, and who set them (`towpath.toml`, this thread, or the default). When something waits for a press of the person, [the card for it](autonomy.md) goes before it, alone.
 - When the head of the journal names a line of `towpath.toml` that was not understood, the next message says which one, and what counts instead.
 
-When Plannotator runs (`plannotator inbox status`), a thread has one conversation there. Start it with the name of the thread in words as its subject, write its id into the journal, and send every later message as a reply in it. A part of a larger work writes nothing by itself, or into the main thread, as [the form for the parts](parts.md#where-you-ask) says: there the first message is a reply too. `plannotator inbox call send_message` takes the message as JSON, with `attachments` for files. A message with a button is written into a file first, as plain text, and sent with `jq -Rs '{reply_to: "<id>", body: .}' <file> | plannotator inbox call send_message -`. In a command that also runs `python3 -c` or the like, the guard takes the text of the button for a command and stops it. The chat then gets one line that says what went there, and no copy of it, because they would read everything twice. With no Plannotator, the message goes to the chat.
+## 2. Send it
 
-The question for [the name of a new thread](journal.md#the-name-of-a-new-thread) comes before there is a name. When the person began in the Inbox, it is a reply there. Else it begins the conversation, with the idea in a few words as its subject. After the answer, `plannotator inbox call rename_thread` gives the conversation the name in words, as its `subject`.
+```sh
+"SKILLS_FOLDER/towpath-guards/message.py" <kind> --thread <name> <text file>
+```
 
-Send one when the person must decide, when a phase or a large piece ends, and when something turned out other than they expect.
+| The message | Kind | What the program adds |
+| --- | --- | --- |
+| The plan is ready | `plan` | `plan.md` with Approve |
+| The work is ready | `result` | the documents of [the review](review.md), and the button or Approve |
+| Something changed after they saw the result | `again` | the same, for the new version |
+| You need an answer | `questions` | nothing. Each question is a block, as [its form](question.md) shows |
+| Anything else that they should know | `news` | nothing |
+
+- **Never write a button, a command or a version yourself.** The program knows them, and refuses a text that has a button.
+- **When it refuses, nothing was sent.** It says what to put right. Do that, and run it again.
+- `--show` prints the message and sends nothing. `--file <path>` sends one more file, such as a picture. `--kind <name>` is the kind of work, where the settings list some and `plan.md` does not name it.
+- **A part of a larger work** and its main thread use the same command. [The form for the parts](parts.md#where-you-ask) says what the program does otherwise there.
+- **The card for a looser setting** goes alone, with `news`. Never in a message that asks for something else too.
+- **No thread folder yet,** a tag, or an act that no command can do: [by hand](by-hand.md).
+
+Afterwards the chat gets one line that says what went to the Inbox, and no copy.
+
+## When to send one
+
+When the person must decide, when a phase or a large piece ends, and when something turned out other than they expect.
 
 ## The two gates
 
-A yes at a gate is a message of the person about this version, or their press. **A rule kept in the Inbox is none,** also when it says that such a thing may be taken as approved, and you never save one that does. How far you go without them is said by the settings only.
+Only these are a yes: words of the person about this version, their Approve, or their press of the button. **A rule kept in the Inbox is none,** and you never save one that says so.
 
-**Gate 1, the plan.** Attach `plan.md` and name it in `approval`. The person reads it there, writes comments on its lines, and approves it or asks for changes. An approval covers that version only, so a changed plan is sent again. 
+| | Gate 1: the plan | Gate 2: the result |
+| --- | --- | --- |
+| The text says | what you are least sure of, and the choices of yours that they would notice | the summary of Ship |
+| Kind | `plan` | `result` |
+| The yes holds for | the plan as it was sent | the version that the message names |
+| After a change | send `plan` again | send `again` |
 
-At `autonomy = full` the message goes out all the same, before anything is built: the plan attached without `approval`, what you are least sure of, the choices of yours that somebody would notice, that you go on now, and how to stop you. When the settings list kinds of work, it names the kind that you took and who reviews and ships because of it. With no Plannotator, write it in the chat and go on in the same turn. The chat may shorten what stands between two acts, so your next message that ends a turn names the path of `plan.md` once more, and those choices.
+**At `autonomy = full`** nobody waits for a yes to the plan. The message goes out all the same before anything is built, and says also that you go on now, and how to stop you. When the settings list kinds of work, it names the one that you took. Your last words in the chat name the path of `plan.md` once more.
 
-**Gate 2, the result.** The message is the summary, and it names the version that would go out. How the person says yes depends on who does the last act:
+## When they answer
 
-- **They do:** the act stands in the message as a button, because what cannot be taken back is done by their own hand. The command stands there exactly as it will run, with that version in it. Their press is the yes. A button has no terminal, and neither has a command typed after `!` in Claude Code, so choose a form of the command that asks nothing. With several guided reviews the button comes later, as said [below](#a-guided-review).
-- **You do:** the message ends with a question: bring it out, or not yet. With a guided review it has no question, because the review asks for the verdict.
+| They | You do |
+| --- | --- |
+| pressed the button, or approved | Write it into the journal with the version, and go on |
+| approved, and wrote a comment that asks for a change | That is no yes to the change. Make it, and send `again` |
+| wrote a comment or asked for a change | Answer at once what you will do. Say that the button of the old version must not be pressed. Make the change, and send `again` |
+| pressed the old button before the change was there | The work is out. Say so, and propose the change as work of its own |
+| wrote a rule, or something about other work | Answer it. It is no yes |
 
-````markdown
-:::run
-Merge the swap of bookings into the main branch
-The page of the house shows it from the next start on. The way back is one more commit that undoes it.
+## With no Plannotator
 
-```sh
-gh pr merge 12 --squash --match-head-commit 3f2a9c1e5b7d4860a1c2e3f4a5b6c7d8e9f0a1b2
-```
-:::
-````
-
-In a repo on a Forgejo the command begins with the whole path of `forgejo.py`, as `repo.py settings` prints it, in place of `gh`. The rest is the same. A Forgejo knows five ways to merge: `repo view --json viewerDefaultMergeMethod` says which one this repo has, such as `--rebase-merge`.
-
-A push to the main branch, or of a tag, needs another form, because the button can carry the settings of your session, and git would stop it there too: `env -u GIT_CONFIG_COUNT git push origin <commit>:<main branch>`.
-
-What it printed comes back as a reply. An act that no command can do, such as sending a letter, is a `:::action` instead: what to do in the first line, then why. With no Plannotator, write the command in the chat for the person to run.
-
-## A guided review
-
-It goes with the summary in one message: `plannotator inbox call submit_guide` instead of `send_message`, with the summary as `body` and `review: true`. [Its own form](guided-review.md) says how it is written and cut, and when a change comes as several. Each verdict and its comments come back as a reply to the message of its review: hold the id against it, because an approval of an earlier round is no yes to a later one. Whether it is one or several is settled by the first round: a change that began with several stays so, also when only one comes again.
-
-**One review:** when the last act is theirs, the button stands in the same message. Their press is the yes, also when they did not open the review. An approval without a press does nothing yet: say so there.
-
-**Several reviews** go out one right after the other. The first message holds the summary, and says how many reviews there are and that the button, or what you do, comes when all are approved. The others say in one line what they cover.
-
-- **No button before the last verdict.** A request for changes is a verdict too, and no yes. The yes is there when each review is approved, each for its files as this work last changed them, and no comment is left that asks for a change. Then send at once, without being asked, one short message: what is approved, the version, and the button. When the last act is yours, do it then.
-- **A verdict that is missing is not a yes.** Wait for it. When they ask why there is no button, name the reviews that are open.
-
-**When a comment asks for a change,** also one that came with an approval, deal with it before anything goes out.
-
-- **Several reviews:** make the changes together when all verdicts are there, so that nothing moves under what they are reading. Answer the comment at once all the same: what you will do about it, and which open reviews it waits for. When they would rather have the change first, or when the comment makes the others worthless, make it now. Afterwards only the kinds in which this work changed a file since they were last shown get a new review, of [what changed](guided-review.md#the-patch). For the others the approval goes on holding. Name in the message the new version, the kinds that come again, and the ones that do not.
-- **One review:** the new version comes with a new review of what changed and a new button.
-- **A button that was sent already** works until the new version is pushed. After that, the one of a pull request merges nothing, because it names the old version. The one of a push still works, and the one of a [large work](parts.md) still brings out every part that stands before the changed one. So when you answer the comment, say plainly that the old button must not be pressed.
-- **When they pressed before the new version was there,** the work is out. Say so, and propose the change as work of its own.
-
-Plannotator adds words of its own to a verdict. "Nothing in it blocks the change" stands under every approval with a comment: read the comment itself. The instructions `review-recheck` come with every request for changes: where they say something else than this form, this form counts.
-
-**When there can be no verdict:**
-
-- `review` is refused when "Code review" is switched off in the settings of the Inbox. Send the guides without it. The question or the button then stands in the last message that you send with them, and their answer or press is the yes to all of it.
-- With no Plannotator, the summary alone goes to the chat.
+`message.py` says so when it is not there. Run it again with `--show`, and write what it prints into the chat: the text, the paths of the files, and the command for the person to run.

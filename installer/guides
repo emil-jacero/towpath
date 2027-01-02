@@ -21,12 +21,14 @@ fi
 to=$(cd "$to" && pwd) helper=towpath-worker.md
 agents=$(dirname "$to")/agents
 
-# copy <guide or helper> <place>: a hook has to name the full path of its guard
+# copy <guide or helper> <place>: a hook has to name the full path of its guard, and so has each command in a guide, which
+# the agent then runs as it stands
 copy() {
   cp -r "$1" "$2"
-  for text in "$2" "$2/SKILL.md"; do
-    [ ! -f "$text" ] || TO=$to python3 -c 'import os, sys; p = sys.argv[1]; s = open(p).read(); open(p, "w").write(s.replace("SKILLS_FOLDER", os.environ["TO"]))' "$text"
-  done
+  named=$(grep -rl --include='*.md' SKILLS_FOLDER "$2") || return 0   # Python is slow to start, and most folders need none
+  printf '%s\n' "$named" | TO=$to python3 -c 'import os, sys
+for p in sys.stdin.read().splitlines():
+    s = open(p).read(); open(p, "w").write(s.replace("SKILLS_FOLDER", os.environ["TO"]))'
 }
 if [ $does = check ]; then work=$(mktemp -d); trap 'rm -r "${work:?}"' EXIT; fi
 for d in "$from"/towpath-*/; do

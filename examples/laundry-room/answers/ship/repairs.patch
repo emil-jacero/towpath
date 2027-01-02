@@ -1,0 +1,321 @@
+diff --git a/README.md b/README.md
+index 8bc2c87..8e1bebc 100644
+--- a/README.md
++++ b/README.md
+@@ -38,7 +38,7 @@ The page uses these addresses, and a script can use them too. Bodies and answers
+ | `GET /api/week?from=2026-03-02` | Seven days. Each time is `free`, `yours`, `taken`, `past`, or `later` when it is too far ahead to book |
+ | `POST /api/bookings` | `{"day": "2026-03-04", "slot": "07-10"}` books a time |
+ | `POST /api/bookings/<number>/cancel` | Cancels a time of your own that has not started |
+-| `GET /api/offers` | `mine`: your open offers. `to_me`: those that you can accept. `answers`: what became of yours, until it is marked as seen. In each, `offered` is the time of the flat that made the offer, and `wanted` the one that it asks for |
++| `GET /api/offers` | `mine`: your open offers. `to_me`: those that you can answer. `answers`: each yes or no to yours, until it is marked as seen. In each, `offered` is the time of the flat that made the offer, `wanted` the one that it asks for, and `until` the end of the offer. `from_flat` and `to_flat` are the two flats, and `null` is the whole house. A swap names no flat before the yes |
+ | `POST /api/offers` | `{"booking": 1, "to": 5}` gives a time to flat 5, and `"to": "house"` offers it to everybody. `{"booking": 1, "swap_for": {"day": "2026-03-04", "slot": "10-13"}}` asks for a swap |
+ | `POST /api/offers/<number>/<word>` | The word is `accept`, `decline` or `take-back` |
+ | `POST /api/offers/seen` | `{"offers": [1, 2]}` marks answers as seen |
+@@ -55,7 +55,7 @@ curl -s -b flat5 -d '{"day": "2026-03-04", "slot": "07-10"}' localhost:8080/api/
+ python3 -m laundry month 2026-03
+ ```
+ 
+-It prints how many times each flat held in that month. Jonas splits the costs with it.
++It prints how many times each flat held in that month. A time that changed hands counts once, for the flat that has it now. Jonas splits the costs with it.
+ 
+ ## Run the tests
+ 
+diff --git a/laundry/bookings.py b/laundry/bookings.py
+index 2e7750c..bf7d7e7 100644
+--- a/laundry/bookings.py
++++ b/laundry/bookings.py
+@@ -103,9 +103,9 @@ def week(db, flat, first, now):
+ 
+ 
+ def month(db, name):
+-    """How many times each flat held in a month such as 2026-03."""
++    """How many times each flat held in a month such as 2026-03. One that changed hands counts for its last flat."""
+     return db.execute(
+         "SELECT flat, COUNT(*) AS times FROM bookings"
+-        " WHERE state != 'cancelled' AND substr(day, 1, 7) = ? GROUP BY flat ORDER BY flat",
++        " WHERE state = 'booked' AND substr(day, 1, 7) = ? GROUP BY flat ORDER BY flat",
+         (name,),
+     ).fetchall()
+diff --git a/laundry/offers.py b/laundry/offers.py
+index e3fed9c..b1b5bae 100644
+--- a/laundry/offers.py
++++ b/laundry/offers.py
+@@ -33,13 +33,15 @@ def offer(db, flat, booking_id, now, to_flat=None, swap_for=None):
+             raise Refused(404, f"There is no flat {to_flat}.")
+         if until <= now:
+             raise Refused(409, "It is too late. An offer ends two hours before the time starts.")
+-        if db.execute("SELECT 1 FROM offers WHERE offered_id = ? AND state = 'open'", (booking_id,)).fetchone():
++        if db.execute(
++            "SELECT 1 FROM offers WHERE offered_id = ? AND state = 'open' AND until > ?", (booking_id, now.isoformat())
++        ).fetchone():
+             raise Refused(409, "That time stands in an open offer already.")
+         cursor = db.execute(
+             "INSERT INTO offers (from_flat, to_flat, offered_id, wanted_id, until) VALUES (?, ?, ?, ?, ?)",
+             (flat, to_flat, booking_id, wanted and wanted["id"], until.isoformat()),
+         )
+-        return dict(db.execute("SELECT * FROM offers WHERE id = ?", (cursor.lastrowid,)).fetchone())
++        return {"id": cursor.lastrowid}  # and not the flat that holds the other time of a swap
+ 
+ 
+ def accept(db, flat, offer_id, now):
+@@ -58,6 +60,7 @@ def accept(db, flat, offer_id, now):
+         bookings.move(db, offered, flat, now)
+         if wanted:
+             bookings.move(db, wanted, row["from_flat"], now)
++            bookings.end_offers(db, wanted["id"])
+         bookings.end_offers(db, offered["id"])
+ 
+ 
+@@ -66,6 +69,8 @@ def decline(db, flat, offer_id, now):
+         row = _open(db, offer_id, now)
+         if row["to_flat"] is None:
+             raise Refused(409, "An offer to the whole house cannot be declined.")
++        if row["to_flat"] != flat:
++            raise Refused(403, "That offer is not for you.")
+         db.execute("UPDATE offers SET state = 'declined' WHERE id = ?", (offer_id,))
+ 
+ 
+diff --git a/laundry/page.html b/laundry/page.html
+index 3c2e0bf..36d93d4 100644
+--- a/laundry/page.html
++++ b/laundry/page.html
+@@ -52,6 +52,7 @@ const LOST = "The page cannot reach the server.";
+ let first = null;    // the first day to show, or null to follow today
+ let shown = null;    // the first day that the week shows now
+ let giving = null;   // your own time, while you choose the one that you want for it
++let told = [];       // the answers that stand on the page until it is opened anew
+ 
+ function say(text) {
+   $("message").textContent = text;
+@@ -72,6 +73,7 @@ async function call(method, path, body) {
+ function showSignIn() {
+   $("sign-in").hidden = false;
+   $("signed-in").hidden = true;
++  told = [];
+ }
+ 
+ // Days are handled as dates at noon UTC, so that no clock change moves them.
+@@ -115,6 +117,7 @@ async function act(run) {
+ }
+ 
+ function drawMine(mine) {
++  if ($("flat").textContent !== String(mine.flat)) told = [];
+   $("flat").textContent = mine.flat;
+   $("mine").replaceChildren(...mine.times.map((time) =>
+     make("li", timeName(time) + " ", button("Cancel", () => cancel(time)), " ",
+@@ -125,25 +128,29 @@ function drawMine(mine) {
+   $("giving").textContent = giving ? timeName(giving) : "";
+ }
+ 
+-function offerName(offer) {
+-  if (offer.wanted) return `You give ${timeName(offer.offered)} and get ${timeName(offer.wanted)}`;
++// An offer in the words of the flat that reads it. `asked`: it came from another flat.
++function offerName(offer, asked) {
++  if (offer.wanted) {
++    const [give, get] = asked ? [offer.wanted, offer.offered] : [offer.offered, offer.wanted];
++    return `You give ${timeName(give)} and get ${timeName(get)}`;
++  }
+   if (offer.from_flat) return `Flat ${offer.from_flat} gives away ${timeName(offer.offered)}`;
+   return `You give ${timeName(offer.offered)} to ${offer.to_flat ? "flat " + offer.to_flat : "the whole house"}`;
+ }
+ 
+-function offerLine(offer, ...buttons) {
++function offerLine(offer, asked, ...buttons) {
+   const until = `${dayName(offer.until.slice(0, 10))}, ${offer.until.slice(11, 16)}`;
+-  return make("li", `${offerName(offer)}, open until ${until} `, ...buttons);
++  return make("li", `${offerName(offer, asked)}, open until ${until} `, ...buttons);
+ }
+ 
+ function drawOffers(offers) {
+   $("to-me").replaceChildren(...offers.to_me.map((offer) => {
+-    const line = offerLine(offer, button("Yes", () => accept(offer)));
++    const line = offerLine(offer, true, button("Yes", () => accept(offer)));
+     if (offer.wanted || offer.to_flat) line.append(" ", button("No", () => answer(offer, "decline")));
+     return line;
+   }));
+   $("my-offers").replaceChildren(...offers.mine.map((offer) =>
+-    offerLine(offer, button("Take back", () => answer(offer, "take-back")))));
++    offerLine(offer, false, button("Take back", () => answer(offer, "take-back")))));
+   for (const list of [$("to-me"), $("my-offers")]) {
+     if (!list.children.length) list.append(make("li", "There are none."));
+   }
+@@ -157,9 +164,12 @@ function answerName(offer) {
+   return `${flat} took ${time}.`;
+ }
+ 
++// A page that nobody looks at leaves the answers for the next one that is opened.
+ async function drawAnswers(answers) {
+-  $("answers").replaceChildren(...answers.map((offer) => make("li", answerName(offer))));
+-  if (answers.length) await call("POST", "/api/offers/seen", { offers: answers.map((offer) => offer.id) });
++  const fresh = document.hidden ? [] : answers.filter((offer) => !told.some((old) => old.id === offer.id));
++  told = told.concat(fresh);
++  $("answers").replaceChildren(...told.map((offer) => make("li", answerName(offer))));
++  if (fresh.length) await call("POST", "/api/offers/seen", { offers: fresh.map((offer) => offer.id) });
+ }
+ 
+ function drawWeek(week) {
+@@ -207,7 +217,7 @@ async function ask(own, wanted) {
+ }
+ 
+ async function accept(offer) {
+-  if (!confirm(`${offerName(offer)}. Say yes?`)) return;
++  if (!confirm(`${offerName(offer, true)}. Say yes?`)) return;
+   await answer(offer, "accept");
+   say("Done. Your times have changed.");
+ }
+@@ -250,6 +260,7 @@ $("later").onclick = () => act(() => { first = addDays(shown, 7); });
+ 
+ refresh();
+ setInterval(refresh, 30000);
++document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+ </script>
+ </body>
+ </html>
+diff --git a/tests/test_offers.py b/tests/test_offers.py
+index 6fa6d5b..901b6b2 100644
+--- a/tests/test_offers.py
++++ b/tests/test_offers.py
+@@ -1,6 +1,6 @@
+ """The rules for giving a time away and for swapping."""
+ 
+-from datetime import datetime
++from datetime import datetime, timedelta
+ 
+ from laundry import bookings, offers
+ from tests.house import MONDAY, House
+@@ -37,6 +37,23 @@ class GiveAway(Offers):
+         self.refused(403, offers.accept, self.db, 7, offer, MONDAY)
+         self.refused(403, offers.accept, self.db, 3, offer, MONDAY)
+ 
++    def test_only_the_flat_that_was_asked_can_decline(self):
++        offer = self.give(3, self.book(3, *WEDNESDAY), to=5)
++        self.refused(403, offers.decline, self.db, 7, offer, MONDAY)
++        self.refused(403, offers.decline, self.db, 3, offer, MONDAY)
++        self.assertEqual([shown["id"] for shown in self.look(5, "to_me")], [offer])
++
++    def test_nobody_answers_an_offer_to_the_house_for_the_others(self):
++        offer = self.give(3, self.book(3, *WEDNESDAY))
++        self.refused(409, offers.decline, self.db, 5, offer, MONDAY)
++        self.refused(403, offers.accept, self.db, 3, offer, MONDAY)
++
++    def test_an_offer_is_shown_to_the_two_flats_that_it_is_about(self):
++        offer = self.give(3, self.book(3, *WEDNESDAY), to=5)
++        self.assertEqual([shown["id"] for shown in self.look(3, "mine")], [offer])
++        self.assertEqual([shown["id"] for shown in self.look(5, "to_me")], [offer])
++        self.assertEqual(self.look(7, "to_me"), [])
++
+     def test_a_flat_with_two_times_cannot_accept_a_third(self):
+         self.book(5, "2026-03-06")
+         self.book(5, "2026-03-07")
+@@ -62,7 +79,12 @@ class GiveAway(Offers):
+         offer = self.give(3, booking)
+         self.refused(409, offers.accept, self.db, 5, offer, TOO_LATE)
+         self.assertEqual(self.look(5, "to_me", TOO_LATE), [])
++
++    def test_an_offer_can_be_made_until_two_hours_before_the_time(self):
++        booking = self.book(3, *WEDNESDAY)
+         self.refused(409, self.give, 3, booking, now=TOO_LATE)
++        just_before = TOO_LATE - timedelta(seconds=1)
++        offers.accept(self.db, 5, self.give(3, booking, now=just_before), just_before)
+ 
+ 
+ class Swap(Offers):
+@@ -83,6 +105,38 @@ class Swap(Offers):
+         offer = self.ask(3, self.book(3, *THURSDAY), WEDNESDAY)
+         self.refused(409, offers.accept, self.db, 5, offer, TOO_LATE)
+ 
++    def test_the_own_time_decides_too_when_it_is_the_earlier_one(self):
++        self.book(5, *THURSDAY)
++        offer = self.ask(3, self.book(3, *WEDNESDAY), THURSDAY)
++        self.refused(409, offers.accept, self.db, 5, offer, TOO_LATE)
++
++    def test_an_offer_that_has_run_out_does_not_hold_the_time(self):
++        self.book(5, *WEDNESDAY)
++        booking = self.book(3, *THURSDAY)
++        self.ask(3, booking, WEDNESDAY)
++        again = self.give(3, booking, now=TOO_LATE)
++        self.assertEqual([shown["id"] for shown in self.look(3, "mine", TOO_LATE)], [again])
++
++    def test_a_time_on_offer_can_still_be_asked_for(self):
++        booking = self.book(3, *WEDNESDAY)
++        self.give(3, booking, to=7)
++        offers.accept(self.db, 3, self.ask(5, self.book(5, *THURSDAY), WEDNESDAY), MONDAY)
++        self.assertEqual(self.times(3), [THURSDAY])
++
++    def test_only_the_flat_that_was_asked_can_decline(self):
++        self.book(5, *THURSDAY)
++        offer = self.ask(3, self.book(3, *WEDNESDAY), THURSDAY)
++        self.refused(403, offers.decline, self.db, 7, offer, MONDAY)
++
++    def test_a_no_names_no_flat_and_a_yes_does(self):
++        self.book(5, *THURSDAY)
++        booking = self.book(3, *WEDNESDAY)
++        offers.decline(self.db, 5, self.ask(3, booking, THURSDAY), MONDAY)
++        offers.accept(self.db, 5, self.ask(3, booking, THURSDAY), MONDAY)
++        no, yes = self.look(3, "answers")
++        self.assertNotIn("to_flat", no)
++        self.assertEqual(yes["to_flat"], 5)
++
+     def test_a_free_time_or_an_own_time_cannot_be_asked_for(self):
+         booking = self.book(3, *WEDNESDAY)
+         self.refused(409, self.ask, 3, booking, THURSDAY)
+@@ -104,6 +158,31 @@ class Ends(Offers):
+         offers.accept(self.db, 7, self.give(3, booking), MONDAY)
+         self.assertEqual((self.look(3, "to_me"), self.look(5, "mine")), ([], []))
+ 
++    def test_a_swap_ends_the_other_offers_with_both_times(self):
++        offered, wanted = self.book(3, *WEDNESDAY), self.book(5, *THURSDAY)
++        self.give(5, wanted)
++        own = self.book(7, "2026-03-06")
++        self.ask(7, own, THURSDAY)
++        swap = self.ask(3, offered, THURSDAY)
++        offers.accept(self.db, 5, swap, MONDAY)
++        for flat in (3, 5, 7):
++            self.assertEqual((self.look(flat, "to_me"), self.look(flat, "mine")), ([], []))
++        self.give(7, own)
++
++    def test_a_time_that_changes_hands_counts_once_in_the_month(self):
++        offers.accept(self.db, 7, self.give(3, self.book(3, *WEDNESDAY)), MONDAY)
++        self.assertEqual([tuple(row) for row in bookings.month(self.db, "2026-03")], [(7, 1)])
++        self.book(5, *THURSDAY)
++        offers.accept(self.db, 5, self.ask(7, bookings.at(self.db, *WEDNESDAY)["id"], THURSDAY), MONDAY)
++        self.assertEqual([tuple(row) for row in bookings.month(self.db, "2026-03")], [(5, 1), (7, 1)])
++
++    def test_only_an_answer_to_the_own_offer_can_be_marked_as_seen(self):
++        offer = self.give(3, self.book(3, *WEDNESDAY), to=5)
++        offers.saw(self.db, 3, [offer])
++        offers.decline(self.db, 5, offer, MONDAY)
++        offers.saw(self.db, 5, [offer])
++        self.assertEqual([shown["id"] for shown in self.look(3, "answers")], [offer])
++
+     def test_the_flat_that_offered_is_told_the_answer_once(self):
+         first = self.give(3, self.book(3, *WEDNESDAY), to=5)
+         offers.decline(self.db, 5, first, MONDAY)
+diff --git a/tests/test_server.py b/tests/test_server.py
+index 1d4ad12..8ad55ec 100644
+--- a/tests/test_server.py
++++ b/tests/test_server.py
+@@ -57,10 +57,21 @@ class Server(OpenHouse):
+         three, five = self.neighbour(3), self.neighbour(5)
+         five("POST", "/api/bookings", {"day": "2026-03-05", "slot": "16-19"})
+         booking = three("POST", "/api/bookings", WEDNESDAY)[1]["id"]
+-        three("POST", "/api/offers", {"booking": booking, "swap_for": {"day": "2026-03-05", "slot": "16-19"}})
+-        for offer in three("GET", "/api/offers")[1]["mine"] + five("GET", "/api/offers")[1]["to_me"]:
++        status, made = three("POST", "/api/offers", {"booking": booking, "swap_for": {"day": "2026-03-05", "slot": "16-19"}})
++        self.assertEqual((status, set(made)), (201, {"id"}))
++        shown = three("GET", "/api/offers")[1]["mine"] + five("GET", "/api/offers")[1]["to_me"]
++        self.assertEqual(len(shown), 2)
++        for offer in shown:
+             self.assertEqual(set(offer), {"id", "offered", "wanted", "until"})
+ 
++    def test_decline_and_take_back(self):
++        three, five = self.neighbour(3), self.neighbour(5)
++        booking = three("POST", "/api/bookings", WEDNESDAY)[1]["id"]
++        for call, word in ((five, "decline"), (three, "take-back")):
++            offer = three("POST", "/api/offers", {"booking": booking, "to": 5})[1]["id"]
++            self.assertEqual(call("POST", f"/api/offers/{offer}/{word}")[0], 200)
++            self.assertEqual(five("GET", "/api/offers")[1]["to_me"], [])
++
+     def test_two_flats_at_once_get_one_offer(self):
+         three, others = self.neighbour(3), [self.neighbour(flat) for flat in (5, 7)]
+         booking = three("POST", "/api/bookings", WEDNESDAY)[1]["id"]

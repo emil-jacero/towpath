@@ -195,6 +195,10 @@ class Home:
         assert seen["starAsk"]["answer"] == "not-now" and seen["inboxReveals"]["personal_agents"]["shownAt"], seen  # what it is for: `pictures` in container.py
         helper = (self.at / ".claude/agents/towpath-worker.md").read_text()
         assert "SKILLS_FOLDER" not in helper and all(os.access(shlex.split(c)[0], os.X_OK) for c in re.findall(r"command: '(.*)'", helper)), helper
+        for guide in (self.at / ".claude/skills").glob("towpath-*/**/*.md"):
+            text = guide.read_text()
+            gone = [c for c in re.findall(r'^"(/[^"]+)"', text, re.M) if not os.access(c, os.X_OK)]
+            assert "SKILLS_FOLDER" not in text and not gone, f"{guide} names no folder, or a program that is not there: {gone}"
         assert (self.at / ".claude/skills/towpath-idea/SKILL.md").exists() and (self.bin / "towpath").exists()
         if not self.inbox():
             message(self, "Wake")  # a stopped Inbox is started by the first call

@@ -1719,7 +1719,8 @@ def check(thread):
             print(changed)
         guided = [n for n in fresh if rules(Path(thread.of(n)["repo"]), versions[n])[1]["ship.review"] == "guided"]
         print(f"The person has seen nothing of part {said(fresh)}, which decided by {'itself' if len(fresh) == 1 else 'themselves'}. Your summary takes in what these say: {', '.join(thread.of(n)['folder'] + '/reports/summary.md' for n in fresh)}"
-              + (f"\nThe repo of part {said(guided)} wants a guided review, so your summary goes out with one. Its patch, over all repos of these parts: {thread.folder / 'evidence/whole.patch'}" if guided else ""))
+              + (f"\nThe repo of part {said(guided)} wants the documents of the review, {FORM.parent / 'review.md'}. They are about part {said(guided)} only. What changed stands in {thread.folder / 'evidence/whole.patch'}. "
+                 f"The program of its step 4 takes the repos in this way:\n\n{FORM.parent.parent}/towpath-guards/real_lines.py \"<draft>\" \"<document>\" " + " ".join(f"{name}={shlex.quote(str(top / name))} {mains[project]} HEAD" for project, name in sorted({(thread.of(n)["repo"], folder_of(next(p for p in there if thread.of(p.n)["repo"] == thread.of(n)["repo"]))) for n in guided})) if guided else ""))
 
 
 def one_out(thread, n, how):
@@ -1824,7 +1825,7 @@ def bring_out(thread, only=None, approved=None, why=None, ship=True):
             raise Stop(f"part {said(other)} has another version than the one that was checked. Run check again, and try the whole")
     if not going:
         print("Every part is out already")
-        return
+        return None
     # What the person's button did meanwhile
     for p in reversed(list(going)):   # a later part can have brought an earlier one of the same repo with it
         if p in going and is_out(thread, p, versions[p.n]):
@@ -1905,6 +1906,8 @@ def bring_out(thread, only=None, approved=None, why=None, ship=True):
         print("\nIt stops at the first one that is refused. After the press, call button again: it looks at what arrived" + (f". Then part {said(waiting)} can go out too" if waiting else ""))
     elif waiting and ship:
         raise Stop(f"part {said(waiting)} still waits for something that is not out")
+    return SimpleNamespace(versions={p.n: versions[p.n] for p in going}, person=sorted(n for n, _ in button), button=" && \\\n".join(what for _, what in button if what),
+                           agent=sorted(n for n, (who, _) in ways.items() if who == "agent"))   # what message.py puts into the message about the whole
 
 
 def last_of(within, n):
@@ -2252,6 +2255,7 @@ def open_for_person(found):
 def waits_for_yes(said):
     """The messages with a file that the person was asked to approve, and there is no verdict and no newer version"""
     asked = [(i, m, f) for i, m in enumerate(said) if m["author"]["kind"] == "agent" for f in m.get("attachments") or [] if f.get("needs_approval")]
+    asked = [(i, m, f) for i, m, f in asked if not any(m["id"] in (x.get("supersedes") or []) for x in said[i + 1:])]   # taken back by a newer message
     return {m["id"] for i, m, f in asked if not any((x.get("attachment_verdict") or {}).get("attachment_id") == f["id"] or x["author"]["kind"] == "agent" and any(a.get("needs_approval") and a.get("path") == f.get("path") for a in x.get("attachments") or []) for x in said[i + 1:])}
 
 

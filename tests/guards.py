@@ -361,7 +361,7 @@ def around(top):
     copy.ask("ls")
     said = expect("a button without the right form", copy, False)
     copy.guards = Path("/nowhere")
-    expect("the command that the check gives for the button", copy, True, command=said.split("two gates:\n")[1].splitlines()[0].strip())
+    expect("the command that the check gives for the button", copy, True, command=said.split(" shows:\n")[1].splitlines()[0].strip())
 
     # A project with hooks of its own
     for name, place, answer in (("own", ".git/hooks", 0), ("own-folder", ".husky", 0), ("own-refuses", ".git/hooks", 1)):
@@ -624,7 +624,7 @@ def agy_noted_by_words(top):
 
 def agy_noted_by_a_program(top):
     """The first call of a program of towpath-guards notes the session, also a path in the project"""
-    for name, command in (("installed", f"{GUARDS}/repo.py settings --thread t"), ("python", "python3 .agents/skills/towpath-guards/archive.py --waiting"), ("forge", f"{GUARDS}/forgejo.py pr view 12 --json state")):
+    for name, command in (("installed", f"{GUARDS}/repo.py settings --thread t"), ("python", "python3 .agents/skills/towpath-guards/archive.py --waiting"), ("forge", f"{GUARDS}/forgejo.py pr view 12 --json state"), ("message", f"{GUARDS}/message.py news --thread t a.md"), ("lines", f"{GUARDS}/real_lines.py a b . main HEAD")):
         a = Agy(top, name)
         check(a.hook(command)["decision"] == "allow", "a program of Towpath is refused:", command)
         check(a.noted(), "not noted by", command)

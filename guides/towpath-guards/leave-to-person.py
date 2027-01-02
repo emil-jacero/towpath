@@ -606,14 +606,14 @@ except Exception as e:  # noqa: BLE001  whatever went wrong, the command does no
     found = f"something that made the check itself fail ({type(e).__name__}: {e})"
 if found:
     guards = os.path.dirname(os.path.realpath(__file__))
-    form = os.path.join(os.path.dirname(guards), "towpath-forms", "message.md")
+    form = os.path.join(os.path.dirname(guards), "towpath-forms", "by-hand.md")
     if found == PRESS:
         instead = ("That is only ever the person's own act, whatever they said in words. Send them the card that `repo.py settings --thread <name>` prints, as it stands, "
                    "and go on with the values that count without it.")
     else:
         instead = ("A merge, a release and a push to the main branch are the person's own act, unless the repo or this thread leaves it to you: then "
-                   f"`{os.path.join(guards, 'repo.py')} ship` does it. Else give them the exact command on a button, "
-                   f"as {form} shows under the two gates, and go on with what does not need it.")
+                   f"`{os.path.join(guards, 'repo.py')} ship` does it. Else `{os.path.join(guards, 'message.py')} result` gives them the button. "
+                   f"For a tag, a release on GitHub, and without a thread, write the button yourself, as {form} shows, and go on with what does not need it.")
     if found == SANDBOX:
         instead = ("In there an older git runs, which does not ask Towpath, so nobody would check it. Run the push again in a command of its own with `BypassSandbox` true.")
     if found == "a release":
